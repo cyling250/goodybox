@@ -46,7 +46,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; webview2-data/tempPopTools/crash（用户数据与转储）、*.pdb/*.exp/*.lib（符号
 ; 与链接产物）、*.log/dbg_run.txt/t_out.txt（调试残留）、dsh_poc.exe（已退役）
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "poptools_domain_tests.exe;PopTools.ini;webview2-data;tempPopTools;crash;*.pdb;*.exp;*.lib;*.log;dbg_run.txt;t_out.txt;dsh_poc.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "poptools_domain_tests.exe,PopTools.ini,webview2-data,tempPopTools,crash,*.pdb,*.exp,*.lib,*.log,dbg_run.txt,t_out.txt,dsh_poc.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "PopTools.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
