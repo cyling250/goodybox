@@ -59,14 +59,16 @@ CalendarPanel::CalendarPanel(QObject *parent)
 // 主屏 DPR 变化（T-077b）：renderer 重建（字号/间距随新 dpr）+ 日历视觉矩形
 // 等比重映射——150%↔100% 切换时物理 rect 相同而视觉占屏比变了，按 dpr 比率
 // 缩放使日历视觉大小跟随系统元素。壁纸缓存随旧 renderer 丢失 → 异步重算。
-// 与 onScreenLayoutChanged 分层：本函数只管 dpr 比率，屏几何比率归那条链；
-// 两链复合（拔屏常伴 dpr 切换）时线性无关、次序无关。
+// 与 onScreenLayoutChanged 分层：本函数只管 dpr 比率，屏几何比率归那条链。
+// T-079 根修：矩形换算收敛到 clampSettings 唯一出口——原先这里按 dpr 比率
+// 自缩放一遍、clampSettings 里 savedDpr→curDpr 换算又缩放一遍（×factor²），
+// 每次缩放切换矩形都漂移，换屏事件风暴下滚出巨型坏矩形（换显示器后日历
+// 消失事故中头部槽矩形实测漂到 (257,0)-(2560,1600)）
 void CalendarPanel::onDprChanged()
 {
     const qreal newDpr = m_surface->dpr();
     if (qFuzzyCompare(newDpr, m_lastDpr) || m_lastDpr <= 0.0)
         return;
-    const double factor = double(newDpr) / m_lastDpr; // 视觉等比因子（先算后覆盖）
     m_lastDpr = newDpr;
     if (!m_renderer)
         return; // duty 未启动：renderer/设置懒建时按新 dpr 走，无需处理
@@ -74,16 +76,7 @@ void CalendarPanel::onDprChanged()
     m_renderer = std::make_unique<CalendarRenderer>(screen.width(), screen.height(),
                                                     newDpr);
     kickWallpaperRefresh(); // 壁纸缓存随旧 renderer 丢失
-    // 视觉等比重映射：相对归属屏按 dpr 比率缩放（视觉占比不变）
-    const QRect &s = m_screenNative;
-    if (!s.isEmpty()) {
-        m_settings.x = qRound(s.left() + (m_settings.x - s.left()) * factor);
-        m_settings.y = qRound(s.top() + (m_settings.y - s.top()) * factor);
-        m_settings.width = qRound(std::max(520.0, m_settings.width * factor));
-        m_settings.height = qRound(std::max(420.0, m_settings.height * factor));
-        clampSettings(); // 归属屏重解析 + 屏内钳制
-        m_settings.save();
-    }
+    clampSettings(); // savedDpr→curDpr 等比换算 + 归属屏重解析 + 屏内钳制（内部落盘）
     render();
 }
 

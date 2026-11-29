@@ -1,6 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
+> 最后更新：2026-11-29 19:25（T-079 换显示器日历消失根修：取证=SHM 头直读+DLL 日志，死亡链=看门狗拓扑重建静默拿旧段致画布无效+双重短路永不重试+越界槽矩形 AlphaBlend 87；四处落码=看门狗 StopDock 舞步/槽矩形钳画布/DLL 源矩形钳位图/dpr 换算收敛 clampSettings；重建 ctest 绿+重启复验段 2560×1600 槽矩形正确） · Agent_20261129190500
 > 最后更新：2026-11-23 01:15（T-078 M1 后台化改造+goody→dsh 全局改名落码 0185bcf：官方桌面端做主界面，PopTools 退后台服务；DshWindow 全家退役；桌面端唤起+patch/AGENTS.md/数据迁移三链实测 PASS；M2 安装器编排待做） · Agent_20261122011419
 > 最后更新：2026-11-23 00:55（T-078 M0 桌面端形态迁移验证 PASS：官方桌面端下载/校验/静默装；自带 host 端口 58771+profile 同构；mcp-manager 移植后 host spawn 我们的 mcp_server——MCP 桥兼容实锤；M1 后台化改造待立项） · Agent_20261122011419
 > 最后更新：2026-11-23 00:30（T-077b 混 DPI 接屏修复：host dpr 动态重估+renderer 重建+视觉等比重映射——接屏字体大/虚线框 2/3 偏移同根根治 c6b8a4c 待复测） · Agent_20261122011419
@@ -88,6 +89,14 @@
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-079 换显示器后桌面日历永久消失根修
+- **执行智能体**：Agent_20261129190500
+- **结果**：✅ 取证（SHM 头直读+DLL 日志：段 16.6MB 旧档/槽矩形越界 (257,0)-(2560,1600)/
+  AlphaBlend 87）→ 四处根修（看门狗 StopDock 舞步+槽矩形钳画布+DLL 源矩形钳位图+
+  dpr 换算收敛 clampSettings）→ 重建 ctest 全绿 → 重启复验（段 31.25MiB 新档、
+  槽矩形 (108,0)-(1278,945)、DLL dib 2560×1600 无 87）；运行中换屏回归待用户下次换屏
+- 相关坑：P-076、P-077 ｜ 细档：[handover/t079_calendar_monitor_swap.md](handover/t079_calendar_monitor_swap.md)
 
 ### T-078 dsh 桌面端形态迁移（M0 验证完成）
 - **执行智能体**：Agent_20261122011419
@@ -232,7 +241,7 @@
 **已定待开工：T-050 阶段三（管家总览 + 全历史检索）**——需求单 requirements/20261111-goody-ui.md 附录 A（体量 M）：
 - HistorySearchTool：monitor 五流 + goody/daily + 聊天史 + memory 索引统一检索；域侧已就绪
 
-**遗留候修（非阻塞，P3 级）**：R5-B3（PinWindow 数量上限）/ R5-B4（F3 剪贴板无图静默）；R6-C17/C18 缓议；SnapshotOcrPipeline 归属防护残余理论窗口；ClipboardListener 哈希口径；ChatSession 序列口径；流式光标"▍"；日历 DPR 变更/多屏未自适应（主屏物理一次构建，见细档 t054 §2）
+**遗留候修（非阻塞，P3 级）**：R5-B3（PinWindow 数量上限）/ R5-B4（F3 剪贴板无图静默）；R6-C17/C18 缓议；SnapshotOcrPipeline 归属防护残余理论窗口；ClipboardListener 哈希口径；ChatSession 序列口径；流式光标"▍"；日历 DPR 变更/多屏未自适应（主屏物理一次构建，见细档 t054 §2——拓扑重建+矩形换算已由 T-079 根修，余 renderer 不随屏几何重建）
 
 **移交备忘**：①API Key 在本机 build/Release/PopTools.ini，不入仓库、不许读取外传；②重建前杀 PopTools.exe + RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）
 
@@ -263,6 +272,27 @@
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
 
+### P-076 命名共享段增长重建静默拿旧段，看门狗双条件短路 → 换屏日历永久消失
+- **关联任务**：T-079 ｜ 记录智能体：Agent_20261129190500
+- **现象**：运行中换显示器（1920×1080→2560×1600）后日历消失 2.5 天；DLL 日志只见
+  一条 `AlphaBlend failed 87`，无重试无告警
+- **原因**：命名段尺寸由首个创建者固定而 explorer 侧 DLL 长期持有映射——宿主
+  create() 更大尺寸静默拿到旧段，帧 1 DIB 越出段尾失败；看门狗先改 m_screen 再
+  create，失败后 `vdesk != m_screen` 与 `m_canvas.isValid()` 双双为假，拓扑分支
+  永久短路
+- **解决**：create 成功才更新 m_screen；失败 StopDock 请 explorer 释放旧段，下轮
+  看门狗自动重试，成功后 startDock 重挂（与 startDuty 的 BUG-02 舞步同源收敛）。
+  教训：**跨进程命名段的 resize 永远走「对方释放→重建→重挂」三步**；自愈分支的
+  触发条件严禁在尝试前先被自己改掉
+### P-077 dpr 换算双出口叠加 ×factor²：换屏事件风暴把日历矩形滚成巨型坏矩形
+- **关联任务**：T-079 ｜ 记录智能体：Agent_20261129190500
+- **现象**：换屏瞬间头部槽矩形漂到 (257,0)-(2560,1600)（应约 (144,0)-(1704,1400)），
+  磁盘 settings 未动——运行时漂移
+- **原因**：onDprChanged 按 dpr 比率自缩放一遍，clampSettings 的 savedDpr→curDpr
+  换算又缩放一遍（每次缩放切换净 ×factor²），换屏风暴多事件叠加滚出坏矩形
+- **解决**：删 onDprChanged 内自缩放，矩形换算收敛 clampSettings 唯一出口（savedDpr
+  语义不变）。教训：**同一换算语义只留一个出口**；"两条链线性无关、次序无关"的
+  设计声明要在代码里核实，别只写在注释里
 ### P-074 box_catalog_get 悬垂 UAF：range-for 内联遍历临时对象，读到堆碎片乱码
 - **关联任务**：T-074 ｜ 记录智能体：Agent_20261122011419
 - **现象**：MCP box_catalog_get 的 dir/name 非确定性乱码（UTF-16 字节错位重读、
@@ -383,55 +413,9 @@
 - **原因**：渲染器 `CompositionMode_Source` 全屏清透明后慢慢重画（10~30ms），窗口期位图近全透明；连续渲染重叠时 explorer 的擦除流程恰在此窗口 AlphaBlend，贴出的就是「没有日历」的帧
 - **解决**：Qt 改私有暂存帧渲染、`publishFrame` 整帧 memcpy 发布（撕帧窗口 ~20ms→~1ms 且前后帧仅差按钮高亮）；DLL 双缓冲原子擦除兜壁纸中间帧。教训：**跨进程共享的位图禁止就地清屏重绘，必须离屏渲染整帧原子发布**
 
-### P-054 农历权威表手抄入源码 → 整体错位 20 项
-- **关联任务**：T-054 ｜ 记录智能体：Agent_20261116003308
-- **现象**：手抄 201 项农历压缩表进 ChineseCalendar.cpp，从 1910 项起整体错位（丢一个重复值），单测日/月全错
-- **原因**：手工转录大体量数字常量表必然出错——与已归档 P-028 同一坑重踩
-- **解决**：权威表文件 → 脚本（temp_scripts/script_gen_lunar_table.js）程序化生成表 + 脚本比对 diff=0 才收工。教训重申：**大常量表永远脚本生成 + 程序化 diff，禁手抄**
+> 更早热坑：P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md)
 
-### P-055 农历压缩表存 quint16 → 闰大月标志被静默截断
-- **关联任务**：T-054 ｜ 记录智能体：Agent_20261116003308
-- **现象**：表逐项 diff 全对，2026-11-16 却算成农历十月廿十（+12 天）；12 个闰八月~闰腊月年份全偏
-- **原因**：`constexpr quint16 kLunarInfo[201]`——闰八~闰十二月年份表值 ≥ 0x10000（bit16=闰月大小），quint16 静默截断闰月标志（MSVC 未报 narrowing 错误），闰月天数丢失
-- **解决**：表改 `quint32` 并加注释；闰月判定类常量表用 `quint32` 起步。教训：**常量数组的位含义超出 16 位时，容器类型按最大位宽选**，narrowing 在 constexpr 数组里不保证报错
-
-### P-056 注入 DLL 动态 CRT（/MD）静默注入失败
-- **关联任务**：T-054 ｜ 记录智能体：Agent_20261116003308
-- **现象**：SetWindowsHookExW 成功（err=0）但 DLL 从未进 explorer（模块列表无、注入侧日志零行、看门狗每 2s 重复 StartDock）；系统对加载失败的注入 DLL 静默跳过钩子
-- **原因**：CMake 默认 /MD 动态 CRT——注入进程内解析 CRT 依赖失败即静默不加载；rlqd 原 build.bat 的 `cl /LD` 默认 /MT 静态 CRT 恰好规避
-- **解决**：钩子 DLL 目标钉死 `MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"`；另补 SendMessageTimeout(WM_NULL) 强制触发 WH_CALLWNDPROC（该钩子只拦 SendMessage，原版靠环境消息碰运气）。教训：**注入类 DLL 一律静态 CRT**；注入成功与否以 explorer 侧日志/模块列表为准，钩子句柄非空 ≠ 注入成功
-
-### P-057 7-Zip 24.09 MSI 管理员解压落到 Files/Files 双层路径
-- **关联任务**：T-055 ｜ 记录智能体：Agent_20261116165900
-- **现象**：install_rapidocr.py 的 msiexec /a 结束后报 7z.exe 不存在；实际解到 temp_scripts/tool/7zip/Files/**Files**/7-Zip/（多一层 Files）
-- **原因**：24.09 MSI 目录表自带 Files 目录前缀，脚本 TARGETDIR 又拼了一层 Files；旧版 MSI 布局无此前缀，故搬迁前未触发
-- **解决**：ensure_7zip 改为在 TOOLS_7ZIP 下递归 glob 定位 7z.exe（兼容新旧布局），找不到才解压。教训：第三方 MSI 解包落点别按目录表硬编码，定位动态化
-
-### P-058 QDialog::done() 只 hide 不析构，destroyed 不触发致日历永久冻结
-- **关联任务**：T-056 ｜ 记录智能体：Agent_20261116165900
-- **现象**：点日历设置后日历整体冻结（无 hover 无点击）；取证：窗口队列全活、无线程自旋、无设置窗 HWND、SHM seq 恒定
-- **原因**：QDialog 确定/取消/关窗/ESC 走 done() 只 hide——QObject::destroyed 永不触发，宿主 m_modal 卡死 true，nativeEvent 吞掉全部 DLL 事件；五个弹窗（设置/搜索/选日期/信息框）全中，仅带 WA_DeleteOnClose 的菜单/编辑器/覆盖层幸免
-- **解决**：改监听 QDialog::finished（done() 必发）+ deleteLater + trackModal（QPointer 对号复位，防菜单「关旧开新」竞态误清）。教训：**hide ≠ destroy，弹窗收尾逻辑禁止只挂 destroyed**；活体取证三板斧（窗口枚举/线程 CPU/SHM seq）比 dump 快
-
-### P-059 无 parent 的 QDialog 默认落「活动屏」，多屏机器开到副屏
-- **关联任务**：T-056 ｜ 记录智能体：Agent_20261116165900
-- **现象**：点日历设置"毫无反应"（窗实际开在 1920 外的副屏 2632 处），叠加 P-058 后用户感知即"卡死"
-- **原因**：无 parent 顶层窗由系统按活动屏放置；本项目弹窗一律 nullptr parent
-- **解决**：centerOnPanel 统一锚定日历面板中心（物理÷dpr；QMessageBox show 后尺寸才定，随即再搬）。教训：**多屏环境下无 parent 弹窗必须显式定位到业务屏**
-
-### P-060 后台进程 activateWindow 偶发被前台锁拒绝，靠失焦关窗的浮窗会"关不掉"
-- **关联任务**：T-056 ｜ 记录智能体：Agent_20261116165900
-- **现象**：日程编辑器双击打开后，点外面有时能关有时不能，无规律
-- **原因**：编辑器仅靠 WindowDeactivate 关闭；双击经桌面转发（前台=explorer），后台进程的 activateWindow 受 Windows 前台锁限制时灵时不灵——从未激活过就永不"失焦"
-- **解决**：打开编辑器期间装卸共享 WH_MOUSE_LL（GlobalMouseHook，划词卡片先例）：点编辑器外即 saveAndClose，销毁即卸钩。教训：**浮窗"点外关闭"不能只依赖激活态（失焦/Deactivate），须系统级鼠标钩子兜底**
-
-### P-061 注入侧 WM_CLONE_UPDATE 整桌面失效，高频重绘肉眼闪烁
-- **关联任务**：T-057 ｜ 记录智能体：Agent_20261116165900
-- **现象**：鼠标挪到日历头部按钮区，整个日历闪烁；高频重绘时 explorer 被无效化洪水淹没
-- **原因**：InvalidateRect(NULL) 失效整桌面——壁纸重画+全屏混合，违反红线 4（脏矩形）
-- **解决**：失效范围收窄到 SHM 头日历矩形 ±24px（覆盖投影 ±18 与发光外扩 ±11），头部缺失兜底全失效。教训：**跨进程位图上屏的失效通知必须带脏矩形，勿整窗**
-
-> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md)
+> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md)
 
 ## 修改台账
 
@@ -441,6 +425,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-29 19:25 | Agent_20261129190500 | 头部 / 历史任务 / 踩坑记录 / 台账 / 细档 t079 / host(DesktopSurfaceHost) + hook(calendar_hook) + panel(CalendarPanel) / temp_scripts 取证脚本 | T-079：换显示器日历消失根修 4 处（看门狗 StopDock 舞步/槽矩形钳画布/DLL 源矩形钳位图/dpr 换算收敛）+P-076/P-077 入账 | 构建 ctest 全绿；重启复验段 2560×1600 槽矩形正确；运行中换屏回归待用户下次换屏 |
 | 2026-11-23 01:15 | Agent_20261122011419 | 头部 / 历史任务 / 台账 / src 全域（模块改名+退役+重写）/ tests / CMake×3 | T-078 M1：后台化改造+goody→dsh 全局改名（40 文件）；三链迁移实测 PASS | 构建 0 编译警告 ctest 全绿；0185bcf；M2 安装器编排待做 |
 | 2026-11-22 23:40 | Agent_20261122011419 | 头部 / 历史任务 / 台账 / core update(+Downloader) / ui dsh(+UpdateService) / app(Main+Goody) / DshWindow.h | T-077 自动更新：Release 自装+dsh npm 编排+24h 定期+弹窗确认 | 数据面自证 npm/GitHub 通；6493e6f |
 | 2026-11-22 23:00 | Agent_20261122011419 | 头部 / 台账 / ui dsh 两文件 | T-076b：dsh sidecar 看门狗（自动重启指数退避+dsh-runtime.log） | 端到端实证杀进程 10s 内复活；f3be7ea |

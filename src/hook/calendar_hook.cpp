@@ -187,7 +187,7 @@ static bool EnsureDib(HDC dc)
     }
     g_bits = g_bitsArr[0];
     g_bmpW = w; g_bmpH = h;
-    Log(L"dib created x2 %d x %d bits0=%p bits1=%p (build 20261117d dblbuf+slots)",
+    Log(L"dib created x2 %d x %d bits0=%p bits1=%p (build 20261129a clamp+slots)",
         w, h, g_bitsArr[0], g_bitsArr[1]);
     return true;
 }
@@ -218,12 +218,21 @@ static bool EnsureBgDC(HDC dc)
 static void BlendSlot(HDC dc, LONG slotL, LONG slotT, LONG slotR, LONG slotB,
                       LONG orgX, LONG orgY)
 {
+    if (!g_memDC[0]) return;
     const int fi = (g_hdr && g_hdr->magic == kMagic) ? (g_hdr->frameIndex & 1) : 0;
+    // 源矩形钳进位图（T-079 防御层）：拓扑切换瞬间头部槽矩形可能大于旧画布
+    // （应用侧重建失败残留的越界矩形），越界源矩形 AlphaBlend 必 87 拒画——
+    // 钳制后画布内部分照常上屏，兜底渲染链不再整链哑火
+    const LONG cl = slotL < 0 ? 0 : slotL;
+    const LONG ct = slotT < 0 ? 0 : slotT;
+    const LONG cr = slotR > g_bmpW ? g_bmpW : slotR;
+    const LONG cb = slotB > g_bmpH ? g_bmpH : slotB;
+    if (cr <= cl || cb <= ct) return;
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    const int w = int(slotR - slotL), h = int(slotB - slotT);
+    const int w = int(cr - cl), h = int(cb - ct);
     // 源：画布位图槽区域（g_memDC 视区原点恒 0，逻辑=位图）；目标逻辑 = 设备 - org
-    if (!AlphaBlend(dc, int(slotL - orgX), int(slotT - orgY), w, h,
-                    g_memDC[fi], slotL, slotT, w, h, bf)) {
+    if (!AlphaBlend(dc, int(cl - orgX), int(ct - orgY), w, h,
+                    g_memDC[fi], cl, ct, w, h, bf)) {
         static bool once = false;
         if (!once) { once = true; Log(L"AlphaBlend failed %lu", GetLastError()); }
     }

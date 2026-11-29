@@ -139,21 +139,34 @@ void DesktopSurfaceHost::startDuty()
                 // 自愈判据 = DLL 消息窗存在性：explorer 重启后窗口消失 → 重装钩子
                 if (findHookFrameworkWindow() == nullptr)
                     startDock();
-                // 屏拓扑自愈（拔屏/改分辨率，T-063 移植）：虚拟桌面并集变化 →
-                // 画布按新尺寸重建，全面板重建渲染器并重绘
+                // 屏拓扑自愈（拔屏/改分辨率/换显示器）：虚拟桌面并集变化 → 画布
+                // 按新尺寸重建，全面板重建并重绘。增长重建必须走「StopDock 请
+                // explorer 释放旧段 → 重试重建 → startDock 重挂」三步（BUG-02 同源
+                // 问题）：命名段尺寸由首个创建者固定，explorer 侧 DLL 长期持有映射，
+                // 宿主单方 create() 更大尺寸时静默拿到旧段——帧 1 DIB 越出段尾创建
+                // 失败，画布残留无效态。旧实现先把 m_screen 改成新并集再 create，
+                // 失败后「vdesk != m_screen」与「m_canvas.isValid()」两个条件从此
+                // 双双为假——换屏即永久死亡（T-079 实测：1920×1080→2560×1600 换
+                // 显示器后日历消失两天多）。改为 create 成功才更新 m_screen；失败
+                // 先 StopDock 释放旧段，下一轮看门狗自动重试直至成功
                 const QRect vdesk = deskscreens::virtualDesktopPhysical();
-                if (!vdesk.isEmpty() && vdesk != m_screen && m_canvas.isValid()) {
-                    m_screen = vdesk;
-                    m_canvas.create(m_screen.width(), m_screen.height());
-                    m_canvas.setHostWindow(reinterpret_cast<HWND>(winId()));
-                    for (const PanelSlot &slot : m_panels) {
-                        if (slot.panel) {
-                            slot.panel->onDutyStopped();
-                            slot.panel->onDutyStarted();
-                            slot.panel->render();
+                if (!vdesk.isEmpty() && vdesk != m_screen) {
+                    if (m_canvas.create(vdesk.width(), vdesk.height())) {
+                        m_screen = vdesk;
+                        // 旧段可能已换新对象（失败轮 StopDock 释放后重建），DLL 须
+                        // 重开映射重挂钩子；同段缩小重建时 StartDock 幂等无害
+                        startDock();
+                        for (const PanelSlot &slot : m_panels) {
+                            if (slot.panel) {
+                                slot.panel->onDutyStopped();
+                                slot.panel->onDutyStarted();
+                                slot.panel->render();
+                            }
                         }
+                        notifyHookUpdate();
+                    } else if (ensureHookLib() && m_stopDock) {
+                        m_stopDock(); // 异步：explorer 释放旧段，下轮看门狗重试
                     }
-                    notifyHookUpdate();
                 }
             });
         }
@@ -228,7 +241,13 @@ void DesktopSurfaceHost::commitSurface(const QRect &dirtyPhysical)
     // 逻辑本就兜底）。行为等价的纯重排
     for (int i = 0; i < DesktopSharedCanvas::kMaxSlots; ++i) {
         const bool has = i < m_panels.size() && m_panels.at(i).panel;
-        m_canvas.setSlotRect(i, has ? m_panels.at(i).panel->rectPhysical() : QRect());
+        QRect r = has ? m_panels.at(i).panel->rectPhysical() : QRect();
+        // 槽矩形钳制进画布（T-079 防御层）：拓扑切换瞬间面板可能已按新屏改形而
+        // 画布仍是旧尺寸，越界槽矩形会让 DLL 源矩形越出位图 → AlphaBlend 87 整链
+        // 拒画。合成时 drawImage 也被画布裁剪，钳制与位图实际可见内容一致
+        if (!r.isNull())
+            r = r.intersected(QRect(QPoint(0, 0), m_canvas.image().size()));
+        m_canvas.setSlotRect(i, r);
     }
     m_canvas.markReady();
     notifyHookUpdate();
