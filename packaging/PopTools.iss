@@ -42,9 +42,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 ; build/Release 即完整运行目录（含 RapidOCR 引擎与 Qt 插件），整体递归复制；
-; 排除误入的单元测试程序（Excludes 模式对递归子目录同样生效）
+; 排除单元测试程序与开发运行残留：PopTools.ini（含本机 API Key，严禁打包）、
+; webview2-data/tempPopTools/crash（用户数据与转储）、*.pdb/*.exp/*.lib（符号
+; 与链接产物）、*.log/dbg_run.txt/t_out.txt（调试残留）、dsh_poc.exe（已退役）
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "poptools_domain_tests.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "poptools_domain_tests.exe;PopTools.ini;webview2-data;tempPopTools;crash;*.pdb;*.exp;*.lib;*.log;dbg_run.txt;t_out.txt;dsh_poc.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "PopTools.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
