@@ -148,6 +148,14 @@ void PinModule::onPinOcrFinished(bool ok, const QVector<OcrBox> &boxes, const QS
             m_services->notify(QStringLiteral("贴图 OCR"), QStringLiteral("文字已复制到剪贴板"));
         return;
     }
+    // Translator 单请求在途（busy 即早退、无回包）：忙时直接发起会被静默丢弃，
+    // 托盘气泡告知（通道与文案风格沿 startPinOcr 的 busy 先例）
+    if (m_translator->busy()) {
+        if (m_services->notify)
+            m_services->notify(QStringLiteral("贴图翻译"),
+                               QStringLiteral("上一次翻译仍在进行中，请稍后再试"));
+        return;
+    }
     m_translator->translate(text, QStringLiteral("auto"),
                             Settings::instance().translateTargetLang(), false);
 }

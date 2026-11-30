@@ -9,6 +9,8 @@ class QTextEdit;
 class QPushButton;
 class QComboBox;
 class QLabel;
+class QProgressBar;
+class QVariantAnimation;
 
 namespace poptools {
 
@@ -72,6 +74,9 @@ private:
     LlmAction currentAction() const;
     // 动作切换后的界面同步：动作按钮文案 + 结果区小节标题
     void syncActionUi();
+    // 入场淡入（showEvent 调用）：顶层窗口不支持 QGraphicsOpacityEffect
+    //（QTBUG-17339，effect 不渲染），走 windowOpacity 安全路径
+    void startFadeIn();
 
     QTextEdit *m_sourceText = nullptr;
     QTextEdit *m_translateText = nullptr;
@@ -83,6 +88,8 @@ private:
     QPushButton *m_translateBtn = nullptr;
     QPushButton *m_copyBtn = nullptr;
     QPushButton *m_closeBtn = nullptr;
+    QProgressBar *m_busyBar = nullptr;       // 翻译等待期的不定进度条（盲等待占位）
+    QVariantAnimation *m_fadeAnim = nullptr; // 入场淡入动画（结束即销毁，见 startFadeIn）
     QPoint m_dragOffset;
     bool m_dragging = false;
     // 边缘拖拽调整大小状态

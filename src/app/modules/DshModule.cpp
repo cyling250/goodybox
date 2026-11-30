@@ -14,7 +14,6 @@
 
 #include "../AppServices.h"
 #include "core/hotkey/GlobalHotKey.h"
-#include "core/hotkey/HotKeyNames.h"
 #include "core/settings/Settings.h"
 #include "ui/dsh/DshBallLogic.h"
 #include "ui/dsh/DshFloatingBall.h"
@@ -51,6 +50,20 @@ QString desktopHome()
 QString desktopPatchPath()
 {
     return desktopHome() + QStringLiteral("/profiles/desktop/cordis.patch.yml");
+}
+
+// MCP patch 的 mcp-manager 条目文本（command 随当前 exe 形态生成）。
+// 全新写入与追加两条路径共用本函数，生成文本必须逐字符一致（批 6 去重）
+QString mcpPatchEntry(const QString &exePath)
+{
+    return QStringLiteral("- id: mcp-manager\n  config:\n    servers:\n"
+                          "      poptools:\n        transport: stdio\n"
+                          "        command: \"%1\"\n        args: []\n"
+                          "        env: {}\n        cwd: \"\"\n        url: \"\"\n"
+                          "        headers: {}\n        enabled: true\n"
+                          "        startupTimeoutMs: 60000\n"
+                          "        toolLoading: eager\n")
+        .arg(exePath);
 }
 
 } // namespace
@@ -141,13 +154,7 @@ void DshModule::ensureDesktopIntegration()
             QStringLiteral(
                 "# PopTools 桌面能力桥（T-074 M2 能力桥）：把桌面能力以 stdio MCP"
                 "\n# 服务器挂进 dsh（由 PopTools 后台服务维护，随主程序更新）。\n")
-            + QStringLiteral("- id: mcp-manager\n  config:\n    servers:\n"
-                             "      poptools:\n        transport: stdio\n"
-                             "        command: \"%1\"\n        args: []\n"
-                             "        env: {}\n        cwd: \"\"\n        url: \"\"\n"
-                             "        headers: {}\n        enabled: true\n"
-                             "        startupTimeoutMs: 60000\n"
-                             "        toolLoading: eager\n").arg(exe);
+            + mcpPatchEntry(exe);
         if (patchFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             patchFile.write(fresh.toUtf8());
             qInfo("DshModule: 桌面端 MCP patch 已写入 %s", qUtf8Printable(patchPath));
@@ -158,15 +165,7 @@ void DshModule::ensureDesktopIntegration()
         if (!existing.contains(entryHeader)) {
             // 用户 patch 已有内容但无 MCP 条目 → 追加（保持用户自定义不动）
             if (patchFile.open(QIODevice::WriteOnly | QIODevice::Append)) {
-                patchFile.write(QStringLiteral("\n%1").arg(entryHeader).toUtf8());
-                patchFile.write(QStringLiteral("\n  config:\n    servers:\n"
-                                               "      poptools:\n        transport: stdio\n"
-                                               "        command: \"%1\"\n        args: []\n"
-                                               "        env: {}\n        cwd: \"\"\n"
-                                               "        url: \"\"\n        headers: {}\n"
-                                               "        enabled: true\n"
-                                               "        startupTimeoutMs: 60000\n"
-                                               "        toolLoading: eager\n").arg(exe).toUtf8());
+                patchFile.write(QStringLiteral("\n%1").arg(mcpPatchEntry(exe)).toUtf8());
                 qInfo("DshModule: 桌面端 MCP patch 追加 mcp-manager 条目");
             }
         } else if (!existing.contains(exe)) {

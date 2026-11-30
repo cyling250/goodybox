@@ -40,14 +40,6 @@ public:
             (*it)->shutdown();
     }
 
-    IFeatureModule *module(const QString &id) const
-    {
-        for (auto &m : m_modules)
-            if (m->id() == id)
-                return m.get();
-        return nullptr;
-    }
-
 private:
     std::vector<std::unique_ptr<IFeatureModule>> m_modules;
 };

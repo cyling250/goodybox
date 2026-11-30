@@ -1,5 +1,7 @@
 # DeepSeek Harness 全量照搬蓝图（T-074 · M0）
 
+> 状态（2026-11-28）：本蓝图 M0 定稿后已被 T-078 决策改道——放弃 Qt 壳等价替换，直接采用官方 dsh 桌面端，PopTools 退后台服务；见 handover.md T-078。
+>
 > 状态：M0 定稿 2026-11-21 · Agent_20261121184000
 > 配套：需求单 requirements/20261121-dsh-full-port.md ·
 > 盘点报告 docs/design/20261121-dsh-inventory-report.md ·

@@ -263,7 +263,12 @@ private:
 MainThreadProbe *MainThreadProbe::instance()
 {
     static MainThreadProbe *s_instance = nullptr;
-    if (!s_instance)
+    // 诊断探针，POPTOOLS_PROBE=1 启用（批 6 C6 门控）：未设置时不装配
+    // （不建 10ms 心跳/落盘线程），返回 null 由各调用点既有判空旁路。
+    // 门控只能放在创建处——本单例是自动创建式，托盘菜单/F1/截图链路的
+    // mark 调用都会经此函数拉起，仅在 MainWindow 装配点判环境变量拦不住
+    if (!s_instance
+        && qEnvironmentVariable("POPTOOLS_PROBE") == QLatin1String("1"))
         s_instance = new MainThreadProbe();
     return s_instance;
 }

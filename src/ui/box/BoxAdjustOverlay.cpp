@@ -93,10 +93,13 @@ void BoxAdjustOverlay::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event)
     QPainter g(this);
-    // 全屏暗幕（同时保证整窗不透明、鼠标全域命中；与日历调整层一致）
+    // 全屏暗幕（同时保证整窗不透明、鼠标全域命中；与日历调整层一致）。
+    // 黑 alpha 暗幕为贴桌玻璃家族遮罩语义（FluentTheme.h 纪律注已定案豁免，
+    // 此处注释声明）
     g.fillRect(m_screen, QColor(0, 0, 0, 110));
     const QRect logical = currentLogical();
     if (!logical.isNull()) {
+        // 白 alpha 虚线框：贴桌玻璃家族选区语义（豁免同上，注释声明）
         QPen dash(QColor(255, 255, 255, 230), 1.4, Qt::DashLine);
         g.setPen(dash);
         g.setBrush(Qt::NoBrush);
@@ -107,8 +110,10 @@ void BoxAdjustOverlay::paintEvent(QPaintEvent *event)
         for (const QRect *r : { &check, &cancel }) {
             QPainterPath p;
             p.addRoundedRect(QRectF(*r), 4, 4);
+            // 按钮深底 alpha：贴桌玻璃家族浮层按钮语义（豁免同上，注释声明）
             g.fillPath(p, QColor(10, 10, 10, 210));
         }
+        // ✓/× 白实色笔画：贴桌玻璃家族确认/取消图形语义（豁免同上，注释声明）
         QPen solid(QColor(255, 255, 255, 255), 2);
         solid.setCapStyle(Qt::RoundCap);
         solid.setJoinStyle(Qt::RoundJoin);
@@ -121,7 +126,8 @@ void BoxAdjustOverlay::paintEvent(QPaintEvent *event)
                    QPointF(cancel.right() - 6, cancel.bottom() - 6));
         g.drawLine(QPointF(cancel.right() - 6, cancel.top() + 6),
                    QPointF(cancel.left() + 6, cancel.bottom() - 6));
-        // 列数提示
+        // 列数提示。白 alpha 提示字：贴桌玻璃家族浮层文本语义
+        //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
         const int cols = BoxLayout::snapCols(logical.width());
         g.setPen(QColor(255, 255, 255, 200));
         QFont f;

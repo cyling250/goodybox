@@ -1,5 +1,5 @@
-# 域逻辑单元测试（QtTest，无 GUI）：标注画板模型、语言映射、
-# 翻译 API 辅助与请求体构造、功能模块注册表、设置读写回退。
+# 域逻辑单元测试（QtTest，无 GUI）：标注画板/OCR 行序、翻译辅助与 <think>
+# 清洗、更新版本比较、日历农历、收纳盒、监控与剪贴板编解码、MCP 工具校验。
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)

@@ -67,17 +67,6 @@ int main(int argc, char *argv[])
             forcedScheme == QLatin1String("dark") ? Qt::ColorScheme::Dark
                                                   : Qt::ColorScheme::Light);
 
-#ifdef Q_OS_WIN
-    // 单实例保护：全局热键是系统独占资源，双实例时后启动者只会静默
-    // 抢不到热键；互斥量随进程存活，无需显式释放
-    const HANDLE instanceMutex = CreateMutexW(nullptr, TRUE, L"PopTools.SingleInstance");
-    if (instanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        QMessageBox::information(nullptr, QStringLiteral("PopTools"),
-                                 QStringLiteral("PopTools 已在运行（见系统托盘图标）。"));
-        return 0;
-    }
-#endif
-
     poptools::MainWindow w;
     // MainWindow 为纯 QObject（托盘 + 热键），无需显示窗口
     return app.exec();

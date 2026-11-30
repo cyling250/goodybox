@@ -201,13 +201,8 @@ void Translator::onReplyFinished()
                      .value("content").toString();
     }
 
-    // 兜底清洗：部分模型（如 Qwen3 经第三方中转）会把思维链以 <think>…</think>
-    // 混在 content 里输出，取闭合标签之后的正文；只有未闭合思维链则视为空结果
-    const int thinkEnd = result.lastIndexOf(QStringLiteral("</think>"));
-    if (thinkEnd != -1)
-        result = result.mid(thinkEnd + 8); // +8 = "</think>".length()
-    else if (result.contains(QStringLiteral("<think>")))
-        result.clear();
+    // 兜底清洗收敛为纯函数 stripThinkChain（Translator.h，可测）
+    result = stripThinkChain(result);
 
     result = result.trimmed();
     if (result.isEmpty())

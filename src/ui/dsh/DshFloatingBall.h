@@ -26,8 +26,15 @@ namespace poptools {
 // =单击（发 clicked）。位置持久化经模块写 dsh/ballPos。
 //
 // 动效时钟：可见期间 30fps 主时钟（QTimer 33ms）统一推进全部相位并
-// 脏矩形重绘；隐藏停钟零开销。磁吸经 QCursor::pos() 低频轮询（窗不
+// 脏矩形重绘；隐藏停钟零开销。空闲降帧（批 8）：无 working/hover/磁吸
+// 目标的"完全空闲"态同一时钟降到 5fps（200ms），任一条件恢复立即回
+// 33ms（updateFxInterval）。磁吸经 QCursor::pos() 低频轮询（窗不
 // 悬停也能感知鼠标接近）。屏幕布局变化（拔屏/主屏切换）即时重钳制。
+//
+// reduced-motion（批 8）：showEvent 查 SPI_GETCLIENTAREAANIMATION，
+// 系统关闭动画时不启时钟，只画静态 accent 底环（DshBallFx 静态分支）；
+// 设置中途改变在下个 showEvent 采纳新值——低频场景，不做运行时动态
+// 切换（避免状态机复杂化）。
 // ============================================================
 class DshFloatingBall : public QWidget
 {
@@ -62,6 +69,7 @@ private slots:
 private:
     void startFxClock();
     void stopFxClock();
+    void updateFxInterval(); // 空闲降帧（批 8）：按三条件在 33ms/200ms 间切换
     QRect ballRect() const;      // 球圆形（窗口居中 52px）
     QRect glowDirtyRect() const; // 动效重绘脏矩形（球+光效外沿余量）
 

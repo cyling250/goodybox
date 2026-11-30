@@ -6,6 +6,9 @@
 class QTextEdit;
 class QComboBox;
 class QPushButton;
+class QProgressBar;
+class QGraphicsOpacityEffect;
+class QVariantAnimation;
 class QShowEvent;
 
 namespace poptools {
@@ -49,6 +52,9 @@ protected:
 private:
     // 应用当前系统明暗主题的整套样式（构造与 colorSchemeChanged 时调用）
     void applyTheme();
+    // 入场淡入（showEvent 调用）：本面板是 CaptureWindow 的子控件，
+    // 无顶层窗口的 effect 限制（QTBUG-17339 只影响顶层窗口），effect 安全
+    void startFadeIn();
     QTextEdit *m_ocrEdit = nullptr;
     QTextEdit *m_translateEdit = nullptr;
     QComboBox *m_fromCombo = nullptr; // 源语言（A）
@@ -56,6 +62,10 @@ private:
     QPushButton *m_translateBtn = nullptr;
     QPushButton *m_copyBtn = nullptr; // 复制翻译结果到剪贴板
     QPushButton *m_closeBtn = nullptr;
+    QProgressBar *m_busyBar = nullptr; // 翻译等待期的不定进度条（盲等待占位）
+    QGraphicsOpacityEffect *m_fadeEffect = nullptr; // 入场淡入用，动画结束即移除
+    QVariantAnimation *m_fadeAnim = nullptr;
+    QString m_editSheet; // 当前主题的文本框内联样式（applyTheme 生成，忙态后恢复用）
     QString m_ocrText;
 };
 

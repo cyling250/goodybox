@@ -10,6 +10,8 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QTextEdit>
+#include <QProgressBar>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFrame>
@@ -23,6 +25,10 @@
 #include <QClipboard>
 #include <QTimer>
 #include <QtMath>
+
+#ifdef Q_OS_WIN
+#include <windows.h> // SPI_GETCLIENTAREAANIMATION（系统"关闭动画效果"检查）
+#endif
 
 namespace poptools {
 
@@ -76,6 +82,18 @@ QString editSheet(const QString &textColor, const QString &bg, const QString &bo
         "  background: %2; border: 1px solid %3; border-radius: 4px;"
         "  padding: 8px; }").arg(textColor, bg, border);
 }
+
+#ifdef Q_OS_WIN
+// 系统"关闭动画效果"（辅助功能：在窗口内显示动画元素）关闭时跳过入场淡入；
+// 查询失败按开启处理——宁可照常淡入，不因误判把窗口卡在半透明
+bool clientAreaAnimationEnabled()
+{
+    BOOL enabled = TRUE;
+    if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        return true;
+    return enabled != FALSE;
+}
+#endif
 
 } // namespace
 
@@ -192,9 +210,18 @@ TranslateCard::TranslateCard(QWidget *parent)
     m_translateText = makeTextEdit();
     layout->addWidget(m_translateText, 3);
 
-    // === 复制行：翻译结果右下方一键复制 ===
+    // === 复制行：翻译结果右下方一键复制 + 等待占位条 ===
     auto *copyRow = new QHBoxLayout;
-    copyRow->addStretch(1);
+    // 盲等待占位：不定进度条（setRange(0,0) 即 indeterminate），等待期显示在
+    // 结果区底部，回包/失败/超时三出口在 setTranslateResult/showError
+    // 撤下（卡片隐藏兜底在 hideEvent）。样式在 applyTheme 的 QProgressBar 规则
+    m_busyBar = new QProgressBar(this);
+    m_busyBar->setRange(0, 0);
+    m_busyBar->setTextVisible(false);
+    m_busyBar->setFixedHeight(4);
+    m_busyBar->setVisible(false);
+    copyRow->addWidget(m_busyBar, 1);
+    copyRow->addStretch(0); // 拉伸 0：占位条可见时独占余宽成"一条"；隐藏时 Expanding 策略仍把按钮推到右侧
     m_copyBtn = new QPushButton(QStringLiteral("复制译文"), this);
     m_copyBtn->setProperty("class", "ctrl-btn");
     m_copyBtn->setToolTip(QStringLiteral("复制翻译结果到剪贴板"));
@@ -258,7 +285,9 @@ void TranslateCard::applyTheme()
         "QFrame { color: %13; }"
         "QPushButton.close-btn { background: transparent; border: none;"
         "  color: %4; font-size: 14px; }"
-        "QPushButton.close-btn:hover { color: %8; }")
+        "QPushButton.close-btn:hover { color: %8; }"
+        "QProgressBar { background: %5; border: none; border-radius: 2px; }"
+        "QProgressBar::chunk { background: %8; border-radius: 2px; }")
         .arg(c.bgCard, c.cardStroke, c.textPrimary, c.textTertiary, c.ctrlBg,
              c.textPrimary, c.cardStroke, c.accent, c.ctrlHover, c.onAccent,
              c.accentHover, c.textDisabled, c.divider));
@@ -268,6 +297,10 @@ void TranslateCard::applyTheme()
     m_editSheet = editSheet(c.textPrimary, c.ctrlBg, c.cardStroke);
     m_sourceText->setStyleSheet(m_editSheet);
     m_translateText->setStyleSheet(m_editSheet);
+    // 等待占位跟随主题：busy 期间把结果区钉回置灰占位样式，避免主题切换后
+    // 占位文案落回主文字色（明暗两套 token 各自成立）
+    if (m_busyBar && m_busyBar->isVisible())
+        m_translateText->setStyleSheet(editSheet(c.textTertiary, c.ctrlBg, c.cardStroke));
 
     // 卡片是 WA_ShowWithoutActivating 的不激活窗口，Qt 以 Inactive 调色板组
     // 绘制其文字，把 Text 角色的三个组都钉到主题文字色兜底；内部背景钉
@@ -329,8 +362,9 @@ void TranslateCard::moveNearCursor()
 
 void TranslateCard::setTranslateResult(const QString &text)
 {
+    m_busyBar->setVisible(false); // 成功回包：撤等待占位条
     m_translateText->setPlainText(text);
-    m_translateText->setStyleSheet(m_editSheet); // 清除错误态配色，恢复主题默认
+    m_translateText->setStyleSheet(m_editSheet); // 清除错误态/占位态配色，恢复主题默认
     m_translateBtn->setEnabled(true);
     // T-062 修复: 按钮文案随当前动作（解释/总结/改写）——原硬编码"翻译"会让
     // 按钮与结果区标题互相矛盾（点击实际执行当前动作，文案须与之一致）
@@ -341,6 +375,7 @@ void TranslateCard::setTranslateResult(const QString &text)
 
 void TranslateCard::showError(const QString &errorMsg)
 {
+    m_busyBar->setVisible(false); // 失败/超时回包：撤等待占位条
     m_translateText->setPlainText(errorMsg);
     const FluentTokens c = fluentTheme(systemSchemeDark());
     m_translateText->setStyleSheet(editSheet(c.errText, c.errBg, c.cardStroke));
@@ -418,8 +453,12 @@ void TranslateCard::translateNow()
         return;
     m_translateBtn->setEnabled(false);
     m_translateBtn->setText(QStringLiteral("翻译中…"));
-    m_translateText->setStyleSheet(m_editSheet);
-    m_translateText->clear();
+    // 盲等待占位：等待期结果区不再是纯空白——置灰"正在翻译…"（textTertiary）
+    // + 底部不定进度条；回包/失败/超时在 setTranslateResult/showError 撤下
+    const FluentTokens c = fluentTheme(systemSchemeDark());
+    m_translateText->setStyleSheet(editSheet(c.textTertiary, c.ctrlBg, c.cardStroke));
+    m_translateText->setPlainText(QStringLiteral("正在翻译…"));
+    m_busyBar->setVisible(true);
     m_copyBtn->setEnabled(false);
     emit translateRequested(m_originalText, displayToLangCode(m_fromCombo->currentText()),
                             displayToLangCode(m_toCombo->currentText()),
@@ -503,6 +542,7 @@ void TranslateCard::keyPressEvent(QKeyEvent *event)
 // 所见即所得，此处只对齐显示值
 void TranslateCard::showEvent(QShowEvent *event)
 {
+    startFadeIn(); // 入场淡入（系统"关闭动画效果"时内部自动跳过）
     const QSignalBlocker block(m_toCombo);
     m_toCombo->setCurrentText(langCodeToDisplay(Settings::instance().translateTargetLang()));
     QWidget::showEvent(event);
@@ -515,12 +555,48 @@ void TranslateCard::hideEvent(QHideEvent *event)
     m_originalText.clear();
     m_sourceText->clear();
     m_translateText->clear();
+    m_busyBar->setVisible(false); // 等待期被隐藏（点击外部/Esc）：占位条一并撤下
     m_translateText->setStyleSheet(m_editSheet); // 清除错误态配色
     m_translateBtn->setEnabled(true);
     syncActionUi(); // T-062 修复: 复位为当前动作名（原硬编码"翻译"，记忆动作≠翻译时按钮文案撒谎）
     m_copyBtn->setEnabled(false);
     m_copyBtn->setText(QStringLiteral("复制译文"));
     QWidget::hideEvent(event);
+}
+
+// 入场淡入：本窗口是无边框顶层窗口，QGraphicsOpacityEffect 对顶层窗口不渲染
+//（QTBUG-17339，工单前置检查确认的已知限制），故走 windowOpacity 安全路径——
+// QVariantAnimation 150ms 驱动 setWindowOpacity，只动合成层属性不阻塞交互，
+// 结束即复位不透明度；系统"关闭动画效果"时整体跳过
+void TranslateCard::startFadeIn()
+{
+#ifdef Q_OS_WIN
+    if (!clientAreaAnimationEnabled())
+        return;
+#endif
+    if (m_fadeAnim) {
+        // 快速重复弹出时掐掉上一轮：运行中 stop() 同步触发 finished 槽
+        //（复位不透明度 + deleteLater + 指针清空），已停止则手动补清理
+        m_fadeAnim->stop();
+        if (m_fadeAnim)
+            m_fadeAnim->deleteLater();
+        m_fadeAnim = nullptr;
+    }
+    auto *anim = new QVariantAnimation(this);
+    anim->setDuration(150);
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    connect(anim, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        setWindowOpacity(value.toDouble());
+    });
+    connect(anim, &QVariantAnimation::finished, this, [this, anim] {
+        setWindowOpacity(1.0);
+        anim->deleteLater(); // 不在 finished 槽内同步析构发送者，走下一轮事件循环
+        m_fadeAnim = nullptr;
+    });
+    m_fadeAnim = anim;
+    setWindowOpacity(0.0); // showEvent 内原生窗口尚未上屏，首帧即为全透明，无闪烁
+    anim->start();
 }
 
 

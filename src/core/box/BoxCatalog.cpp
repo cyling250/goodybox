@@ -136,7 +136,7 @@ BoxCatalog BoxCatalog::load()
     return catalog;
 }
 
-// 全量落盘：QSaveFile 原子替换；数据目录不存在则先建。写失败静默
+// 全量落盘：QSaveFile 原子替换；数据目录不存在则先建。写失败 qWarning 留痕
 //（无弹窗路径，调用方为高频小数据）
 void BoxCatalog::save() const
 {
@@ -144,10 +144,15 @@ void BoxCatalog::save() const
     if (!dir.exists())
         QDir().mkpath(dataDir());
     QSaveFile f(storePath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qWarning("BoxCatalog: 打开 %s 失败：%s", qPrintable(f.fileName()),
+                 qPrintable(f.errorString()));
         return;
+    }
     f.write(QJsonDocument(toJson()).toJson(QJsonDocument::Compact));
-    f.commit();
+    if (!f.commit())
+        qWarning("BoxCatalog: 提交 %s 失败：%s", qPrintable(f.fileName()),
+                 qPrintable(f.errorString()));
 }
 
 // 线性查 id 下标；-1 = 不存在（盒数量级小，线性足够）

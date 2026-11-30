@@ -185,6 +185,20 @@ inline QByteArray buildTranslateRequestBody(ApiFormat format, const QString &mod
     return QJsonDocument(body).toJson();
 }
 
+// 兜底清洗混入正文的 <think> 思维链（部分模型如 Qwen3 经第三方中转会把思维链
+// 以 <think>…</think> 混在 content 里输出）：取最后一个闭合标签之后的正文；
+// 只有未闭合思维链（有 <think> 无 </think>）视为空结果。
+// 纯函数，onReplyFinished 与单元测试共用；不做去空白，trim 由调用方负责
+inline QString stripThinkChain(QString text)
+{
+    const int thinkEnd = text.lastIndexOf(QStringLiteral("</think>"));
+    if (thinkEnd != -1)
+        text = text.mid(thinkEnd + 8); // +8 = "</think>".length()
+    else if (text.contains(QStringLiteral("<think>")))
+        text.clear();
+    return text;
+}
+
 // 翻译服务：仅支持大模型 API，接口格式二选一（设置 translate/apiFormat）：
 //   * OpenAI 兼容（默认）：/chat/completions + Bearer，请求显式携带 thinking 禁用
 //     字段，端点不支持时自动降级重发；

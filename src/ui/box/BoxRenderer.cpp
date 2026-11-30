@@ -64,7 +64,8 @@ const QFontMetrics &BoxRenderer::fontMetricsFor(const QFont &f) const
     return it.value();
 }
 
-// 面板外圈多层圆角描边模拟柔和投影（由外向内、alpha 恒 6 叠深；与日历同一配方）
+// 面板外圈多层圆角描边模拟柔和投影（由外向内、alpha 恒 6 叠深；与日历同一配方）。
+// 黑 alpha 投影是贴桌玻璃家族语义色（FluentTheme.h 纪律注已定案豁免，此处注释声明）
 void BoxRenderer::drawShadow(QPainter *g, const QRect &panel)
 {
     for (int i = 18; i >= 1; i -= 2) {
@@ -76,7 +77,8 @@ void BoxRenderer::drawShadow(QPainter *g, const QRect &panel)
     }
 }
 
-// 文字 + (1,1) 偏移黑影双层绘制：壁纸上的可读性兜底（不用 QPaintEffect，成本最低）
+// 文字 + (1,1) 偏移黑影双层绘制：壁纸上的可读性兜底（不用 QPaintEffect，成本最低）。
+// 黑 alpha 文字影是贴桌玻璃家族语义色（FluentTheme.h 纪律注已定案豁免，此处注释声明）
 void BoxRenderer::drawShadowText(QPainter *g, const QString &text, const QFont &f,
                                  const QColor &color, const QPointF &pos)
 {
@@ -88,7 +90,9 @@ void BoxRenderer::drawShadowText(QPainter *g, const QString &text, const QFont &
     g->drawText(QPointF(pos.x(), pos.y()), text);
 }
 
-// 头部按钮矢量图标：‹/› 翻页箭头或 ✛ 十字箭头；enabled=false 降透明度（灰）表示不可翻页
+// 头部按钮矢量图标：‹/› 翻页箭头或 ✛ 十字箭头；enabled=false 降透明度（灰）表示不可翻页。
+// 灰白 alpha 两档是贴桌玻璃家族的 enabled/disabled 语义（FluentTheme.h 纪律注
+// 已定案豁免，此处注释声明）
 void BoxRenderer::drawHeaderIcon(QPainter *g, BoxHeaderKind kind, const QRect &r, bool enabled)
 {
     const QColor c = enabled ? QColor(226, 226, 226, 220) : QColor(160, 160, 160, 70);
@@ -156,9 +160,12 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
     const QImage bg = m_wallpaper.blurredWallpaper();
     if (!bg.isNull())
         g->drawImage(0, 0, bg);
+    // 深色玻璃底 alpha 语义：贴桌玻璃家族核心配方色，与日历渲染器同一配方
+    //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
     g->fillRect(layout.panel, QColor(6, 6, 14, 190));
     QLinearGradient grad(layout.panel.left(), layout.panel.top(), layout.panel.left(),
                          layout.panel.top() + std::min(180, layout.panel.height()));
+    // 顶部渐隐高光黑 alpha：贴桌玻璃家族语义（豁免同上，注释声明）
     grad.setColorAt(0.0, QColor(0, 0, 0, 70));
     grad.setColorAt(1.0, QColor(0, 0, 0, 0));
     g->fillRect(QRectF(layout.panel.left(), layout.panel.top(), layout.panel.width(),
@@ -173,7 +180,9 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
     //（10+57+标签）一致
     const int iconSize = qRound(38.0 * m_dpr);
 
-    // 标题（盒名，单行省略）
+    // 标题（盒名，单行省略）。近白实色为贴桌玻璃家族标题语义
+    //（深玻璃底上的固定可读层次，不随系统明暗——FluentTheme.h 纪律注
+    // 已定案豁免，此处注释声明）
     {
         const QFontMetrics &tfm = fontMetricsFor(titleFont);
         const QString title = tfm.elidedText(
@@ -192,6 +201,8 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
         for (int i = 0; i < layout.headerButtons.size(); ++i) {
             const QRect r = layout.headerButtons.at(i);
             if (i == hh) {
+                // 白 alpha 命中底：贴桌玻璃家族悬停语义（FluentTheme.h 纪律注
+                // 已定案豁免，此处注释声明）
                 g->fillPath(roundedPath(QRectF(r.adjusted(-1, -1, 1, 1)), 4),
                             QColor(255, 255, 255, 34));
             }
@@ -214,7 +225,9 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
         const bool isSelected = idx == selected;
         if (hovered || isSelected) {
             const QRect bg = cell.adjusted(3, 3, -3, -3);
-            // 选中底色比悬停深一档；同格同时选中+悬停时取选中色
+            // 选中底色比悬停深一档；同格同时选中+悬停时取选中色。
+            // 白 alpha 两档为贴桌玻璃家族 hover/selected 语义（FluentTheme.h
+            // 纪律注已定案豁免，此处注释声明）
             g->fillPath(roundedPath(QRectF(bg), 6),
                         QColor(255, 255, 255, isSelected ? 58 : 34));
         }
@@ -227,6 +240,8 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
             g->drawImage(iconRect, icon);
         } else {
             const QRect ph = iconRect.adjusted(4, 4, -4, -4);
+            // 占位块白 alpha 底 + 近白首字：贴桌玻璃家族占位语义
+            //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
             g->fillPath(roundedPath(QRectF(ph), 6), QColor(255, 255, 255, 22));
             g->setPen(QColor(235, 235, 235, 200));
             g->setFont(labelFont);
@@ -242,11 +257,14 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
         const qreal baseline =
             std::min(qreal(iconRect.bottom() + 1 + qRound(7.0 * m_dpr) + lfm.ascent()),
                      qreal(cell.bottom()) - lfm.descent() - 2.0);
+        // 近白标签实色：贴桌玻璃家族正文语义（比标题 250 低一档的既定层次；
+        // FluentTheme.h 纪律注已定案豁免，此处注释声明）
         drawShadowText(g, label, labelFont, QColor(235, 235, 235, 255),
                        QPointF(cell.left() + (cell.width() - lw) / 2.0, baseline));
     }
 
-    // 空盒提示
+    // 空盒提示。灰白 alpha 提示字：贴桌玻璃家族次级文本语义
+    //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
     if (items.isEmpty()) {
         QFont hintFont = font(8.6f * scale);
         g->setFont(hintFont);
@@ -260,7 +278,8 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
                     QStringLiteral("把文件放进绑定的文件夹\n（托盘右键 → 收纳盒管理 → 打开文件夹）"));
     }
 
-    // 页指示：≤9 页画圆点，否则「n/m」文本
+    // 页指示：≤9 页画圆点，否则「n/m」文本。白 alpha 两档（当前页实/他页淡）
+    // 为贴桌玻璃家族页指示语义（FluentTheme.h 纪律注已定案豁免，此处注释声明）
     if (layout.pageCount > 1) {
         if (!layout.dots.isEmpty()) {
             for (int i = 0; i < layout.dots.size(); ++i) {

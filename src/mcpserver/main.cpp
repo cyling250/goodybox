@@ -126,8 +126,12 @@ int main(int argc, char *argv[])
                                     QStringLiteral("OCR 引擎不可用（RapidOCR-json 缺失）")}};
             QVector<poptools::OcrBox> boxes;
             QString failure;
+            bool timedOut = false;
             QEventLoop loop;
-            QTimer::singleShot(120000, &loop, &QEventLoop::quit); // 冷启动余量看门狗
+            QTimer::singleShot(120000, &loop, [&] { // 冷启动余量看门狗
+                timedOut = true; // 触发即置标志：超时不能伪装成「识别成功但无文字」
+                loop.quit();
+            });
             QObject::connect(&ocr, &poptools::RapidOcrService::ocrBoxesFinished, &loop,
                              [&](bool ok, const QVector<poptools::OcrBox> &b,
                                  const QString &err) {
@@ -137,6 +141,11 @@ int main(int argc, char *argv[])
                              });
             ocr.recognizeBoxes(image);
             loop.exec();
+            if (timedOut) {
+                *isError = true;
+                return QJsonObject{{"ok", false},
+                                   {"error", QStringLiteral("OCR 引擎 120 秒超时")}};
+            }
             if (!failure.isEmpty())
                 return QJsonObject{{"ok", false}, {"error", failure}};
             poptools::sortOcrBoxesReadingOrder(boxes);

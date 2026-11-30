@@ -441,7 +441,12 @@ QWidget *SettingsDialog::buildTranslatePage()
             return;
         m_testBtn->setEnabled(false);
         m_testBtn->setText(QStringLiteral("测试中…"));
-        m_testStatus->setText(QString());
+        // 请求期间在结果位显示灰字中间态（textTertiary），按钮不再旁边纯空白；
+        // 成功/失败回包（含 10 秒超时，ApiTester 全路径必发 finished）在上方
+        // 处理器里更新为既有结果文案与语义色
+        const FluentTokens t = fluentTheme(systemSchemeDark());
+        m_testStatus->setText(QStringLiteral("连接中…"));
+        m_testStatus->setStyleSheet(QStringLiteral("color: %1;").arg(t.textTertiary));
         m_tester->test(m_urlEdit->text(), m_keyEdit->text(), m_modelEdit->text(),
                        apiFormatFromSetting(m_formatCombo->currentData().toString()));
     });
@@ -498,7 +503,7 @@ QWidget *SettingsDialog::buildMonitorPage()
 
     auto *enabledCard = new SettingCard(
         QStringLiteral("开启活动监控"),
-        QStringLiteral("在本地记录你输入的文字与使用的窗口，供 DeepSeek Harness生成"
+        QStringLiteral("在本地记录你输入的文字与使用的窗口，供 DeepSeek Harness 生成"
                        "「本日工作记录」。数据只存本机，生成总结时当日摘要会"
                        "发送给所配的大模型 API。"), page);
     m_monEnabledSwitch = new ToggleSwitch(enabledCard);
@@ -539,8 +544,11 @@ QWidget *SettingsDialog::buildMonitorPage()
     retCard->setTrailingWidget(m_monRetentionSpin);
     paramGroup->addCard(retCard);
 
+    // P-067：AppLocalDataLocation 是 org/app 双层嵌套（org=PopTools，app=PopTools），
+    // 实际目录为 %LOCALAPPDATA%\PopTools\PopTools\monitor\<日期>（与 ActivityStore.h
+    // 头注释的落盘布局一致；ActivityStore 未暴露目录接口，文案按实际路径写）
     lay->addWidget(makeHint(QStringLiteral(
-        "日志位置：%LOCALAPPDATA%\\PopTools\\monitor\\<日期>\\（JSONL 文本，可用记事本打开）。\n"
+        "日志位置：%LOCALAPPDATA%\\PopTools\\PopTools\\monitor\\<日期>\\（JSONL 文本，可用记事本打开）。\n"
         "托盘菜单可一键启停。")));
     lay->addStretch();
     return page;

@@ -2,10 +2,68 @@
 
 #include <QObject>
 #include <QString>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QList>
+#include <QRegularExpression>
+#include <QStringList>
 
 class QNetworkAccessManager;
 
 namespace poptools {
+
+// 三段数值版本比较（纯函数，UpdateChecker 与单元测试共用）：容错 "v" 前缀与
+// "0.5" / "0.5.0" 段数差；解析失败（预发布标签等）一律视为不比当前新
+//（宁可不提示也不误报）
+inline bool isNewerThan(const QString &tag, const QString &current)
+{
+    const auto parse = [](const QString &raw) {
+        QString t = raw.trimmed();
+        if (t.startsWith(QLatin1Char('v')) || t.startsWith(QLatin1Char('V')))
+            t.remove(0, 1);
+        QList<int> out;
+        const QStringList parts = t.split(QLatin1Char('.'));
+        out.reserve(parts.size());
+        for (const QString &p : parts) {
+            bool ok = false;
+            const int v = p.toInt(&ok);
+            if (!ok)
+                return QList<int>();
+            out.append(v);
+        }
+        return out;
+    };
+    const QList<int> a = parse(tag);
+    const QList<int> b = parse(current);
+    if (a.isEmpty() || b.isEmpty())
+        return false;
+    const int n = qMax(a.size(), b.size());
+    for (int i = 0; i < n; ++i) {
+        const int x = i < a.size() ? a.at(i) : 0;
+        const int y = i < b.size() ? b.at(i) : 0;
+        if (x != y)
+            return x > y;
+    }
+    return false;
+}
+
+// Release assets 里找安装包直链（PopTools-Setup-*.exe 的 browser_download_url，
+// 供 UpdateDownloader 下载静默安装）；无安装包资产（源码-only 发布）返回空串——
+// 上层仅提示跳转下载页。纯函数（只筛 assets 数组，无网络 IO），单元测试共用
+inline QString installerUrlFromAssets(const QJsonArray &assets)
+{
+    static const QRegularExpression setupRe(
+        QStringLiteral("PopTools-Setup-.*\\.exe$"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (const QJsonValue &a : assets) {
+        const QJsonObject asset = a.toObject();
+        const QString name = asset.value(QLatin1String("name")).toString();
+        const QString dl = asset.value(QLatin1String("browser_download_url")).toString();
+        if (!dl.isEmpty() && setupRe.match(name).hasMatch())
+            return dl;
+    }
+    return QString();
+}
 
 // ============================================================
 // GitHub Release 更新自查：GET /repos/cyling250/poptools/releases/latest，

@@ -1,5 +1,7 @@
 # UI 现代化改版设计方案（Win11 Fluent）
 
+> 状态（2026-11-28）：本文为历史方案。实现已改走 src/ui/theming/FluentTheme 体系（T-069），文中 GoodyWindow/MessageBubble 等组件随 T-074/T-078 退役；现状以 handover.md 项目快照为准。
+>
 > 2026-11-19 起草 · 依据：需求单 requirements/20261119-ui-fluent-restyle.md
 > 用户拍板：Win11 Fluent 风 / 全部界面整体改版 / 方案确认后落码
 > 事实底稿：代码盘点 + 网络调研（GitHub API / Microsoft Learn 官方文档，2026-11-19 快照）

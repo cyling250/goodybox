@@ -26,21 +26,28 @@ PopTools 是一个常驻系统托盘的 Windows 全局实用小工具箱——�
 | **贴图 OCR / 翻译** | 贴图右键「识别文字 / 翻译」：识别钉在屏幕上的图片文字，文本/译文直接进剪贴板并气泡提示 | 贴图右键菜单 |
 | **领域与术语表** | 设置中自定义翻译领域与专有名词翻译对，自动注入翻译提示词 | - |
 | **窗口智能识别** | 自动识别鼠标下的窗口/控件级矩形（输入框、按钮、局部面板），辅助精确框选 | 截图时自动 |
-| **活动监控**（可选） | 键入记录 + 窗口活跃时间线 + 中文上屏 OCR 快照，按天存本地 JSONL（`%LOCALAPPDATA%\PopTools\monitor\`），供 Goody 生成「本日工作记录」。密码框自动打码（记 ● 占位）；中文输入经本地 OCR 识别上屏文字、截图即用即删；日志按保留期自动清理 | 设置 → 活动监控（默认关闭）/ 托盘一键启停 |
-| **Goody 管家** | 内置大模型助手（DeepSeek，OpenAI 兼容可换源）：专业温暖的小管家人格，只管整理电脑、排查电脑问题、做记录（越界请求温和拒绝）；多轮对话 + 工具调用（读写文件/执行命令走权限确认，三模式可选 + 审计日志）；查活动日志回答"我今天干了什么"；定时生成**本日工作记录**；瞬时任务记忆 + 长期层叠记忆；可选接入 MCP 工具服务器（`goody/mcp.json`） | `Ctrl+Alt+G` / 托盘菜单 |
-| **桌面日历** | 贴壁纸常驻月历（壁纸之上、桌面图标之下，照搬 DesktopCal 3.33 同路线：Win32 注入 DLL 子类化 Explorer + 共享内存位图）；毛玻璃壁纸模糊底 + 深色玻璃；农历/节气/节日/ISO 周数/今日高亮；**双击日期**开当日日程编辑器（一行一条）；主菜单（内容搜索/选择日期/导出导入/调整位置和大小/隐藏清单与内容/设置）；Explorer 重启 2s 内自愈；右键、框选、图标拖动完全不受影响 | 托盘菜单（显示/调整/设置/停用） |
-| **系统托盘常驻** | 后台运行，托盘菜单快捷操作，开机自启可选 | - |
+| **活动监控**（可选） | 键入记录 + 窗口活跃时间线 + 中文上屏 OCR 快照，按天存本地 JSONL（`%LOCALAPPDATA%\PopTools\monitor\`），供 DeepSeek Harness 生成「本日工作记录」。密码框自动打码（记 ● 占位）；中文输入经本地 OCR 识别上屏文字、截图即用即删；日志按保留期自动清理 | 设置 → 活动监控（默认关闭） |
+| **DeepSeek Harness（dsh）** | 主界面为官方 dsh 桌面端（独立 Electron 应用，自带 host/更新/账号），PopTools 退为后台服务：`Ctrl+Alt+G` 热键 / 桌面悬浮球单击 / 设置页按钮一键启动或前置桌面端；init 自动完成桌面端集成装配（MCP 工具 patch 幂等写入桌面端 profile、人格基线迁移、旧数据迁移）；dsh agent 调用 PopTools 工具时悬浮球呼吸光效（MCP 心跳）；日/月工作摘要按约定路径落盘，供桌面日历展示 | `Ctrl+Alt+G` / 悬浮球单击 / 设置页 |
+| **桌面日历** | 贴壁纸常驻月历（壁纸之上、桌面图标之下，照搬 DesktopCal 3.33 同路线：Win32 注入 DLL 子类化 Explorer + 共享内存位图）；毛玻璃壁纸模糊底 + 深色玻璃；农历/节气/节日/ISO 周数/今日高亮；**双击日期**开当日日程编辑器（一行一条）；功能入口收编进设置页桌面日历页（内容搜索/选择日期/导出导入/调整位置和大小/隐藏清单与内容/启停）；Explorer 重启 2s 内自愈；右键、框选、图标拖动完全不受影响 | 设置 → 桌面日历 |
+| **桌面收纳盒** | 文件夹门户式桌面面板：一盒绑定一个真实文件夹的桌面视图（贴壁纸层级，与桌面日历同一注入通道），条目实时同步、双击打开文件；格子布局行数随条目自动增高、超容量翻页，盒是视图不搬文件，多盒并存 | 设置 → 通用（管理 / 显隐） |
+| **截图历史** | 贴图张贴时自动存一份到本地截图库（`%LOCALAPPDATA%\PopTools\captures\年-月\`），后台服务逐张本地 OCR 写 `.label.json` 侧车标注（文本 + 时间戳，零 token），供 dsh agent 经 MCP 工具检索解读；保留 30 天，启动时 + 每日自动清理过期 PNG | 自动（后台服务） |
+| **MCP 服务器** | 独立进程 `poptools_mcp_server`（MCP stdio），由 dsh 桌面端经 mcp-manager 拉起，把桌面能力以工具面暴露给 agent：活动日志读取、日/月报落盘与读取、整屏截图、图片离线 OCR | 自动（dsh 拉起） |
+| **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `PopTools-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
+| **系统托盘常驻** | 后台运行，托盘菜单（设置 / 关于 / 退出），开机自启可选 | - |
 
 ## 快速开始
 
 ```powershell
 # 构建并运行
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
 build/Release/PopTools.exe
+
+# 运行测试（可选）
+ctest -C Release --test-dir build --output-on-failure
 ```
 
-> VS 2026 的生成器名为 `"Visual Studio 18 2026"`。
+> 生成器按本机 VS 版本选择：VS 2026 用 `"Visual Studio 18 2026"`（本机口径），VS 2022 用 `"Visual Studio 17 2022"`。
 > 首次运行前需获取 Qt 套件与 OCR 引擎，见下方「外部依赖获取」。
 
 ## 技术栈
@@ -58,29 +65,38 @@ build/Release/PopTools.exe
 ## 目录结构
 
 ```
-├── CMakeLists.txt              # 根构建：配置 + 组装可执行
+├── CMakeLists.txt              # 根构建：配置 + 组装可执行与 MCP 服务器
 ├── src/
 │   ├── main.cpp                # 程序入口
 │   ├── app/                    # 应用外壳（组合根）：托盘 + 服务装配 + 功能模块
-│   │   └── modules/            #   功能模块（截图 / 贴图 / 划词翻译 / 桌面日历，可拔插）
+│   │   ├── CaptureHistoryJob.* #   截图历史后台服务（OCR 标注 + 30 天清理）
+│   │   └── modules/            #   功能模块（截图/贴图/划词翻译/活动监控/dsh/日历/收纳盒，可拔插）
 │   ├── core/                   # 核心域（静态库 poptools_core）
 │   │   ├── annotation/         #   标注模型 + 渲染（AnnotationCanvas/Painter）
+│   │   ├── box/                #   收纳盒域：盒定义仓库（BoxCatalog）+ 格子布局 + 图标服务
 │   │   ├── calendar/           #   桌面日历域：农历/节气/节日 + 布局命中 + 任务与设置存储
 │   │   ├── capture/            #   多屏捕获 + DPI 映射 + 窗口检测
 │   │   ├── hotkey/             #   全局热键（GlobalHotKey）
+│   │   ├── monitor/            #   活动监控域：键盘钩子/文本镜像/前台跟踪/OCR 快照管线/JSONL 存储
 │   │   ├── ocr/                #   OCR 服务（RapidOCR-json 子进程调用）
 │   │   ├── settings/           #   设置持久化（INI）
-│   │   └── translation/        #   翻译服务 + 划词翻译
+│   │   ├── translation/        #   翻译服务 + 划词翻译
+│   │   └── update/             #   自动更新：GitHub Release 检查 + 安装包下载静默安装
 │   ├── ui/                     # 界面层（按功能分库，聚合为 poptools_ui）
-│   │   ├── capture/            #   截图画布 + 标注工具栏 + OCR 面板
+│   │   ├── box/                #   收纳盒面板 / 管理对话框 / 调整覆盖层
 │   │   ├── calendar/           #   桌面日历：渲染器/共享画布/宿主控制器/编辑器等五窗
+│   │   ├── capture/            #   截图画布 + 标注工具栏 + OCR 面板
+│   │   ├── dsh/                #   DeepSeek Harness 悬浮球（唤起官方桌面端 + 心跳呼吸光效）
 │   │   ├── pin/                #   贴图窗口
 │   │   ├── settings/           #   设置对话框（左侧导航 + 分页）
+│   │   ├── shared/             #   桌面表面共享底座（贴壁纸面板宿主/共享画布/Z 序协调）
+│   │   ├── theming/            #   FluentTheme：全 UI 配色唯一来源（明暗双套 token + QSS）
 │   │   └── translate/          #   划词翻译卡片
 │   ├── hook/                   # 桌面日历 Explorer 注入 DLL（纯 Win32，构建为 PopToolsCalendarHook.dll）
+│   ├── mcpserver/              # poptools_mcp_server：MCP stdio 能力桥（活动数据/摘要/截图/OCR 工具）
 │   └── resources/              # 资源（qrc / 图标 / 日历皮肤贴图）
 ├── tests/                      # 域逻辑单元测试（QtTest，ctest 运行）
-├── scripts/                    # 辅助脚本（纳管）：Qt / OCR 获取
+├── scripts/                    # 辅助脚本（纳管）：Qt / RapidOCR / zxing 等套件获取
 ├── temp_scripts/               # 临时脚本与中间产物（不推送）
 ├── tools/                      # 第三方二进制（不推送，由脚本生成）
 │   ├── qt/6.8.3/msvc2022_64/   #   Qt 套件
@@ -101,7 +117,7 @@ build/Release/PopTools.exe
 python scripts/install_qt.py
 ```
 
-经 `127.0.0.1:7897` 代理访问 Qt 官方仓库，仅下载 `qtbase` / `qtsvg` / `qttools` 模块。构建后 `windeployqt` 自动部署 DLL 到 exe 旁。
+经 `127.0.0.1:17890` 代理访问 Qt 官方仓库（脚本内常量，按本机实际代理端口调整），仅下载 `qtbase` / `qtsvg` / `qttools` 模块。构建后 `windeployqt` 自动部署 DLL 到 exe 旁。
 
 ### 2. RapidOCR → `tools/rapidocr`
 
@@ -117,17 +133,17 @@ python scripts/install_rapidocr.py
 python scripts/install_zxing.py
 ```
 
-下载 zxing-cpp v2.2.1 源码（Apache-2.0，约 0.9MB）由 CMake 静态编入。**缺失时构建不阻断**，仅二维码按钮提示组件未安装。
+下载 zxing-cpp v2.2.1 源码（Apache-2.0，约 1.3MB）由 CMake 静态编入。**缺失时构建不阻断**，仅二维码按钮提示组件未安装。
 
 ## 构建
 
 ```powershell
 # 前置：安装依赖
 python scripts/install_qt.py
-python scripts/install_paddleocr.py
+python scripts/install_rapidocr.py
 
-# 配置（VS 2022；VS 2026 用 "Visual Studio 18 2026"）
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+# 配置（VS 2026；VS 2022 用 "Visual Studio 17 2022"）
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 
 # 构建 Release
 cmake --build build --config Release
@@ -137,7 +153,7 @@ build/Release/PopTools.exe
 ```
 
 > 环境变量 `QT_ROOT` 或 CMake 参数 `-DQT_ROOT=...` 可覆盖 Qt 套件路径。
-> 若 `tools/paddleocr` 不存在，构建跳过 OCR 引擎拷贝，不阻断构建（运行时 OCR 提示不可用）。
+> 若 `tools/rapidocr` 不存在，构建跳过 OCR 引擎拷贝，不阻断构建（运行时 OCR 提示不可用）。
 
 ## 使用指南
 
@@ -185,43 +201,65 @@ build/Release/PopTools.exe
 
 ## 设置
 
-托盘右键 → 设置：左侧导航分页（**通用 / 截图与贴图 / 翻译**），跟随系统明暗主题。
+托盘右键 → 设置：左侧导航分页（**通用 / 截图与贴图 / 翻译 / 活动监控 / DeepSeek Harness / 桌面日历**），跟随系统明暗主题。
 
 > 「翻译」页提供**测试连接**按钮：用表单当前值（保存前也可）发一次真实翻译请求，成功/Key 无效/模型名错误均会给出中文原因；API Key 支持「显示」切换，便于核对粘贴内容。
 
 | 页 | 配置项 | 说明 | 默认值 |
 |---|---|---|---|
 | 通用 | 开机启动 | 登录时自动运行 | 关闭 |
+| 通用 | 收纳盒管理 / 显示收纳盒 | 新建空盒、绑定文件夹、调整位置和列数；一键显隐全部收纳盒 | 显示开启 |
 | 截图与贴图 | 贴图保存目录 | 贴图自动保存路径 | `exe目录/tempPopTools/` |
 | 翻译 | 接口格式 | 翻译 API 协议：OpenAI 兼容 / Anthropic | OpenAI 兼容 |
 | 翻译 | API Base URL | OpenAI 兼容端点；选 Anthropic 格式时填其端点（如 DeepSeek `https://api.deepseek.com/anthropic`、官方 `https://api.anthropic.com`） | `https://api.deepseek.com/v1` |
 | 翻译 | API Key | 密钥（自行填入） | 空 |
 | 翻译 | Model | 模型名 | `deepseek-v4-flash` |
 | 翻译 | 领域与术语表 | 自定义领域（逗号分隔）与专有名词翻译对（`原文=译文` 每行一条） | 空 |
+| 活动监控 | 开启活动监控 | 本地记录键入文字与窗口使用，供 DeepSeek Harness 生成「本日工作记录」；数据只存本机 | 关闭 |
+| 活动监控 | 中文上屏 OCR 快照 | 检测到中文上屏时截取前台窗口做本地 OCR，识别后立即删除截图 | 开启 |
+| 活动监控 | 判定离开的空闲时长 | 键鼠无输入超过该时长即判定离开，工作时长不再累计（10–3600 秒） | 120 秒 |
+| 活动监控 | 日志保留天数 | 活动日志按天存放，超期目录启动时自动删除（1–3650 天） | 14 天 |
+| DeepSeek Harness | 打开 DeepSeek Harness | 唤起官方 dsh 桌面端（Ctrl+Alt+G / 悬浮球单击 / 按钮）；模型与权限在桌面端自身设置页配置 | - |
+| DeepSeek Harness | 在桌面显示悬浮球 | 单击唤起对话，可拖动并记忆位置；agent 调用工具时呼吸光效 | 开启 |
+| 桌面日历 | 显示农历/节气/节日 · 周数 · 日程内容 | 日历格附加信息显示开关 | 开启 |
+| 桌面日历 | 毛玻璃特效 / 字体大小 | 模糊壁纸背景；字体缩放 70%–160%（步进 5%） | 开启 / 100% |
+| 桌面日历 | 启用桌面日历 / 显示日历清单 | 停用即整体撤下日历（壁纸注入暂停）；清单开关只隐藏清单、日历继续显示 | 开启 |
+| 桌面日历 | 功能入口 | 内容搜索 / 选择日期 / 导出导入日程 / 调整位置和大小（全屏调整模式） | - |
 
 > 应用设置持久化到 `exe目录/PopTools.ini`，便于查看与备份，纯本地不联网。
 > 翻译 API 可换成任意 OpenAI 兼容服务，如 Ollama 本地：`http://localhost:11434/v1`
 
 ## 项目架构
 
-采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `poptools` 命名空间解耦。截图 / 贴图 / 划词翻译是自包含的功能模块（`src/app/modules/`），各自注册热键、贡献托盘菜单、管理自己的窗口；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。
+采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `poptools` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / DeepSeek Harness / 桌面日历 / 收纳盒是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / dsh 注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。
 
 ```
 app/         应用层（可执行入口）
-  ├─ MainWindow  组合根：托盘 + 服务装配 + 模块注册
-  └─ modules     功能模块（capture / pin / selectionTranslate，可拔插）
+  ├─ MainWindow  组合根：托盘（设置/关于/退出）+ 服务装配 + 模块注册
+  └─ modules     功能模块（capture / pin / selectionTranslate / activitymonitor /
+                 dsh / calendar / box，可拔插）
 core/        核心域（静态库，与 UI 解耦）
   ├─ annotation   标注模型与渲染
+  ├─ box          收纳盒域：盒定义仓库 / 格子布局 / 图标服务
+  ├─ calendar     桌面日历域：农历/节气/节日 + 任务与设置存储
   ├─ capture      多屏捕获与窗口检测
   ├─ hotkey       全局热键
+  ├─ monitor      活动监控域：键盘钩子/文本镜像/OCR 快照管线/JSONL 存储
   ├─ ocr          OCR 服务
   ├─ settings     设置持久化
-  └─ translation  翻译与划词翻译
+  ├─ translation  翻译与划词翻译
+  └─ update       自动更新：Release 检查 + 安装包下载静默安装
 ui/          界面层（静态库，依赖 core）
-  ├─ capture     截图窗口 + 工具栏 + OCR 面板
+  ├─ box          收纳盒面板 / 管理对话框 / 调整覆盖层
+  ├─ calendar     桌面日历：渲染器/共享画布/编辑器等五窗
+  ├─ capture      截图窗口 + 工具栏 + OCR 面板
+  ├─ dsh          DeepSeek Harness 悬浮球
   ├─ pin          贴图窗口
   ├─ settings     设置对话框
+  ├─ shared       桌面表面共享底座（贴壁纸面板宿主/共享画布/Z 序）
+  ├─ theming      FluentTheme：全 UI 配色唯一来源
   └─ translate    划词翻译卡片
+mcpserver/   MCP 能力桥（poptools_mcp_server：活动数据/摘要/截图/OCR 工具，dsh 桌面端经 stdio 拉起）
 ```
 
 ## License

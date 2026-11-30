@@ -12,6 +12,9 @@
 #include <QTextEdit>
 #include <QComboBox>
 #include <QPushButton>
+#include <QProgressBar>
+#include <QGraphicsOpacityEffect>
+#include <QVariantAnimation>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QStyleHints>
@@ -20,7 +23,39 @@
 #include <QClipboard>
 #include <QTimer>
 
+#ifdef Q_OS_WIN
+#include <windows.h> // SPI_GETCLIENTAREAANIMATION（系统"关闭动画效果"检查）
+#endif
+
 namespace poptools {
+
+namespace {
+
+// 文本区内联样式模板（QTextEdit 颜色不走父级样式表，见 applyTheme 内说明）。
+// 参数化文字色：忙态占位需以 textTertiary 重生成同款样式（TranslateCard 已有
+// 同构先例；本批不加跨文件共享组件，本函数仅文件局部）。颜色一律从 fluentTheme() 取
+QString editSheet(const QString &textColor, const QString &bg, const QString &border,
+                  const QString &focusBorder)
+{
+    return QStringLiteral(
+        "QTextEdit { color: %1; background: %2; border: 1px solid %3;"
+        "  border-radius: 4px; padding: 4px; font-size: 13px; }"
+        "QTextEdit:focus { border-color: %4; }").arg(textColor, bg, border, focusBorder);
+}
+
+#ifdef Q_OS_WIN
+// 系统"关闭动画效果"（辅助功能：在窗口内显示动画元素）关闭时跳过入场淡入；
+// 查询失败按开启处理——宁可照常淡入，不因误判把面板卡在半透明
+bool clientAreaAnimationEnabled()
+{
+    BOOL enabled = TRUE;
+    if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        return true;
+    return enabled != FALSE;
+}
+#endif
+
+} // namespace
 
 OcrPanel::OcrPanel(QWidget *parent)
     : QWidget(parent)
@@ -99,9 +134,18 @@ OcrPanel::OcrPanel(QWidget *parent)
     m_translateEdit->setMinimumHeight(60);
     layout->addWidget(m_translateEdit, 1);
 
-    // 翻译结果下方：一键复制
+    // 翻译结果下方：一键复制 + 等待占位条
     auto *copyRow = new QHBoxLayout;
-    copyRow->addStretch(1);
+    // 盲等待占位：不定进度条（setRange(0,0) 即 indeterminate），busy 期显示在
+    // 结果区底部，回包即撤（见 setBusy——所有忙态出口都经 setBusy(false)）。
+    // 样式在 applyTheme 的 QProgressBar 规则
+    m_busyBar = new QProgressBar(this);
+    m_busyBar->setRange(0, 0);
+    m_busyBar->setTextVisible(false);
+    m_busyBar->setFixedHeight(4);
+    m_busyBar->setVisible(false);
+    copyRow->addWidget(m_busyBar, 1);
+    copyRow->addStretch(0); // 拉伸 0：占位条可见时独占余宽成"一条"；隐藏时 Expanding 策略仍把按钮推到右侧
     m_copyBtn = new QPushButton(QStringLiteral("复制译文"), this);
     m_copyBtn->setToolTip(QStringLiteral("复制翻译结果到剪贴板"));
     m_copyBtn->setEnabled(false);
@@ -134,6 +178,10 @@ OcrPanel::OcrPanel(QWidget *parent)
         m_ocrText.clear();
         m_ocrEdit->clear();
         m_translateEdit->clear();
+        // 翻译等待期点 ✕ 的撤占兜底（与 setBusy(false) 同口径）：迟到回包前
+        // 重开面板不留 busyBar 与置灰忙态样式
+        m_busyBar->setVisible(false);
+        m_translateEdit->setStyleSheet(m_editSheet);
         m_copyBtn->setEnabled(false);
         hide();
     });
@@ -147,13 +195,16 @@ void OcrPanel::applyTheme()
     // 2026-11-19 改版 M3：ThemeColors → Fluent token（值替换，双通道纪律不变）
     const FluentTokens t = fluentTheme(systemSchemeDark());
     // 文本框颜色直接写在控件自身：父级样式表的 QTextEdit color 在部分
-    // Win10 渲染路径下不生效（见 TranslateCard 同款处理）
-    const QString editSheet = QStringLiteral(
-        "QTextEdit { color: %1; background: %2; border: 1px solid %3;"
-        "  border-radius: 4px; padding: 4px; font-size: 13px; }"
-        "QTextEdit:focus { border-color: %4; }").arg(t.textPrimary, t.ctrlBg, t.cardStroke, t.accent);
-    m_ocrEdit->setStyleSheet(editSheet);
-    m_translateEdit->setStyleSheet(editSheet);
+    // Win10 渲染路径下不生效（见 TranslateCard 同款处理）。模板参数化为文件
+    // 局部函数（见文件头注释），存 m_editSheet 供 setBusy(false) 恢复正常色
+    const QString sheet = editSheet(t.textPrimary, t.ctrlBg, t.cardStroke, t.accent);
+    m_ocrEdit->setStyleSheet(sheet);
+    m_translateEdit->setStyleSheet(sheet);
+    m_editSheet = sheet;
+    // 等待占位跟随主题：busy 期间把结果区钉回置灰占位样式，避免主题切换后
+    // 占位文案落回主文字色（明暗两套 token 各自成立）
+    if (m_busyBar && m_busyBar->isVisible())
+        m_translateEdit->setStyleSheet(editSheet(t.textTertiary, t.ctrlBg, t.cardStroke, t.accent));
 
     setStyleSheet(QString(
         "#ocrPanel { background: %1; border: 1px solid %2; border-radius: 8px; }"
@@ -169,7 +220,9 @@ void OcrPanel::applyTheme()
         "QFrame { color: %9; }"
         "QPushButton#ocrCloseBtn { background: transparent; border: none;"
         "  color: %10; font-size: 14px; }"
-        "QPushButton#ocrCloseBtn:hover { color: %5; }")
+        "QPushButton#ocrCloseBtn:hover { color: %5; }"
+        "QProgressBar { background: %3; border: none; border-radius: 2px; }"
+        "QProgressBar::chunk { background: %6; border-radius: 2px; }")
         .arg(t.bgCard, t.cardStroke, t.ctrlBg, t.cardStroke, t.textPrimary,
              t.accent, t.ctrlHover, t.textDisabled, t.divider, t.textTertiary));
 
@@ -231,12 +284,71 @@ void OcrPanel::setBusy(bool busy)
     m_translateBtn->setText(busy ? QStringLiteral("翻译中…") : QStringLiteral("翻译"));
     // 翻译进行中不允许复制（避免复制到"翻译中…"占位文本）
     m_copyBtn->setEnabled(!busy && !m_translateEdit->toPlainText().isEmpty());
+    // 盲等待占位（同 TranslateCard）：置灰"正在翻译…"（textTertiary）+ 底部不定
+    // 进度条。busy=false 即撤——回包成败（CaptureWindow 的 translateFinished
+    // 处理器）、会话复位、OCR 失败收口（OcrController）全部经 setBusy(false)。
+    // 【译】路径先经 setTranslateText("翻译中…") 再进本函数，此处统一覆盖
+    if (busy) {
+        const FluentTokens t = fluentTheme(systemSchemeDark());
+        m_translateEdit->setStyleSheet(editSheet(t.textTertiary, t.ctrlBg, t.cardStroke, t.accent));
+        m_translateEdit->setPlainText(QStringLiteral("正在翻译…"));
+        m_busyBar->setVisible(true);
+    } else {
+        m_busyBar->setVisible(false);
+        m_translateEdit->setStyleSheet(m_editSheet); // 恢复主题正常色，承接结果文案
+    }
+}
+
+// 入场淡入：本面板是 CaptureWindow 的子控件，QGraphicsOpacityEffect 对子控件
+// 渲染正常（QTBUG-17339 只影响顶层窗口）；动画结束移除 effect，避免常驻离屏
+// 渲染开销。只动 opacity，不阻塞交互；系统"关闭动画效果"时整体跳过
+void OcrPanel::startFadeIn()
+{
+#ifdef Q_OS_WIN
+    if (!clientAreaAnimationEnabled())
+        return;
+#endif
+    if (m_fadeAnim) {
+        // 快速重复打开时掐掉上一轮：运行中 stop() 同步触发 finished 槽
+        //（撤 effect + deleteLater + 指针清空），已停止则手动补清理
+        m_fadeAnim->stop();
+        if (m_fadeAnim)
+            m_fadeAnim->deleteLater();
+        m_fadeAnim = nullptr;
+    }
+    if (m_fadeEffect) {
+        setGraphicsEffect(nullptr); // 同步 delete 旧 effect（finished 槽已撤则跳过）
+        m_fadeEffect = nullptr;
+    }
+    auto *effect = new QGraphicsOpacityEffect(this);
+    effect->setOpacity(0.0);
+    setGraphicsEffect(effect);
+    m_fadeEffect = effect;
+    auto *anim = new QVariantAnimation(this);
+    anim->setDuration(150);
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    connect(anim, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        if (m_fadeEffect)
+            m_fadeEffect->setOpacity(value.toDouble());
+    });
+    connect(anim, &QVariantAnimation::finished, this, [this, anim] {
+        anim->deleteLater(); // 不在 finished 槽内同步析构发送者
+        m_fadeAnim = nullptr;
+        // 动画结束移除 effect（setGraphicsEffect(nullptr) 同步 delete），
+        // 避免常驻离屏渲染开销（工单要求）
+        setGraphicsEffect(nullptr);
+        m_fadeEffect = nullptr;
+    });
+    m_fadeAnim = anim;
+    anim->start();
 }
 
 // 面板每次显示（新截图翻译任务）源语言回到"自动检测"：只有目标语言做记忆，
 // 源语言交给模型自动识别（面板打开期间用户仍可手动指定）
 void OcrPanel::showEvent(QShowEvent *event)
 {
+    startFadeIn(); // 入场淡入（系统"关闭动画效果"时内部自动跳过）
     m_fromCombo->setCurrentIndex(0);
     // R6-B4: 目标语言双入口失步同步（划词卡片与本面板共用
     // translateTargetLang 设置，但显示侧此前只在构造时读一次）——按设置

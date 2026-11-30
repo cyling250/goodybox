@@ -308,26 +308,6 @@ void Settings::setMonitorOcrSnapshot(bool on)
 // ---- DeepSeek Harness ----
 
 
-void Settings::setAssistantApiKey(const QString &key)
-{
-    m_s.setValue("assistant/apiKey", key);
-    syncChecked();
-}
-
-
-void Settings::setAssistantApiBaseUrl(const QString &url)
-{
-    m_s.setValue("assistant/apiBaseUrl", url);
-    syncChecked();
-}
-
-
-void Settings::setAssistantApiModel(const QString &model)
-{
-    m_s.setValue("assistant/apiModel", model);
-    syncChecked();
-}
-
 quint32 Settings::dshHotKeyVk() const
 {
     const quint32 vk = m_s.value("dsh/hotkeyVk", m_s.value("assistant/hotkeyVk",
@@ -350,51 +330,6 @@ void Settings::setDshHotKey(quint32 vk, quint32 modifiers)
 {
     m_s.setValue("dsh/hotkeyVk", vk);
     m_s.setValue("dsh/hotkeyMod", modifiers);
-    syncChecked();
-}
-
-
-void Settings::setAssistantSummaryTime(const QString &hhmm)
-{
-    m_s.setValue("assistant/summaryTime", hhmm);
-    syncChecked();
-}
-
-
-void Settings::setAssistantAutoSummarize(bool on)
-{
-    m_s.setValue("assistant/autoSummarize", on);
-    syncChecked();
-}
-
-
-void Settings::setAssistantAlwaysAllowTools(const QStringList &tools)
-{
-    m_s.setValue("assistant/alwaysAllowTools", tools);
-    syncChecked();
-}
-
-
-void Settings::setAssistantShellAllowPrefixes(const QStringList &prefixes)
-{
-    m_s.setValue("assistant/shellAllowPrefixes", prefixes);
-    syncChecked();
-}
-
-
-void Settings::setAssistantPersonaAppendix(const QString &text)
-{
-    m_s.setValue("assistant/personaAppendix", text);
-    syncChecked();
-}
-
-// T-050-P2：聊天窗几何新键 assistant/windowGeometry（居中卡片聊天窗；
-// 空 = 未记忆，首开居中弹出）。旧键 assistant/geometry 不再读写（残留
-// 于用户 ini 无害）
-
-void Settings::setAssistantWindowGeometry(const QByteArray &state)
-{
-    m_s.setValue("assistant/windowGeometry", state);
     syncChecked();
 }
 

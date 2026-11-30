@@ -93,9 +93,14 @@ void SelectionTranslateModule::triggerTranslate()
 
 void SelectionTranslateModule::onTextAcquired(const QString &text)
 {
-    // 翻译器正忙（上一次翻译尚未返回）时放弃本次划词翻译
-    if (m_translator->busy())
+    // 翻译器正忙（上一次翻译尚未返回）时放弃本次划词翻译：托盘气泡告知而非
+    // 静默放弃（notify 通道沿 PinModule busy 先例；文案区分贴图场景）
+    if (m_translator->busy()) {
+        if (m_services->notify)
+            m_services->notify(QStringLiteral("划词翻译"),
+                               QStringLiteral("上一次翻译尚未完成，请待其结束后再划词"));
         return;
+    }
 
     // 全局唯一卡片：显示中则先隐藏（hideEvent 同步清空旧内容），
     // 再载入新原文显示在鼠标位置

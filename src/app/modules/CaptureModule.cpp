@@ -14,7 +14,7 @@
 namespace poptools {
 
 // 装配截图链：建 CaptureWindow → 发布 captureActive/Intercept 槽位 →
-// 注册 F1 → 托盘入口（文案随热键注册结果）→ 贡献 app.capture 工具
+// 注册 F1（F1 即唯一截图入口，T-069b 起「截图」托盘入口已撤）
 void CaptureModule::init(AppServices &services)
 {
     m_services = &services;

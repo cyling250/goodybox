@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QSaveFile>
 #include <algorithm>
 
 namespace poptools {
@@ -87,13 +88,22 @@ bool CalendarTaskStore::fromJson(const QString &json)
     return true;
 }
 
+// 读 tasks.json：文件缺失 = 首次使用，空载（不留证）；解析失败 = 原档改名 .bad
+// 留证后空载（与 BoxCatalog 同法，防坏档反复出现且绝不覆盖式修复）
 CalendarTaskStore CalendarTaskStore::load()
 {
     CalendarTaskStore store;
     QFile f(CalendarSettings::tasksPath());
-    if (!f.open(QIODevice::ReadOnly))
-        return store;
-    store.fromJson(QString::fromUtf8(f.readAll()));
+    if (f.open(QIODevice::ReadOnly)) {
+        if (!store.fromJson(QString::fromUtf8(f.readAll()))) {
+            // 坏档不覆盖式修复：先留证（.bad），再以默认空载继续
+            f.close();
+            const QString bad = CalendarSettings::tasksPath() + QStringLiteral(".bad");
+            QFile::remove(bad);
+            QFile::rename(CalendarSettings::tasksPath(), bad);
+            store = CalendarTaskStore();
+        }
+    }
     return store;
 }
 
@@ -106,12 +116,19 @@ QJsonObject CalendarTaskStore::toJsonObject() const
     return root;
 }
 
+// 全量落盘：QSaveFile 原子替换；写失败 qWarning 留痕（无弹窗路径，调用方为高频小数据）
 void CalendarTaskStore::save() const
 {
-    QFile f(CalendarSettings::tasksPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    QSaveFile f(CalendarSettings::tasksPath());
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qWarning("CalendarTaskStore: 打开 %s 失败：%s", qPrintable(f.fileName()),
+                 qPrintable(f.errorString()));
         return;
+    }
     f.write(QJsonDocument(toJsonObject()).toJson(QJsonDocument::Indented));
+    if (!f.commit())
+        qWarning("CalendarTaskStore: 提交 %s 失败：%s", qPrintable(f.fileName()),
+                 qPrintable(f.errorString()));
 }
 
 QString CalendarTaskStore::exportJson() const

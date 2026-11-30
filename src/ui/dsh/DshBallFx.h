@@ -27,6 +27,12 @@ namespace poptools {
 //
 // 几何纪律：窗体 88px（半宽 44），球 52（r=26）；所有光效外沿 ≤43——
 // 超窗即光效缺圈（2026-11-22 缺角反馈的渲染侧纪律）。
+//
+// reduced-motion（批 8）：fx.reduceMotion = true 时 paint 只画静态球
+//（深玻璃底 + accent 底环 + G 字标，无任何动效层），接线侧停 fx 时钟；
+// 波纹生产函数（spawnRipple/kickBounce）在静态模式直接短路，防波列表
+// 无时钟清理而积压。Windows 对应机制 = SPI_GETCLIENTAREAANIMATION
+//（无 prefers-reduced-motion），查询在 DshFloatingBall 接线侧。
 // ============================================================
 
 struct DshBallFxState
@@ -41,6 +47,7 @@ struct DshBallFxState
     bool hover = false;
     bool pressed = false;
     bool dragging = false;
+    bool reduceMotion = false; // 系统"关闭动画效果"（SPI_GETCLIENTAREAANIMATION）→ 静态渲染
     QPointF mousePos;       // 窗内鼠标（hover 期间有效，磁吸用窗外值由接线侧折算）
 
     // ---- 时间轴与相位（tick 推进） ----
@@ -94,6 +101,15 @@ struct DshBallFxState
     };
     QVector<Dust> dust;
 };
+
+// 空闲判定（批 8 降帧依据，纯函数可单测）：无 working、无 hover、无磁吸
+// 目标三条件同时成立才算"完全空闲"。磁吸目标由接线侧每帧写入，离开磁吸
+// 半径时写回字面量 0.0，故此处用精确零比较（确定性，无浮点容差歧义）
+inline bool fxIdle(const DshBallFxState &fx)
+{
+    return !fx.working && !fx.hover
+           && fx.magnetTargetX == 0.0 && fx.magnetTargetY == 0.0;
+}
 
 // 主时钟推进（dt 秒；接线侧 30fps 固定步进）：相位/弹簧/波生命周期/彗尾采样
 void tickBallFx(DshBallFxState &fx, double dt);

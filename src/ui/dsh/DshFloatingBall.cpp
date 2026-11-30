@@ -29,6 +29,7 @@ namespace {
 constexpr int kBallWindowSize = 88; // 窗体（球 52 + 光效外沿余量 18：波/星尘/彗尾）
 constexpr int kBallDiameter = 52;   // 球直径
 constexpr int kFxFps = 30;          // 动效主时钟帧率（88px 小窗，负载极低）
+constexpr int kIdleFxIntervalMs = 200; // 空闲降帧（批 8）：完全空闲态 5fps，省 GPU/CPU
 constexpr int kMagnetRadius = 120;  // 磁吸感知半径（鼠标接近时微移）
 constexpr double kMagnetMaxPx = 3.0;
 constexpr double kFxStep = 1.0 / 30.0;
@@ -44,6 +45,20 @@ QList<QRect> visibleScreenRects()
         screens << s->availableGeometry(); // 排除任务栏
     return screens;
 }
+
+#ifdef Q_OS_WIN
+// 系统"关闭动画效果"（辅助功能：在窗口内显示动画元素）——Windows 无
+// prefers-reduced-motion，对应机制即本 SPI。关闭时球不启动 fx 时钟，
+// 只画静态 accent 底环；查询失败按开启处理（防误判把球渲染缺失）。
+// 与 TranslateCard/OcrPanel（批 7）同款 helper
+bool clientAreaAnimationEnabled()
+{
+    BOOL enabled = TRUE;
+    if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        return true;
+    return enabled != FALSE;
+}
+#endif
 } // namespace
 
 DshFloatingBall::DshFloatingBall(QWidget *parent)
@@ -69,7 +84,8 @@ DshFloatingBall::DshFloatingBall(QWidget *parent)
     fxSeedDust(m_fx); // 星尘轨道初始化（#9，一次）
 
     // 30fps 主时钟（T-076）：可见期间推进全部动效相位；磁吸用 QCursor::pos()
-    // 低频轮询（窗未悬停也能感知鼠标接近；33ms 一次零成本）
+    // 低频轮询（窗未悬停也能感知鼠标接近；33ms 一次零成本）。
+    // 空闲降帧（批 8）：完全空闲态 interval 切 200ms（updateFxInterval）
     m_fxClock = new QTimer(this);
     m_fxClock->setInterval(1000 / kFxFps);
     connect(m_fxClock, &QTimer::timeout, this, &DshFloatingBall::onFxTick);
@@ -126,11 +142,27 @@ void DshFloatingBall::onFxTick()
     }
     tickBallFx(m_fx, kFxStep);
     update(glowDirtyRect());
+    updateFxInterval(); // 空闲降帧（批 8）：本帧算完磁吸目标后按三条件定速
 }
 
 void DshFloatingBall::startFxClock()
 {
     m_fxClock->start();
+    updateFxInterval(); // 启动即按当前空闲态定速（空闲可见时直接 5fps）
+}
+
+void DshFloatingBall::updateFxInterval()
+{
+    // 空闲降帧（批 8）：完全空闲（fxIdle：无 working、无 hover、无磁吸目标）
+    // 时 33ms → 200ms，任一条件恢复立即回 33ms。同一时钟只调 interval，
+    // 不建双时钟；时钟未运行（隐藏/reduced-motion）无帧率可言，直接跳过。
+    // 磁吸恢复钩子即本函数在 onFxTick 的尾调：鼠标进入磁吸半径的下一帧
+    // （空闲态最多 200ms 延迟）磁吸目标非零 → 恢复 33ms 高速
+    if (!m_fxClock->isActive())
+        return;
+    const int want = fxIdle(m_fx) ? kIdleFxIntervalMs : 1000 / kFxFps;
+    if (m_fxClock->interval() != want)
+        m_fxClock->setInterval(want);
 }
 
 void DshFloatingBall::stopFxClock()
@@ -145,6 +177,7 @@ void DshFloatingBall::setWorking(bool on)
     if (m_fx.working == on)
         return;
     m_fx.working = on;
+    updateFxInterval(); // 恢复钩子（批 8）：working 翻转立即回 33ms 高速
     if (!on)
         fxKickBounce(m_fx); // #18 完成弹跳+爆闪（工作结束反馈）
 }
@@ -205,12 +238,18 @@ void DshFloatingBall::enterEvent(QEnterEvent *event)
 {
     m_fx.hover = true;
     m_fx.mousePos = mapFromGlobal(QCursor::pos());
+    // 恢复钩子（批 8）：hover 进入立即回 33ms 高速，并立刻重绘一帧保证
+    // 视觉即时反馈（放大/描边 accent 不等下一个时钟节拍才出现）
+    updateFxInterval();
+    update(glowDirtyRect());
     QWidget::enterEvent(event);
 }
 
 void DshFloatingBall::leaveEvent(QEvent *event)
 {
     m_fx.hover = false;
+    updateFxInterval(); // 恢复钩子（批 8）：hover 离开后若全空闲则降 5fps
+    update(glowDirtyRect()); // 即时重绘：reduced-motion 停钟下 hover 离开后底环色即时回退（镜像 enterEvent）
     QWidget::leaveEvent(event);
 }
 
@@ -219,7 +258,19 @@ void DshFloatingBall::leaveEvent(QEvent *event)
 void DshFloatingBall::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    startFxClock(); // 显示即启动效时钟（隐藏停钟零开销）
+    // reduced-motion（批 8，八项原则 5）：系统"在窗口内显示动画元素"关闭
+    // 时（SPI_GETCLIENTAREAANIMATION=FALSE）不启动 fx 时钟，只画静态
+    // accent 底环（DshBallFx 静态分支；球可点可拖，只是不动）。设置中途
+    // 改变在下个 showEvent 采纳新值——低频场景，不做运行时动态切换
+    //（避免状态机复杂化）。查询失败按开启处理（helper 内，防误判）
+#ifdef Q_OS_WIN
+    m_fx.reduceMotion = !clientAreaAnimationEnabled();
+#endif
+    if (m_fx.reduceMotion)
+        stopFxClock(); // 已运行（上轮开启、中途关闭）→ 本次显示起停钟
+    else
+        startFxClock();
+    update(glowDirtyRect()); // 静态/动效两种渲染按新值重画一次
     // 显示完成后贴底（winId 就绪后再 attach）
     QTimer::singleShot(0, this, [this] {
         if (isVisible())

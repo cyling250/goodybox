@@ -36,7 +36,10 @@ void spring(double &value, double &vel, double target, double dt,
     value += vel * dt;
 }
 
-// 极光三色（T-076 主题：青/紫/橙，与 Fluent 深色玻璃底兼容）
+// 极光三色（T-076 主题：青/紫/橙，与 Fluent 深色玻璃底兼容）。
+// 豁免声明：动效主题色——叠在深色玻璃球底上做锥形渐变流转的三色定稿，
+// 与玻璃底对比度耦合（换 token 色即破坏极光观感），不经 FluentTheme
+//（FluentTheme.h 纪律注已定案豁免，此处注释声明）
 QColor auroraColor(int i, int alpha)
 {
     static const QColor kColors[] = {
@@ -71,6 +74,9 @@ void fxSeedDust(DshBallFxState &fx)
 
 void fxSpawnRipple(DshBallFxState &fx, const QPointF &p)
 {
+    // 静态模式（reduced-motion）无 fx 时钟清理波列表，不再生产波纹
+    if (fx.reduceMotion)
+        return;
     // #11 点击涟漪：点击点为源 3 圈错相扩散（球面水波）
     for (int i = 0; i < 3; ++i) {
         DshBallFxState::Wave w;
@@ -93,6 +99,9 @@ void fxKickJelly(DshBallFxState &fx, double strength)
 
 void fxKickBounce(DshBallFxState &fx)
 {
+    // 静态模式（reduced-motion）：无弹跳无爆闪（同 spawnRipple 的积压防护）
+    if (fx.reduceMotion)
+        return;
     // #18 完成弹跳：scaleY 下压回弹 + 一圈快速爆闪扩散
     fx.bounceVel -= 7.0;
     DshBallFxState::Wave w;
@@ -181,6 +190,33 @@ void paintBallFx(QPainter *p, const DshBallFxState &fx)
     const QRectF realBall = ball.translated(fx.magnetX, fx.magnetY); // 含磁吸视觉位
     const QPointF c = realBall.center();
     const double r = realBall.width() / 2.0;
+
+    // ---- 静态渲染（reduced-motion，批 8）：深玻璃底 + accent 底环 + G 字标，
+    // 不画任何动效层；底环颜色仍随 hover 即时切换（纯变色，无位移/缩放动画），
+    // 保住"球可点"的视觉可供性 ----
+    if (fx.reduceMotion) {
+        QColor top{fx.cardBg};
+        top.setAlpha(228);
+        QColor bottom{fx.cardBg};
+        bottom.setAlpha(198);
+        QLinearGradient grad(ball.topLeft(), ball.bottomLeft());
+        grad.setColorAt(0.0, top);
+        grad.setColorAt(1.0, bottom);
+        p->setPen(Qt::NoPen);
+        p->setBrush(grad);
+        p->drawEllipse(ball);
+        QColor ring = fx.hover ? QColor(fx.accent) : QColor(fx.stroke);
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(ring, 1.2));
+        p->drawEllipse(ball.adjusted(0, 0, -1, -1));
+        QFont f = p->font();
+        f.setBold(true);
+        f.setPixelSize(24);
+        p->setFont(f);
+        p->setPen(QColor(fx.accent));
+        p->drawText(ball, Qt::AlignCenter, QStringLiteral("G"));
+        return;
+    }
 
     // ---- L1 拖动彗尾（#15）：球心历史采样渐淡残影 ----
     for (int i = 0; i < fx.trail.size(); ++i) {

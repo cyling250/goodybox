@@ -3,8 +3,6 @@
 #include "CaptureHistoryJob.h"
 #include "ExternalSyncWatcher.h"
 
-#include "ExternalSyncWatcher.h"
-
 #include <QApplication>
 #include <QDesktopServices>
 #include <QMessageBox>
@@ -37,9 +35,11 @@ namespace poptools {
 MainWindow::MainWindow(QObject *parent)
     : QObject(parent)
 {
-    // T-068 主线程输入探针：必须在任何模块装钩子之前建好（探针的心跳与
-    // 钩子打点都在主线程，见 MainThreadProbe 头注释）；根因定案后随探针
-    // 一并移除
+    // T-068 主线程输入探针（诊断设施）：必须在任何模块装钩子之前建好
+    // （探针的心跳与钩子打点都在主线程，见 MainThreadProbe 头注释）。
+    // 诊断探针，POPTOOLS_PROBE=1 启用——创建门控在 MainThreadProbe::instance()
+    // 内部（自动创建式单例，托盘菜单/F1 mark 也会拉起，仅此处判环境变量
+    // 拦不住）；未启用时此处返回 null，零开销。根因定案后随探针一并移除
     MainThreadProbe::instance();
     // 托盘（使用资源图标：Material Design 相机图标，Apache 2.0 许可）
     m_tray = new QSystemTrayIcon(QIcon(":/app_icon.svg"), this);

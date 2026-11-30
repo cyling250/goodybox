@@ -36,11 +36,15 @@
 #include "core/monitor/UiaTextReader.h"
 #include "core/ocr/RapidOcrService.h"
 #include "core/settings/Settings.h"
+#include "core/update/UpdateChecker.h"
+#include "app/CaptureHistoryJob.h"
 #include "core/translation/Languages.h"
 #include "core/translation/Translator.h"
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
 #include "ui/dsh/DshBallLogic.h"
+#include "ui/dsh/DshBallFx.h" // fxIdle 空闲判定纯函数用例（批 8 降帧）
+#include "ui/capture/OutputController.h" // 保存默认文件名纯逻辑用例
 
 #include <QCoreApplication>
 #include <QDate>
@@ -57,11 +61,9 @@
 using namespace poptools;
 
 // ============================================================
-// 域逻辑单元测试（无 GUI）：
-//   * AnnotationCanvas：撤销/重做快照语义、交互式修改、橡皮擦
-//   * Languages：显示名 ↔ 语言代码映射
-//   * Translator 内联辅助：Base URL 规范化、API 格式与端点
-//   * FeatureRegistry：注册顺序装配、按 id 查找
+// 域逻辑单元测试（无 GUI）：标注画板/OCR 行序、语言映射、翻译辅助与
+// <think> 清洗、更新版本比较、截图历史保留期、日历农历、收纳盒布局、
+// 监控与剪贴板编解码、MCP 工具入参校验等域逻辑
 // ============================================================
 class DomainTests : public QObject
 {
@@ -368,6 +370,245 @@ private slots:
                  QStringLiteral("rewrite"));
         QVERIFY(llmActionFromKey(QStringLiteral("bogus")) == LlmAction::Translate);
         QCOMPARE(llmActionNames().size(), 4);
+    }
+
+    // ---- Translator <think> 思维链兜底清洗（抽取的纯函数 stripThinkChain） ----
+    void translator_think_absent_passthrough()
+    {
+        // 无 think 标签：原样返回（含空串）
+        QCOMPARE(stripThinkChain(QStringLiteral("Hello world")), QStringLiteral("Hello world"));
+        QCOMPARE(stripThinkChain(QStringLiteral("a < b 但没有 think 标签")),
+                 QStringLiteral("a < b 但没有 think 标签"));
+        QVERIFY(stripThinkChain(QString()).isEmpty());
+    }
+
+    void translator_think_complete_block_stripped()
+    {
+        // 完整 <think>…</think>：取闭合标签之后的正文
+        QCOMPARE(stripThinkChain(QStringLiteral("<think>推理过程</think>答案")),
+                 QStringLiteral("答案"));
+        // 空 think 块（<think></think>）同样剥离
+        QCOMPARE(stripThinkChain(QStringLiteral("<think></think>结果")),
+                 QStringLiteral("结果"));
+    }
+
+    void translator_think_multi_and_nested()
+    {
+        // 多段 think：取最后一个闭合标签之后（lastIndexOf 语义），段间正文一并丢弃
+        QCOMPARE(stripThinkChain(QStringLiteral("<think>a</think>中间<think>b</think>结尾")),
+                 QStringLiteral("结尾"));
+        // 嵌套形态：内层闭合不算数，仍取最后一个 </think> 之后
+        QCOMPARE(stripThinkChain(QStringLiteral("<think>a<think>b</think>c</think>d")),
+                 QStringLiteral("d"));
+        // 只有闭合标签（无开标签）也取其后正文
+        QCOMPARE(stripThinkChain(QStringLiteral("a</think>b")), QStringLiteral("b"));
+    }
+
+    void translator_think_unclosed_truncated()
+    {
+        // 半截标签（流式截断态）：只有 <think> 无闭合 → 原逻辑视为空结果
+        QVERIFY(stripThinkChain(QStringLiteral("前言<think>只写了一半")).isEmpty());
+        QVERIFY(stripThinkChain(QStringLiteral("<think>")).isEmpty());
+        // 闭合标签后无正文：同样空结果（调用方按"API 返回空结果"报错）
+        QVERIFY(stripThinkChain(QStringLiteral("<think>r</think>")).isEmpty());
+    }
+
+    void translator_think_whitespace_and_case()
+    {
+        // 不做 trim：剥离后的空白原样保留，去空白由调用方（onReplyFinished）负责
+        QCOMPARE(stripThinkChain(QStringLiteral("<think>r</think>  答案  ")),
+                 QStringLiteral("  答案  "));
+        // 标签匹配大小写敏感：大写 <THINK> 形态不识别，原样保留
+        QCOMPARE(stripThinkChain(QStringLiteral("<THINK>x</THINK>答案")),
+                 QStringLiteral("<THINK>x</THINK>答案"));
+    }
+
+    // ---- UpdateChecker 版本比较与安装包直链筛选（抽取的纯函数） ----
+    void update_version_higher_detected()
+    {
+        // 更高版本：普通三段 / "v" 前缀容错 / 段数差补 0
+        QVERIFY(isNewerThan(QStringLiteral("0.6.0"), QStringLiteral("0.5.2")));
+        QVERIFY(isNewerThan(QStringLiteral("v0.6.0"), QStringLiteral("0.5.2")));
+        QVERIFY(isNewerThan(QStringLiteral("0.5"), QStringLiteral("0.4.9")));
+        QVERIFY(isNewerThan(QStringLiteral("1.0.0"), QStringLiteral("0.9.9")));
+        // 主版本相同比次版本、次版本相同比补丁
+        QVERIFY(isNewerThan(QStringLiteral("0.5.10"), QStringLiteral("0.5.9")));
+        QVERIFY(isNewerThan(QStringLiteral("0.6"), QStringLiteral("0.5.99")));
+    }
+
+    void update_version_equal_or_lower_ignored()
+    {
+        QVERIFY(!isNewerThan(QStringLiteral("0.5.2"), QStringLiteral("0.5.2")));   // 相等
+        QVERIFY(!isNewerThan(QStringLiteral("v0.5.2"), QStringLiteral("0.5.2"))); // 前缀归一后相等
+        QVERIFY(!isNewerThan(QStringLiteral("0.5.1"), QStringLiteral("0.5.2")));  // 更低
+        QVERIFY(!isNewerThan(QStringLiteral("0.4"), QStringLiteral("0.5.2")));   // 更低（段数差）
+        QVERIFY(!isNewerThan(QStringLiteral("0.5.1.9"), QStringLiteral("0.5.2"))); // 段数多但更低
+    }
+
+    void update_version_malformed_not_newer()
+    {
+        // 解析失败（预发布标签/非数字段/空串）→ 一律不比当前新（宁可不提示不误报）
+        QVERIFY(!isNewerThan(QStringLiteral("0.6.0-beta.1"), QStringLiteral("0.5.2")));
+        QVERIFY(!isNewerThan(QStringLiteral("release"), QStringLiteral("0.5.2")));
+        QVERIFY(!isNewerThan(QStringLiteral("0.6.x"), QStringLiteral("0.5.2")));
+        QVERIFY(!isNewerThan(QString(), QStringLiteral("0.5.2")));
+        QVERIFY(!isNewerThan(QStringLiteral("0.6.0"), QString())); // 当前版本解析失败同样不报
+        QVERIFY(!isNewerThan(QString(), QString()));
+    }
+
+    void update_installer_url_from_assets()
+    {
+        // assets 命中 PopTools-Setup-*.exe → 返回首个命中的 browser_download_url
+        QJsonArray assets;
+        assets.append(QJsonObject{
+            {"name", QStringLiteral("PopTools-Setup-0.6.0.exe")},
+            {"browser_download_url",
+             QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/PopTools-Setup-0.6.0.exe")}});
+        assets.append(QJsonObject{{"name", QStringLiteral("Source code (zip)")}});
+        QCOMPARE(installerUrlFromAssets(assets),
+                 QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/PopTools-Setup-0.6.0.exe"));
+
+        // 非 Setup 资产（源码包/校验文件）不命中
+        QJsonArray nonSetup;
+        nonSetup.append(QJsonObject{{"name", QStringLiteral("poptools-0.6.0.zip")},
+                                    {"browser_download_url", QStringLiteral("https://host/x.zip")}});
+        QVERIFY(installerUrlFromAssets(nonSetup).isEmpty());
+
+        // 无 assets / 有资产但缺直链 → 空（上层仅提示跳转下载页）
+        QVERIFY(installerUrlFromAssets(QJsonArray{}).isEmpty());
+        QJsonArray noUrl;
+        noUrl.append(QJsonObject{{"name", QStringLiteral("PopTools-Setup-1.exe")}});
+        QVERIFY(installerUrlFromAssets(noUrl).isEmpty());
+
+        // 首个资产不匹配时继续向后找；匹配大小写不敏感
+        QJsonArray later;
+        later.append(QJsonObject{{"name", QStringLiteral("SHA256SUMS")}});
+        later.append(QJsonObject{{"name", QStringLiteral("poptools-setup-0.7.0.exe")},
+                                 {"browser_download_url", QStringLiteral("https://host/setup.exe")}});
+        QCOMPARE(installerUrlFromAssets(later), QStringLiteral("https://host/setup.exe"));
+    }
+
+    // ---- CaptureHistoryJob 保留期判定（抽取的纯函数 captureFileExpired；
+    //      pruneExpired 实际按文件 lastModified 判过期，月份目录仅作分组） ----
+    void capture_expiry_boundary_exact_30d()
+    {
+        // 恰满 30 天（== 截点）不算过期：判定为严格小于
+        const QDateTime now(QDate(2026, 11, 28), QTime(12, 0, 0));
+        QVERIFY(!captureFileExpired(now.addDays(-30), 30, now));
+        // 只超 1 秒即过期
+        QVERIFY(captureFileExpired(now.addDays(-30).addSecs(-1), 30, now));
+    }
+
+    void capture_expiry_one_day_past()
+    {
+        // 过期 1 天 / 更久 → 过期
+        const QDateTime now(QDate(2026, 11, 28), QTime(9, 30, 0));
+        QVERIFY(captureFileExpired(now.addDays(-31), 30, now));
+        QVERIFY(captureFileExpired(now.addDays(-300), 30, now));
+    }
+
+    void capture_expiry_today_and_recent()
+    {
+        // 今天与 30 天内（29 天前）不过期
+        const QDateTime now(QDate(2026, 11, 28), QTime(23, 59, 0));
+        QVERIFY(!captureFileExpired(now, 30, now));
+        QVERIFY(!captureFileExpired(now.addSecs(-1), 30, now));
+        QVERIFY(!captureFileExpired(now.addDays(-29), 30, now));
+    }
+
+    void capture_expiry_cross_year_boundary()
+    {
+        // 跨年日期运算：年初的 30 天截点落在上一年（addDays 日期语义）
+        const QDateTime newYear(QDate(2026, 1, 2), QTime(8, 0, 0));
+        QCOMPARE(newYear.addDays(-30).date(), QDate(2025, 12, 3));
+        QVERIFY(!captureFileExpired(newYear.addDays(-30), 30, newYear));
+        QVERIFY(captureFileExpired(newYear.addDays(-31), 30, newYear));
+    }
+
+    // ---- CaptureHistoryJob 批 4 线程化抽取的纯函数：label.json 组装 / 挑图 / 清理 ----
+    void capture_label_json_fields()
+    {
+        const QDateTime at(QDate(2026, 11, 28), QTime(10, 20, 30));
+        const QJsonObject label = buildCaptureLabelObject(
+            QStringLiteral("F:/captures/2025-11/Shot_1.png"),
+            QStringLiteral("第一行\n第二行"), at);
+        // 键集合锁定：file / labeled_at / ocr 三键，不增不减不改名
+        QCOMPARE(label.size(), 3);
+        QCOMPARE(label.value(QStringLiteral("file")).toString(),
+                 QStringLiteral("F:/captures/2025-11/Shot_1.png"));
+        // labeled_at 为 ISODate 时间戳（可回读原时刻）
+        QVERIFY(QDateTime::fromString(label.value(QStringLiteral("labeled_at")).toString(),
+                                      Qt::ISODate) == at);
+        QCOMPARE(label.value(QStringLiteral("ocr")).toString(),
+                 QStringLiteral("第一行\n第二行"));
+        // Compact 序列化与原实现字节一致（键按字母序 file→labeled_at→ocr，'\n' 原样）
+        QCOMPARE(QJsonDocument(label).toJson(QJsonDocument::Compact),
+                 QStringLiteral("{\"file\":\"F:/captures/2025-11/Shot_1.png\","
+                                "\"labeled_at\":\"2026-11-28T10:20:30\",\"ocr\":"
+                                "\"第一行\\n第二行\"}").toUtf8());
+    }
+
+    void capture_next_unlabeled_picks_oldest()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString base = root.filePath(QStringLiteral("captures"));
+        QVERIFY(QDir().mkpath(base + QStringLiteral("/2025-09")));
+        QVERIFY(QDir().mkpath(base + QStringLiteral("/2025-10")));
+        QVERIFY(QDir().mkpath(base + QStringLiteral("/2025-11")));
+        const QString a = base + QStringLiteral("/2025-09/Shot_a.png");
+        const QString b = base + QStringLiteral("/2025-10/Shot_b.png");
+        const QString c = base + QStringLiteral("/2025-11/Shot_c.png");
+        const QString d = base + QStringLiteral("/2025-11/Shot_d.png");
+        for (const QString &p : {a, b, c, d}) {
+            QFile f(p);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        // 全部未标注：最旧月份、月内文件名最小者先（与清理衔接的"最旧优先"节奏）
+        QCOMPARE(nextUnlabeledPng(root.path()), a);
+        // 已标注（侧车存在）即跳过：a 删除、b 挂侧车 → 挑同月更后的 c（d 留待下轮）
+        QVERIFY(QFile::remove(a));
+        {
+            QFile sidecar(b + QStringLiteral(".label.json"));
+            QVERIFY(sidecar.open(QIODevice::WriteOnly));
+        }
+        QCOMPARE(nextUnlabeledPng(root.path()), c);
+        // captures 目录缺失 → 空串
+        QCOMPARE(nextUnlabeledPng(root.filePath(QStringLiteral("nonexistent"))), QString());
+    }
+
+    void capture_prune_deletes_expired_with_sidecar()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString base = root.filePath(QStringLiteral("captures"));
+        QVERIFY(QDir().mkpath(base + QStringLiteral("/2025-09")));
+        QVERIFY(QDir().mkpath(base + QStringLiteral("/2025-11")));
+        const QString oldPng = base + QStringLiteral("/2025-09/Shot_old.png");
+        const QString oldSidecar = oldPng + QStringLiteral(".label.json");
+        const QString newPng = base + QStringLiteral("/2025-11/Shot_new.png");
+        for (const QString &p : {oldPng, oldSidecar, newPng}) {
+            QFile f(p);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x", 1);
+        }
+        const QDateTime now(QDate(2026, 11, 28), QTime(12, 0, 0));
+        // 老文件 mtime 设为 40 天前（过期）；newPng 当场创建、mtime 即创建时刻（未过期）；
+        // 恰等/边界语义由 capture_expiry_* 谓词用例锁定
+        {
+            QFile f(oldPng);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.setFileTime(now.addDays(-40), QFileDevice::FileModificationTime));
+        }
+        // 清理执行（worker 中传当前时刻，此处传固定 now 保证确定性）
+        pruneExpiredCaptures(root.path(), now);
+        // 过期 PNG 与侧车随删；未过期保留
+        QVERIFY(!QFileInfo::exists(oldPng));
+        QVERIFY(!QFileInfo::exists(oldSidecar));
+        QVERIFY(QFileInfo::exists(newPng));
+        // 清空后的月份目录回收；仍持有未过期文件的月份目录保留
+        QVERIFY(!QFileInfo::exists(base + QStringLiteral("/2025-09")));
+        QVERIFY(QFileInfo::exists(base + QStringLiteral("/2025-11")));
     }
 
     // ---- 二维码识别（zxing-cpp 后端；夹具图内含一个已知内容的二维码） ----
@@ -1591,6 +1832,37 @@ private slots:
         CalendarSettings::setDataDirOverride(QString());
     }
 
+    void calendar_task_store_corrupt_file_bad_evidence()
+    {
+        // 数据目录重定向到临时目录，绝不写真实用户数据
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        // 文件缺失（首次使用）：正常空载，不留 .bad
+        {
+            const CalendarTaskStore first = CalendarTaskStore::load();
+            QCOMPARE(first.all().size(), 0);
+            QVERIFY(!QFileInfo::exists(CalendarSettings::tasksPath() + QStringLiteral(".bad")));
+        }
+        // 损坏档：load 返回空库 + .bad 留证（与 BoxCatalog 坏档自愈同法）
+        {
+            QFile bad(CalendarSettings::tasksPath());
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            bad.write("{ broken json !!");
+            bad.close();
+            const CalendarTaskStore recovered = CalendarTaskStore::load();
+            QCOMPARE(recovered.all().size(), 0);
+            QVERIFY(QFileInfo::exists(CalendarSettings::tasksPath() + QStringLiteral(".bad")));
+            // 留证后落盘自愈：新 save 走原子写，load 往返正常
+            CalendarTaskStore store;
+            store.set(QDate(2026, 11, 21), { { QStringLiteral("重建任务"), false, {} } });
+            const CalendarTaskStore reloaded = CalendarTaskStore::load();
+            QCOMPARE(reloaded.get(QDate(2026, 11, 21)).size(), 1);
+            QCOMPARE(reloaded.get(QDate(2026, 11, 21)).at(0).text, QStringLiteral("重建任务"));
+        }
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
     void calendar_settings_roundtrip()
     {
         CalendarSettings s;
@@ -1834,6 +2106,159 @@ private slots:
         r = poptools::runWriteMonthlyDigest(
             goody, QJsonObject{{"year", 2026}, {"month", 13}, {"markdown", QStringLiteral("x")}});
         QCOMPARE(r.isError, true);
+    }
+
+    // ============================================================
+    // MCP 域工具入参校验（runDomainTool：非法日期/空参数/路径穿越被拒。
+    // 只测校验拒绝路径——各拒绝分支都在触盘/触网之前返回，不碰真实数据）
+    // ============================================================
+    void mcp_domain_calendar_invalid_dates()
+    {
+        McpToolResult r;
+        // 非法日期：月/日超界（2026-13-45）、非日期串、路径穿越串 → 一律拒绝
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_tasks_get"),
+                QJsonObject{{"date_start", QStringLiteral("2026-13-45")}}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(!r.payload.value(QStringLiteral("error")).toString().isEmpty());
+
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_tasks_get"),
+                QJsonObject{{"date_start", QStringLiteral("not-a-date")}}, &r));
+        QVERIFY(r.isError);
+
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_tasks_get"),
+                QJsonObject{{"date_start", QStringLiteral("../evil")}}, &r));
+        QVERIFY(r.isError);
+
+        // end 早于 start → 拒绝
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_tasks_get"),
+                QJsonObject{{"date_start", QStringLiteral("2026-11-20")},
+                            {"date_end", QStringLiteral("2026-11-01")}}, &r));
+        QVERIFY(r.isError);
+
+        // task_add：空参数（无 date 无 text）与不存在的日（2026-02-30）→ 拒绝
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_task_add"), QJsonObject{}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_task_add"),
+                QJsonObject{{"date", QStringLiteral("2026-02-30")},
+                            {"text", QStringLiteral("x")}}, &r));
+        QVERIFY(r.isError);
+
+        // task_delete：非法日期 → 拒绝
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_calendar_task_delete"),
+                QJsonObject{{"date", QStringLiteral("2026-13-01")},
+                            {"match", QStringLiteral("x")}}, &r));
+        QVERIFY(r.isError);
+    }
+
+    void mcp_domain_capture_history_rejections()
+    {
+        McpToolResult r;
+        // 截图历史 month 路径穿越/格式非法 → 拒绝（防 ../evil 拼进目录路径）
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_capture_history_list"),
+                QJsonObject{{"month", QStringLiteral("../evil")}}, &r));
+        QVERIFY(r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("month 格式应为 YYYY-MM"));
+
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_capture_history_list"),
+                QJsonObject{{"month", QStringLiteral("2026-1")}}, &r));
+        QVERIFY(r.isError);
+
+        // 截图搜索：空 query → 拒绝
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_capture_history_search"), QJsonObject{}, &r));
+        QVERIFY(r.isError);
+    }
+
+    void mcp_domain_digest_and_translate_empty_args()
+    {
+        McpToolResult r;
+        // digest_search：空 query / 全空白 query（先 trim 再判）→ 拒绝
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_digest_search"), QJsonObject{}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_digest_search"),
+                QJsonObject{{"query", QStringLiteral("   ")}}, &r));
+        QVERIFY(r.isError);
+
+        // translate_text：空文本 → 拒绝（校验先于 Translator 构造，不触网）
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_translate_text"), QJsonObject{}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_translate_text"),
+                QJsonObject{{"text", QStringLiteral("  ")}}, &r));
+        QVERIFY(r.isError);
+    }
+
+    void mcp_domain_unknown_tool_falls_back()
+    {
+        // 未命中的工具名：runDomainTool 返回 false（协议层回落核心工具），不改 out
+        McpToolResult r;
+        QVERIFY(!poptools::runDomainTool(QString(), QString(),
+                QStringLiteral("poptools_nonexistent_tool"), QJsonObject{}, &r));
+        QVERIFY(r.payload.isEmpty());
+        QVERIFY(!r.isError);
+    }
+
+    void output_default_png_name()
+    {
+        // OutputController 保存默认名（纯逻辑抽出）：固定前缀 + 秒级时间戳 + .png
+        const QDateTime t(QDate(2026, 11, 28), QTime(15, 30, 5));
+        QCOMPARE(poptools::defaultScreenshotPngName(t),
+                 QStringLiteral("PopTools_20261128_153005.png"));
+        // 真·跨午夜/年末进位：2026-12-31 23:59:59 加 1 秒推导出 2027-01-01 00:00:00
+        const QDateTime rollover = QDateTime(QDate(2026, 12, 31), QTime(23, 59, 59)).addSecs(1);
+        QCOMPARE(rollover, QDateTime(QDate(2027, 1, 1), QTime(0, 0, 0))); // 进位后恰为新年元日零点
+        QCOMPARE(poptools::defaultScreenshotPngName(rollover),
+                 QStringLiteral("PopTools_20270101_000000.png"));
+        // 默认参数走当前时间：只锚定形态（前缀/后缀/长度 9+15+4），不锚定具体时刻
+        const QString now = poptools::defaultScreenshotPngName();
+        QVERIFY(now.startsWith(QStringLiteral("PopTools_")));
+        QVERIFY(now.endsWith(QStringLiteral(".png")));
+        QCOMPARE(now.length(), 28);
+    }
+
+    void dshball_fx_idle_predicate()
+    {
+        // ---- DshBallFx::fxIdle：空闲降帧三条件判定（批 8，纯函数） ----
+        // 完全空闲：无 working、无 hover、无磁吸目标 → 空闲（可降 5fps）
+        DshBallFxState fx;
+        QVERIFY(fxIdle(fx));
+
+        // working 态（呼吸/极光加速）→ 非空闲
+        fx.working = true;
+        QVERIFY(!fxIdle(fx));
+        fx.working = false;
+
+        // hover 态（悬停放大/波光）→ 非空闲
+        fx.hover = true;
+        QVERIFY(!fxIdle(fx));
+        fx.hover = false;
+
+        // 磁吸目标（接线侧写入非零偏移）→ 非空闲；x/y 任一非零即非空闲
+        fx.magnetTargetX = 1.5;
+        QVERIFY(!fxIdle(fx));
+        fx.magnetTargetX = 0.0;
+        fx.magnetTargetY = -2.0;
+        QVERIFY(!fxIdle(fx));
+        fx.magnetTargetY = 0.0;
+        QVERIFY(fxIdle(fx));
+
+        // 组合态：working 与磁吸同时存在仍非空闲（条件是 AND 不是 OR）
+        fx.working = true;
+        fx.magnetTargetX = 0.5;
+        QVERIFY(!fxIdle(fx));
     }
 };
 
