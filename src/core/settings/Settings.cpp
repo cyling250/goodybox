@@ -321,6 +321,18 @@ void Settings::setDshTodoAutoManage(bool on)
     syncChecked();
 }
 
+bool Settings::dshDesktopKeepAlive() const
+{
+    // 默认开（T-089 批注用户拍板"随启动拉起+看门狗"）
+    return m_s.value("dsh/desktopKeepAlive", true).toBool();
+}
+
+void Settings::setDshDesktopKeepAlive(bool on)
+{
+    m_s.setValue("dsh/desktopKeepAlive", on);
+    syncChecked();
+}
+
 // T-074 M2.5：MCP 服务器进程改写 ini 后触发（ExternalSyncWatcher → dirty 文件）。
 // QSettings 的 sync 会把磁盘上的外部变更合并进本实例，随后各 getter 读到新值
 void Settings::syncExternal()

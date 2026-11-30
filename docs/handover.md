@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 23:58（T-089 AI 自动化记录与待办管理结算：记录任务 prompt v4（全天每小时 `0 * * * *`、只做本日记录增量、无数据空转跳过、月报步骤撤除）+ 新增月报探查任务 `poptools-monthly-probe`（每天 4:00 补收当月月报缺漏、铁律只记本日之前）+ 待办自动管理任务 `poptools-todo-automanage`（每小时推断代办线索增删改查，**设置页开关默认开**，切开关即同步 schedule.json）+ 托管三件套注入/同步纯函数（种子空表三件、增量同步 v3→v4 连带表达式升全天、月报首注标记防复活、开关为待办任务唯一权威）+ AGENTS.md 基线更新（月报只记本日之前/每天首唤自检补漏/待办纪律）+ 代办三色渲染（白等待/绿完成/红超时，完成态优先——往日已完成绿未完成红；`todoVisualState` 纯函数 + CalendarPaintUtils 唯一色表，格子与面板同口径）；build-check 0 编译警告 ctest **85 用例全绿**（83+2）；**build/Release 未重链**（GoodyBox PID 31284 运行中），重链后下次 GoodyBox 启动才会把三件套写进 ~/.dsh/storages/schedule.json。同日：T-088 代办系统、T-087 删悬浮球、T-086 改名收尾） · Agent_20261130230500
+> 最后更新：2026-11-30 22:05（T-089 收尾 + 用户批注追加**桌面端保活**：GoodyBox 启动后 3s 后台拉起 dsh 桌面端 + 60s 看门狗断活补拉（`DshModule::keepDesktopAlive`，未安装静默跳过绝不弹向导），开关 `dsh/desktopKeepAlive` 默认开、设置页可关——三条托管定时任务的执行宿主是桌面端，保活是可靠性前提（用户批注追问"DSH 没启动如何保证工作"引出）；init 顺序天然正确：先 ensureDesktopIntegration（桌面端不在时同步 schedule 三件套）再拉起。记录任务 prompt v4 全天每小时只做本日记录/月报探查 4:00 只记本日之前/待办自动管理每小时·开关默认开/代办三色（白等待绿完成红超时·完成态优先）不变；build-check 0 编译警告 ctest **85 用例全绿**；**build/Release 未重链**（运行中实例持锁），重链后下次 GoodyBox 启动写三件套入 ~/.dsh/storages/schedule.json。同日：T-088 代办系统、T-087 删悬浮球、T-086 改名收尾） · Agent_20261130230500
 
 ## 项目快照
 
@@ -69,10 +69,10 @@
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
 
-### T-089 AI 自动化记录与待办管理（三件套调度 + 三色代办）
+### T-089 AI 自动化记录与待办管理（三件套调度 + 三色代办 + 桌面端保活）
 - **执行智能体**：Agent_20261130230500
-- **结果**：✅ 记录任务 prompt v4（全天每小时、只做本日记录、空数据跳过、月报步骤撤除，v3→v4 升级连带表达式 0 9-21→0 *）；新增月报探查（每天 4:00，只记本日之前）与待办自动管理（每小时增删改查，设置页开关默认开、切换即同步 schedule.json）两任务；AGENTS.md 基线更新；代办三色（白等待/绿完成/红超时，完成态优先——往日完成绿未完成红）；build-check 0 警告 ctest 85 全绿（83+2）
-- **相关坑**：P-083 ｜ 需求单：[requirements/20261130-ai-automation-todo.md](../../requirements/20261130-ai-automation-todo.md)（三题裁决：全天跑+空自动停、往日完成绿未完成红、默认开）｜ build/Release 未重链（清单在当前任务）
+- **结果**：✅ 记录任务 prompt v4（全天每小时、只做本日记录、空数据跳过、月报步骤撤除，v3→v4 升级连带表达式 0 9-21→0 *）；新增月报探查（每天 4:00，只记本日之前）与待办自动管理（每小时增删改查，设置页开关默认开、切换即同步 schedule.json）两任务；AGENTS.md 基线更新；代办三色（白等待/绿完成/红超时，完成态优先——往日完成绿未完成红）；**批注追加桌面端保活**（随启动拉起 + 60s 看门狗，开关默认开）；build-check 0 警告 ctest 85 全绿（83+2）
+- **相关坑**：P-083 ｜ 需求单：[requirements/20261130-ai-automation-todo.md](../../requirements/20261130-ai-automation-todo.md)（三题裁决：全天跑+空自动停、往日完成绿未完成红、默认开；批注追问保活）｜ build/Release 未重链（清单在当前任务）
 
 ### T-088 桌面日历代办系统（双击弹窗改代办 + 提前量提醒 + AGENT 接口）
 - **执行智能体**：Agent_20261130230500
@@ -326,6 +326,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 22:05 | Agent_20261130230500 | 头部 / 历史任务(T-089 追加保活) / 台账 / Settings(+keepAlive) / DshModule(60s 看门狗+启动拉起+槽) / DshProvision(dshDesktopRunning 公开化) / AppServices(+槽) / 设置页(+保活开关卡) / README(两处) | T-089 批注追加：桌面端保活（随启动拉起+看门狗，用户拍板）——回应"DSH 没启动如何保证工作"；保活是三件套任务可靠执行的前提 | build-check 0 警告 ctest 85 全绿；build/Release 未重链 |
 | 2026-11-30 23:58 | Agent_20261130230500 | 头部 / 快照(dsh 流程/测试数) / 历史任务(T-089) / 当前任务(四段真机回归块) / 台账 / core(TodoScheduler+Settings) / ui(色表+格子面板三色+设置页开关) / dsh(Provision 三件套+Module/AppServices 槽) / tests(+2 槽) / README(三处) / requirements 需求单 | T-089 AI 自动化记录与待办管理结算：三件套调度（记录 v4 全天每小时/月报探查 4:00 只记本日之前/待办自动管理每小时·开关默认开）+ 代办三色；build-check 0 警告 ctest 85 全绿 | build/Release 未重链（PID 31284 运行中）；schedule 三件套待下次 GoodyBox 启动写入 |
 | 2026-11-30 23:22 | Agent_20261130230500 | 头部 / 快照(当前状态) / 当前任务(真机回归块) / 台账 / build/Release 增量重建 + 本机拉起 dev 实例 | T-088 收尾：用户托盘退出 GoodyBox+dsh 后重链 build/Release（GoodyBox.exe/mcp_server/hook DLL 全带 T-088；首跑遇 C1041 PDB 竞态重跑即过）；GoodyBox.exe PID 31284 运行中 | ctest 83 全绿；待用户真机验证（清单在当前任务块） |
 | 2026-11-30 23:12 | Agent_20261130230500 | 头部 / 快照(描述/dsh 流程/core/ui/mcpserver/测试数/当前状态) / 历史任务(T-088) / 当前任务(真机回归块+验证项) / 踩坑记录(P-083) / 台账 / core(TodoScheduler 新建+TaskStore/Settings 兼容字段) / ui(EventEditor 删→TodoPanel+Alert 弹窗新建+Panel 三槽+SettingsDialog 提醒卡) / app(CalendarModule 控制器) / mcpserver(todo 五件+settings 透传) / tests(+3 槽) / README(四处) / requirements 需求单 | T-088 桌面日历代办系统结算：双击改代办列表+提前量置顶提醒窗+MCP 五工具；build-check 旁路验证（P-081 纪律，不碰运行中 build/Release） | 0 编译警告 ctest 83 用例全绿；MCP 冒烟 8 步全过；build/Release 未重链待用户重启 |

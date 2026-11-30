@@ -597,6 +597,24 @@ QWidget *SettingsDialog::buildGoodyPage()
     todoCard->setTrailingWidget(m_dshTodoSwitch);
     autoGroup->addCard(todoCard);
 
+    // 桌面端保活（T-089 批注，用户拍板"随启动拉起+看门狗"）：三条托管定时
+    // 任务的执行宿主是桌面端——保活是它们的可靠性前提。同样自有持久化路径
+    auto *keepCard = new SettingCard(
+        QStringLiteral("桌面端随 GoodyBox 常驻"),
+        QStringLiteral("GoodyBox 启动时后台拉起 DeepSeek Harness 桌面端，"
+                       "之后每分钟检查一次、不在就自动拉回——记录归纳/月报探查/"
+                       "待办自动管理等定时任务只在桌面端运行时执行，"
+                       "关闭本开关后需要手动开桌面端"), page);
+    m_dshKeepAliveSwitch = new ToggleSwitch(keepCard);
+    m_dshKeepAliveSwitch->setChecked(Settings::instance().dshDesktopKeepAlive());
+    connect(m_dshKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
+        Settings::instance().setDshDesktopKeepAlive(on);
+        if (m_services && m_services->dshSetDesktopKeepAlive)
+            m_services->dshSetDesktopKeepAlive(on);
+    });
+    keepCard->setTrailingWidget(m_dshKeepAliveSwitch);
+    autoGroup->addCard(keepCard);
+
     lay->addWidget(makeHint(QStringLiteral(
         "后台服务随 GoodyBox 常驻运行：关闭管家窗口只是回到托盘，"
         "定时任务与在途回答不会中断。")));

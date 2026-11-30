@@ -95,7 +95,8 @@ private:
 
     // DeepSeek Harness：模型/API/权限/总结时刻等已随 dsh 常驻服务交由
     // dsh 自身设置页管理，此处只留打开入口（悬浮球开关随球退役）
-    ToggleSwitch *m_dshTodoSwitch = nullptr; // 待办自动管理（T-089，自有持久化不经 commit）
+    ToggleSwitch *m_dshTodoSwitch = nullptr;    // 待办自动管理（T-089，自有持久化不经 commit）
+    ToggleSwitch *m_dshKeepAliveSwitch = nullptr; // 桌面端随 GoodyBox 常驻（T-089 批注，同上）
 
     // 桌面日历（CalendarSettings JSON 存储；T-056 起日历面版只留翻页+调整）
     ToggleSwitch *m_calDutySwitch = nullptr;    // 桌面日历总开关（T-069b，即时槽不走 commit）

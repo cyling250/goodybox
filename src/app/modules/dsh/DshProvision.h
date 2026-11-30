@@ -77,6 +77,9 @@ public:
     //（其内存注册表随后落盘会覆盖外部改写，下次再补）；种子/同步标记
     //（dsh-schedule.seeded / dsh-schedule.monthly.seeded）落 digestDir
     static void ensureScheduledTasksOnDisk(bool todoAutoManage);
+    // 桌面端进程快照检测（tlhelp32 毫秒级一次性；T-089 批注保活看门狗复用，
+    // 原匿名实现公开化）。进程名固定 "DeepSeek Harness.exe"
+    static bool dshDesktopRunning();
 
     // ---- 模板常量出口（D4：全部模板收进本类，禁再散布）----
 

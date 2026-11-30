@@ -66,6 +66,32 @@ void DshModule::init(AppServices &services)
         DshProvision::ensureScheduledTasksOnDisk(
             Settings::instance().dshTodoAutoManage());
     };
+    // T-089 批注：设置页「桌面端随 GoodyBox 常驻」开关切换 → 立即启停看门狗
+    //（开时顺手保活一拍，关掉的桌面端即刻拉起）
+    services.dshSetDesktopKeepAlive = [this](bool on) {
+        if (!m_keepAliveTimer)
+            return;
+        if (on) {
+            m_keepAliveTimer->start();
+            keepDesktopAlive();
+        } else {
+            m_keepAliveTimer->stop();
+        }
+    };
+
+    // T-089 批注：桌面端保活——init 预置链跑完（桌面端不在跑时 schedule 三件套
+    // 已同步落盘）再延迟 3s 首次拉起；60s 看门狗常驻断活补拉（开关默认开）。
+    // 常驻轻定时器对齐日历秒时钟先例（红线 6：回调=进程快照毫秒级）
+    if (!m_keepAliveTimer) {
+        m_keepAliveTimer = new QTimer(this);
+        m_keepAliveTimer->setInterval(60000);
+        connect(m_keepAliveTimer, &QTimer::timeout, this,
+                [this] { keepDesktopAlive(); });
+    }
+    if (Settings::instance().dshDesktopKeepAlive()) {
+        m_keepAliveTimer->start();
+        QTimer::singleShot(3000, this, [this] { keepDesktopAlive(); });
+    }
 
     // T-067：工作摘要查询槽（桌面日历消费）——路径即存在性，内容由消费方读。
     // 文件约定路径 dsh/daily|monthly/，M2 起 dsh 定时任务经 MCP 桥写入续命
@@ -97,10 +123,32 @@ void DshModule::init(AppServices &services)
 // 退出前收口：能力槽撤销防悬垂
 void DshModule::shutdown()
 {
+    if (m_keepAliveTimer) {
+        m_keepAliveTimer->stop(); // parent=this，本体随模块析构
+        m_keepAliveTimer = nullptr;
+    }
     if (m_services) {
         m_services->dshOpenChat = nullptr;
         m_services->dshSyncTodoAutoManage = nullptr; // T-089
+        m_services->dshSetDesktopKeepAlive = nullptr; // T-089 批注
     }
+}
+
+// ---- 桌面端保活看门狗（T-089 批注，2026-11-30 用户拍板「随启动拉起+看门狗」）----
+
+void DshModule::keepDesktopAlive()
+{
+    if (!Settings::instance().dshDesktopKeepAlive())
+        return;
+    if (DshProvision::dshDesktopRunning())
+        return; // 在跑：无事（进程检测 tlhelp32 快照，毫秒级）
+    const QString exe = dshDesktopExe();
+    if (exe.isEmpty() || !QFileInfo::exists(exe))
+        return; // 未安装：静默跳过——绝不弹安装向导（防开机骚扰）
+    if (QProcess::startDetached(exe, {}))
+        qInfo("DshModule: 桌面端不在，看门狗已后台拉起");
+    else
+        qWarning("DshModule: 桌面端看门狗拉起失败：%s", qUtf8Printable(exe));
 }
 
 // 日报/月报落盘 → 摘要缓存刷新（T-083 修复「有记录」不出现）：dsh agent

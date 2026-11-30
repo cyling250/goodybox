@@ -193,32 +193,9 @@ const QString kPatchHeader = QStringLiteral(
     "# GoodyBox 桌面能力桥（T-074 M2 能力桥）：把桌面能力以 stdio MCP"
     "\n# 服务器挂进 dsh（由 GoodyBox 后台服务维护，随主程序更新）。\n");
 
-// 桌面端是否在跑：进程名快照（tlhelp32，毫秒级一次性，预置路径各一次；
-// 与 UIA/Win32 窗口树枚举不同类，不构成主线程红线问题）
-bool dshDesktopRunning()
-{
-#ifdef Q_OS_WIN
-    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE)
-        return false;
-    PROCESSENTRY32W entry;
-    entry.dwSize = sizeof(entry);
-    bool running = false;
-    if (Process32FirstW(snap, &entry)) {
-        do {
-            if (QString::fromWCharArray(entry.szExeFile).compare(
-                    QStringLiteral("DeepSeek Harness.exe"), Qt::CaseInsensitive) == 0) {
-                running = true;
-                break;
-            }
-        } while (Process32NextW(snap, &entry));
-    }
-    CloseHandle(snap);
-    return running;
-#else
-    return false;
-#endif
-}
+// 桌面端是否在跑：进程名快照（tlhelp32，毫秒级一次性；预置路径各一次 +
+// T-089 保活看门狗 60s 周期——快照量级与既有先例同源，不构成主线程红线问题）。
+// 实现体在匿名命名空间外（MSVC：成员函数禁止定义于无名命名空间，同前两函数）
 
 // 桌面端 host 家（shared profile runner 无 DSH_HOME 注入时用默认 ~/.dsh，
 // 即 Paths::dshHome()；P-073 口径：只认产品实际家）
@@ -246,7 +223,7 @@ void ensureDefaultWorkspaceRegistered()
     const QString wsDir = CalendarSettings::dataDir() + QStringLiteral("/dsh-workspace");
     QDir().mkpath(wsDir);
     const QString canon = QDir(wsDir).canonicalPath();
-    if (canon.isEmpty() || dshDesktopRunning())
+    if (canon.isEmpty() || DshProvision::dshDesktopRunning())
         return;
 
     const QString registryPath = workspaceRegistryPath();
@@ -413,7 +390,7 @@ bool DshProvision::syncScheduledTasks(QJsonObject &doc, bool todoAutoManage,
 
 void DshProvision::ensureScheduledTasksOnDisk(bool todoAutoManage)
 {
-    if (dshDesktopRunning())
+    if (DshProvision::dshDesktopRunning())
         return; // 桌面端运行中：其内存注册表随后落盘会覆盖本次改写，下次再补
     const QString path = scheduleRegistryPath();
     const QString seededMarker =
@@ -479,6 +456,33 @@ QString DshProvision::monthlyProbePrompt() { return monthlyProbePromptText(); }
 QString DshProvision::todoAutoManagePrompt() { return todoAutoManagePromptText(); }
 
 QString DshProvision::schedulePromptLegacy() { return schedulePromptVersions().first(); }
+
+// 桌面端是否在跑：进程名快照（tlhelp32，毫秒级一次性；预置路径各一次 +
+// T-089 保活看门狗 60s 周期——快照量级与既有先例同源，不构成主线程红线问题）
+bool DshProvision::dshDesktopRunning()
+{
+#ifdef Q_OS_WIN
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return false;
+    PROCESSENTRY32W entry;
+    entry.dwSize = sizeof(entry);
+    bool running = false;
+    if (Process32FirstW(snap, &entry)) {
+        do {
+            if (QString::fromWCharArray(entry.szExeFile).compare(
+                    QStringLiteral("DeepSeek Harness.exe"), Qt::CaseInsensitive) == 0) {
+                running = true;
+                break;
+            }
+        } while (Process32NextW(snap, &entry));
+    }
+    CloseHandle(snap);
+    return running;
+#else
+    return false;
+#endif
+}
 
 // MCP patch 的 mcp-manager 条目文本（command 随当前 exe 形态生成）。
 // 全新写入与追加两条路径共用本函数，生成文本必须逐字符一致（批 6 去重）

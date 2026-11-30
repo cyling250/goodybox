@@ -99,6 +99,11 @@ public:
     // 槽同步 schedule.json；桌面端运行中推迟到下次 GoodyBox 启动补同步）
     bool dshTodoAutoManage() const;
     void setDshTodoAutoManage(bool on);
+    // 桌面端保活（T-089 批注追加，默认开）：GoodyBox 启动时后台拉起 dsh
+    // 桌面端 + 60s 看门狗断活补拉——三条托管定时任务的执行宿主是桌面端，
+    // 桌面端不在则任务全部停摆，保活是它们的可靠性前提
+    bool dshDesktopKeepAlive() const;
+    void setDshDesktopKeepAlive(bool on);
 
     // ---- 更新自查 ----
     // 用户选择"跳过此版本"的 Release 版本号（如 "v0.5.0"）；启动自动检查时
