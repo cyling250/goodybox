@@ -412,12 +412,13 @@ const QVector<DomainToolEntry> &domainToolRegistry()
             }));
         QJsonObject todoAddProps;
         todoAddProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
-        todoAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("代办内容")));
+        todoAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("代办内容——严格压缩到 25 个汉字以内（硬约束：桌面日历格子空间有限，超长先归纳压缩再写入）")));
         todoAddProps.insert(QStringLiteral("time"), strProp(QStringLiteral("可选 HH:mm；不带时间 = 全天代办（不参与提醒）")));
         todoAddProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("可选 提前提醒分钟数：缺省=跟随全局默认；0=这条不提醒；上限 720")));
         reg.append(makeTool(
             QStringLiteral("poptools_todo_add"),
             QStringLiteral("新增一条代办（写入桌面日历当天，立即生效）。替用户记事/安排计划时用；"
+                           "内容严格 ≤25 个汉字，超出先归纳压缩再写入；"
                            "带 time 的代办到期前会按提前量弹 Windows 置顶提醒窗。"),
             objectSchema(todoAddProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -537,7 +538,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoEditProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
         todoEditProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
         todoEditProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
-        todoEditProps.insert(QStringLiteral("text"), strProp(QStringLiteral("新内容（缺省不改）")));
+        todoEditProps.insert(QStringLiteral("text"), strProp(QStringLiteral("新内容（缺省不改；同样严格 ≤25 个汉字，超出先归纳压缩）")));
         todoEditProps.insert(QStringLiteral("time"), strProp(QStringLiteral("新时间 HH:mm（缺省不改；改时间会重置提醒状态）")));
         todoEditProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("提前提醒分钟数：-1/缺省=跟随全局；0=不提醒；上限 720（改动会重置提醒状态）")));
         todoEditProps.insert(QStringLiteral("reset_reminder"), boolProp(QStringLiteral("true=重置提醒状态为未提醒（默认 false）")));

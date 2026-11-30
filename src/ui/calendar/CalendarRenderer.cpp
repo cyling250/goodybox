@@ -217,23 +217,45 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                     // 唯一口径）；判定时刻取渲染当时（格子随钟点重绘走既有
                     // tickClock 跨日链路，当日时点漂移由悬停/翻页等既有渲染触发
                     // 顺带刷新，不做分钟级重绘——避免 60 格常驻重算）
+                    // T-091：条目自动换行（每条最多 2 行），超出格子容量的
+                    // 条目以「…」省略号收尾（无滚动条——格子空间有限）
                     const QTime nowT = QTime::currentTime();
+                    const qreal wrapW = cell.width() - 14 - 4;
                     qreal ey = cell.top() + 27;
-                    for (int i = 0; i < tasks.size(); ++i) {
-                        if (ey + lineH > cell.bottom())
-                            break;
+                    bool overflow = false;
+                    int i = 0;
+                    for (; i < tasks.size(); ++i) {
                         const CalendarTaskItem &t = tasks.at(i);
                         const QString txt =
                             t.time.isEmpty()
                                 ? QStringLiteral("%1. %2").arg(i + 1).arg(t.text)
                                 : QStringLiteral("%1. %2 %3").arg(i + 1).arg(t.time, t.text);
-                        const TodoVisualState st = todoVisualState(t, date, today, nowT);
                         const QFont f = t.done ? struckFont(eventFont) : eventFont;
+                        const QFontMetrics fm = fontMetricsFor(f);
+                        const QRect measure =
+                            fm.boundingRect(QRect(0, 0, int(wrapW), int(2 * lineH)),
+                                            Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                                            txt);
+                        const int lines = qBound(1, qRound(measure.height() / lineH), 2);
+                        if (ey + lines * lineH > cell.bottom() + 1) {
+                            overflow = true; // 本条放不下：整条让位给省略号
+                            break;
+                        }
+                        const TodoVisualState st = todoVisualState(t, date, today, nowT);
                         QColor c = todoStateColor(st);
                         c.setAlpha(255);
-                        drawShadowText(g, txt, f, c,
-                                       QPointF(cell.left() + 8, ey), cell.width() - 14);
-                        ey += lineH;
+                        drawShadowTextInRect(
+                            g, txt, f, c, QRectF(cell.left() + 8, ey, wrapW, lines * lineH),
+                            Qt::Alignment(Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap));
+                        ey += lines * lineH;
+                    }
+                    if (overflow || i < tasks.size()) {
+                        // 还有条目没画下 → 末行右侧省略号（灰，弱化不抢色）
+                        drawShadowTextInRect(g, QStringLiteral("…"), eventFont,
+                                             QColor(150, 150, 150, 220),
+                                             QRectF(cell.right() - 22, cell.bottom() - lineH,
+                                                    20, lineH),
+                                             Qt::AlignRight | Qt::AlignVCenter);
                     }
                     g->restore();
                 }

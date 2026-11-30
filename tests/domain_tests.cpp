@@ -859,6 +859,11 @@ private slots:
             QStringLiteral("poptools_todo_add")));
         QVERIFY(DshProvision::todoAutoManagePrompt().contains(
             QStringLiteral("poptools_todo_complete")));
+        // T-091：代办 25 汉字硬约束三处口径（基线/待办 prompt/写读纪律）
+        QVERIFY(DshProvision::agentsBaseline().contains(
+            QStringLiteral("25 个汉字")));
+        QVERIFY(DshProvision::todoAutoManagePrompt().contains(
+            QStringLiteral("25 个汉字")));
     }
 
     // ---- T-089：三条托管任务的种子注入与开关同步 ----

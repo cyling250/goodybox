@@ -58,6 +58,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     // WindowDeactivate 失焦即关（m_menuOpen 防右键菜单误关）
     bool event(QEvent *event) override;
@@ -74,8 +76,15 @@ private:
     void setRowRemind(int row, int remindMinutes); // 变更即复位 notified
     // 提前量子菜单（右键行 / 点击行内提醒标记共用；m_menuOpen 护栏）
     void showRemindMenu(int row, const QPoint &globalPos);
+    // ---- 变高行几何（T-091：条目自动换行，行高随行数增长）----
+    int textWrapWidth() const;   // 文本换行区宽（预留右侧胶囊/× 列）
+    int wrapLines(int row) const; // 第 row 条文本换行后的行数（无上限，滚动承接）
+    int rowHeight(int row) const; // 行高 = max(单行基准, 行数×行高 + 上下留白)
+    void rebuildRows();           // m_rowTops 前缀和重建（mutateItems 后必调）
+    int contentH() const;         // 全部行总高（滚动上限）
     int rowAt(const QPoint &pos) const; // 列表区 y → 行下标（含滚动偏移）；未命中 -1
-    QRect rowRect(int row) const;       // 行下标 → 视口矩形（滚动后）
+    QRect rowRect(int row) const;       // 行下标 → 视口矩形（滚动后，变高）
+    QRect scrollThumbRect() const;      // 滚动条滑块矩形（内容不超视口时无效）
     void clampScroll();
 
     QDate m_date;
@@ -87,8 +96,11 @@ private:
     QToolButton *m_allDayBtn = nullptr;  // 全天/定时 切换（按下=全天默认态）
     QTimeEdit *m_timeEdit = nullptr;     // 定时模式的时分选择器（只选小时分钟）
     QVector<CalendarTaskItem> m_items; // 视图副本（写入权威在 store，见 mutateItems）
+    QVector<int> m_rowTops;            // 行顶前缀和（content 坐标；T-091 变高行）
     QHash<int, QRect> m_remindChips;   // 行下标 → 提醒胶囊矩形（paintEvent 记表，命中查询用）
     int m_scrollY = 0;
+    bool m_scrollDrag = false; // 滚动条滑块拖拽中（T-091）
+    int m_scrollDragOff = 0;   // 按点相对滑块顶的偏移
     bool m_closing = false;
     bool m_menuOpen = false;
 

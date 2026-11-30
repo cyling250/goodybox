@@ -37,6 +37,17 @@ constexpr int kChipH = 18;  // 时间/提醒小胶囊高
 constexpr int kXBtnW = 20;  // 行尾 × 命中区宽
 constexpr int kAllDayBtnW = 56; // 全天/定时切换钮宽（T-090）
 constexpr int kTimeEditW = 84;  // 时分选择器宽（T-090）
+constexpr int kTextRightReserve = 180; // 文本换行区右预留（时间+提醒胶囊+×+边距，T-091）
+constexpr int kScrollW = 6;            // 滚动条宽（T-091）
+
+// 行基准字体（绘制与换行测量共用一份，T-091 变高行几何依赖它）
+QFont panelRowFont()
+{
+    QFont f;
+    f.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
+    f.setPixelSize(14);
+    return f;
+}
 
 // 待办文本输入框：支持把选中文本/文件拖进来直接作为代办内容（T-090 用户
 // 需求"支持拖动的文本框"）。QLineEdit 原生只接文本拖放且行为随平台浮动，
@@ -283,21 +294,71 @@ void CalendarTodoPanel::showRemindMenu(int row, const QPoint &globalPos)
     m_menuOpen = false;
 }
 
-// ---- 几何与命中 ----
+// ---- 几何与命中（T-091 变高行：条目自动换行，行高随行数增长） ----
+
+int CalendarTodoPanel::textWrapWidth() const
+{
+    return width() - 42 - kTextRightReserve; // 左起文本区到右预留之间的换行宽
+}
+
+int CalendarTodoPanel::wrapLines(int row) const
+{
+    if (row < 0 || row >= m_items.size())
+        return 1;
+    const QFontMetrics rf(panelRowFont());
+    const QRect bounds =
+        rf.boundingRect(QRect(0, 0, textWrapWidth(), 10000),
+                        Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                        m_items.at(row).text);
+    return qMax(1, qRound(bounds.height() / qreal(rf.height())));
+}
+
+int CalendarTodoPanel::rowHeight(int row) const
+{
+    const QFontMetrics rf(panelRowFont());
+    return qMax(kRowH, wrapLines(row) * rf.height() + 12);
+}
+
+void CalendarTodoPanel::rebuildRows()
+{
+    m_rowTops.resize(m_items.size() + 1);
+    m_rowTops[0] = 0;
+    for (int i = 0; i < m_items.size(); ++i)
+        m_rowTops[i + 1] = m_rowTops[i] + rowHeight(i);
+}
+
+int CalendarTodoPanel::contentH() const
+{
+    return m_rowTops.isEmpty() ? 0 : m_rowTops.last();
+}
 
 int CalendarTodoPanel::rowAt(const QPoint &pos) const
 {
     if (pos.x() < 0 || pos.x() >= width() || pos.y() < m_listTop
         || pos.y() >= m_listTop + m_listHeight)
         return -1;
-    const int row = (pos.y() - m_listTop + m_scrollY) / kRowH;
-    return (row >= 0 && row < m_items.size()) ? row : -1;
+    const int off = pos.y() - m_listTop + m_scrollY;
+    for (int i = 0; i < m_items.size(); ++i)
+        if (off >= m_rowTops.at(i) && off < m_rowTops.at(i + 1))
+            return i;
+    return -1;
 }
 
 QRect CalendarTodoPanel::rowRect(int row) const
 {
-    const int y = m_listTop + row * kRowH - m_scrollY;
-    return QRect(0, y, width(), kRowH);
+    return QRect(0, m_listTop + m_rowTops.at(row) - m_scrollY, width(),
+                 rowHeight(row));
+}
+
+QRect CalendarTodoPanel::scrollThumbRect() const
+{
+    const int content = contentH();
+    if (content <= m_listHeight)
+        return QRect(); // 不满一屏无滚动条
+    const qreal ratio = qreal(m_listHeight) / content;
+    const int thumbH = qMax(24, int(m_listHeight * ratio));
+    const int thumbY = m_listTop + int(m_scrollY * ratio);
+    return QRect(width() - kScrollW - 3, thumbY, kScrollW, thumbH);
 }
 
 void CalendarTodoPanel::clampScroll()
@@ -305,8 +366,8 @@ void CalendarTodoPanel::clampScroll()
     const int listBottom = height() - kInputH;
     m_listTop = kTitleH;
     m_listHeight = listBottom - m_listTop;
-    const int contentH = m_items.size() * kRowH;
-    m_scrollY = qBound(0, m_scrollY, qMax(0, contentH - m_listHeight));
+    rebuildRows();
+    m_scrollY = qBound(0, m_scrollY, qMax(0, contentH() - m_listHeight));
 }
 
 // ---- 绘制 ----
@@ -370,17 +431,14 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                                     QPoint(m_closeRect.left() + 12, m_closeRect.top() + 19),
                                     QPoint(m_closeRect.left() + 21, m_closeRect.top() + 8) });
 
-    // ---- 代办列表（滚动裁剪） ----
+    // ---- 代办列表（滚动裁剪；T-091 变高行：条目自动换行 + 滚动条） ----
     const QRect listRect(0, m_listTop, width(), m_listHeight);
     g.save();
     g.setClipRect(listRect);
 
-    QFont rowFont;
-    rowFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    rowFont.setPixelSize(14);
+    const QFont rowFont = panelRowFont();
     QFont chipFont = rowFont;
     chipFont.setPixelSize(12);
-    const QFontMetrics rf(rowFont);
     const QFontMetrics cf(chipFont);
 
     if (m_items.isEmpty()) {
@@ -399,7 +457,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
             todoVisualState(it, m_date, QDate::currentDate(), QTime::currentTime());
         const QColor stateColor = todoStateColor(st);
 
-        // 复选框（点击切换完成）：框线/勾随状态色
+        // 复选框（点击切换完成）：框线/勾随状态色，行内垂直居中
         const QRect box(r.left() + 16, cy - 8, 16, 16);
         g.setPen(QPen(st == TodoVisualState::Waiting
                           ? QColor(t.textPrimary).darker(130)
@@ -449,22 +507,30 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         g.drawLine(xr.left() + 5, xr.top() + 5, xr.right() - 5, xr.bottom() - 5);
         g.drawLine(xr.right() - 5, xr.top() + 5, xr.left() + 5, xr.bottom() - 5);
 
-        // 文本（三色语义：完成绿+删除线 / 超时红 / 等待白，与桌面格子同口径）
+        // 文本（T-091：自动换行铺满行高，无省略——看不全靠滚动；三色语义：
+        // 完成绿+删除线 / 超时红 / 等待白，与桌面格子同口径）
         QFont textFont = rowFont;
         if (it.done)
             textFont.setStrikeOut(true);
         g.setFont(textFont);
-        const QFontMetrics tf(textFont);
-        QString text = it.text;
-        const int maxW = qMax(40, remindRect.left() - 8 - 42);
-        if (tf.horizontalAdvance(text) > maxW)
-            text = tf.elidedText(text, Qt::ElideRight, maxW);
         g.setPen(it.done ? stateColor : (st == TodoVisualState::Overdue
                                             ? stateColor
                                             : QColor(t.textPrimary)));
-        g.drawText(QPoint(42, cy + (rf.ascent() - rf.descent()) / 2), text);
+        g.drawText(QRectF(42, r.top() + 5, textWrapWidth(), r.height() - 6),
+                   Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, it.text);
     }
     g.restore();
+
+    // 滚动条（T-091：内容超视口时右缘细条 + 可拖滑块）
+    if (const QRect thumb = scrollThumbRect(); thumb.isValid()) {
+        g.setPen(Qt::NoPen);
+        g.setBrush(QColor(255, 255, 255, 24));
+        g.drawRoundedRect(QRectF(width() - kScrollW - 3, m_listTop, kScrollW,
+                                 m_listHeight),
+                          3, 3);
+        g.setBrush(m_scrollDrag ? QColor(255, 255, 255, 120) : QColor(255, 255, 255, 70));
+        g.drawRoundedRect(QRectF(thumb), 3, 3);
+    }
 
     // 输入行分隔线
     const int inputTop = height() - kInputH;
@@ -472,7 +538,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
     g.drawLine(QPoint(0, inputTop), QPoint(width(), inputTop));
 }
 
-// ---- 交互 ----
+// ---- 交互（T-091：滚动条拖拽 + 变高行命中） ----
 
 void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
 {
@@ -485,18 +551,33 @@ void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
         openDigestInNotepad(m_digestPath);
         return;
     }
+    // 滚动条（T-091）：点滑块 = 开始拖拽（记偏移）；点轨道 = 滑块中心跳到点处
+    const QRect thumb = scrollThumbRect();
+    if (thumb.isValid() && p.x() >= width() - kScrollW - 5) {
+        if (thumb.contains(p)) {
+            m_scrollDrag = true;
+            m_scrollDragOff = p.y() - thumb.top();
+        } else {
+            m_scrollDrag = true;
+            m_scrollDragOff = thumb.height() / 2;
+            mouseMoveEvent(event); // 复用移动逻辑即刻跳位
+        }
+        return;
+    }
     const int row = rowAt(p);
     if (row < 0)
         return;
-    const int cy = rowRect(row).center().y();
-    // × 删除
-    if (p.x() >= width() - 14 - kXBtnW - 2 && qAbs(p.y() - cy) <= 10) {
+    const QRect r = rowRect(row);
+    // × 删除（行内垂直范围）
+    if (p.x() >= width() - 14 - kXBtnW - 2 && p.y() >= r.top() + 3
+        && p.y() <= r.bottom() - 3) {
         if (event->button() == Qt::LeftButton)
             removeRow(row);
         return;
     }
     // 复选框切换完成
-    if (p.x() >= 14 && p.x() <= 34 && qAbs(p.y() - cy) <= 10) {
+    if (p.x() >= 14 && p.x() <= 34 && p.y() >= r.top() + 3
+        && p.y() <= r.bottom() - 3) {
         if (event->button() == Qt::LeftButton)
             toggleDone(row);
         return;
@@ -514,9 +595,31 @@ void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
     }
 }
 
+void CalendarTodoPanel::mouseMoveEvent(QMouseEvent *event)
+{
+    if (!m_scrollDrag)
+        return;
+    const int content = contentH();
+    if (content <= m_listHeight)
+        return;
+    const qreal ratio = qreal(m_listHeight) / content;
+    const int y = event->pos().y() - m_scrollDragOff;
+    m_scrollY = qBound(0, qRound((y - m_listTop) / ratio),
+                       content - m_listHeight);
+    m_remindChips.clear(); // 行矩形整体平移，命中表随重绘重建
+    update();
+}
+
+void CalendarTodoPanel::mouseReleaseEvent(QMouseEvent *event)
+{
+    Q_UNUSED(event);
+    m_scrollDrag = false;
+    update();
+}
+
 void CalendarTodoPanel::wheelEvent(QWheelEvent *event)
 {
-    const int maxScroll = qMax(0, m_items.size() * kRowH - m_listHeight);
+    const int maxScroll = qMax(0, contentH() - m_listHeight);
     if (maxScroll == 0)
         return; // 不满一屏不滚动
     const int step = (event->angleDelta().y() < 0 ? 1 : -1) * kRowH * 2;
