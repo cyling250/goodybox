@@ -8,16 +8,22 @@
 #include "ui/theming/FluentTheme.h"
 
 #include <QAction>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTimeEdit>
+#include <QToolButton>
+#include <QUrl>
 #include <QWheelEvent>
 
 namespace poptools {
@@ -27,8 +33,51 @@ namespace {
 constexpr int kTitleH = 44;
 constexpr int kInputH = 46;
 constexpr int kRowH = 33;
-constexpr int kChipH = 18; // 时间/提醒小胶囊高
-constexpr int kXBtnW = 20; // 行尾 × 命中区宽
+constexpr int kChipH = 18;  // 时间/提醒小胶囊高
+constexpr int kXBtnW = 20;  // 行尾 × 命中区宽
+constexpr int kAllDayBtnW = 56; // 全天/定时切换钮宽（T-090）
+constexpr int kTimeEditW = 84;  // 时分选择器宽（T-090）
+
+// 待办文本输入框：支持把选中文本/文件拖进来直接作为代办内容（T-090 用户
+// 需求"支持拖动的文本框"）。QLineEdit 原生只接文本拖放且行为随平台浮动，
+// 显式接管：文本 → 整体替换（拖入=新代办语义），文件 → 取文件名（去扩展名
+// 前不动，空白分隔多文件）
+class DropLineEdit : public QLineEdit
+{
+public:
+    using QLineEdit::QLineEdit;
+
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override
+    {
+        if (event->mimeData()->hasText() || event->mimeData()->hasUrls())
+            event->acceptProposedAction();
+    }
+    void dragMoveEvent(QDragMoveEvent *event) override
+    {
+        if (event->mimeData()->hasText() || event->mimeData()->hasUrls())
+            event->acceptProposedAction();
+    }
+    void dropEvent(QDropEvent *event) override
+    {
+        QString text;
+        if (event->mimeData()->hasUrls()) {
+            QStringList names;
+            const QList<QUrl> urls = event->mimeData()->urls();
+            for (const QUrl &u : urls)
+                names << (u.isLocalFile() ? QFileInfo(u.toLocalFile()).fileName()
+                                          : u.toString());
+            text = names.join(QLatin1Char(' '));
+        } else if (event->mimeData()->hasText()) {
+            text = event->mimeData()->text().simplified();
+        }
+        if (!text.isEmpty()) {
+            setText(text);
+            setFocus();
+        }
+        event->acceptProposedAction();
+    }
+};
 } // namespace
 
 void openDigestInNotepad(const QString &path)
@@ -66,22 +115,66 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
     m_items = store->get(date);
     clampScroll();
 
-    // 底部输入行：Enter 新增；空输入 Enter = 关窗（快速收尾路径）
-    m_input = new QLineEdit(this);
+    // 底部输入行（T-090 拆分）：文本框（可拖入文本/文件）｜ 全天/定时 ｜
+    // 时分选择器。Enter 新增；空输入 Enter = 关窗（快速收尾路径）
+    const FluentTokens t = fluentTheme(true);
+    const QString darkQss = QStringLiteral(
+        "background: %1; color: %2; border: none; font: 13px 'SimSun'; "
+        "selection-background-color: %3;")
+        .arg(t.bgSubtle, t.textPrimary, t.accent);
+    m_input = new DropLineEdit(this);
     m_input->setObjectName("calendarTodoInput");
     m_input->setFrame(false);
+    m_input->setAcceptDrops(true);
     m_input->setPlaceholderText(
-        QStringLiteral("添加代办：14:30 开会（可带 HH:mm 时间），空行回车关闭"));
-    {
-        const FluentTokens t = fluentTheme(true);
-        m_input->setStyleSheet(
-            QStringLiteral("QLineEdit#calendarTodoInput { background: %1; color: %2; "
-                           "border: none; font: 14px 'SimSun'; padding: 8px 12px; "
-                           "selection-background-color: %3; }")
-                .arg(t.bgSubtle, t.textPrimary, t.accent));
-    }
-    m_input->setGeometry(8, height() - kInputH + 6, width() - 16, kInputH - 14);
+        QStringLiteral("要做什么？（可拖入文本/文件，回车添加）"));
+    m_input->setStyleSheet(
+        QStringLiteral("QLineEdit#calendarTodoInput { %1 padding: 8px 12px; }").arg(darkQss));
+
+    m_allDayBtn = new QToolButton(this);
+    m_allDayBtn->setCheckable(true);
+    m_allDayBtn->setChecked(true); // 默认全天
+    m_allDayBtn->setText(QStringLiteral("全天"));
+    m_allDayBtn->setToolTip(QStringLiteral("点一下切换成「定时」，可选小时和分钟"));
+    m_allDayBtn->setStyleSheet(
+        QStringLiteral("QToolButton { %1 border: 1px solid rgba(255,255,255,40);"
+                       " border-radius: 4px; padding: 4px 8px; }"
+                       " QToolButton:checked { color: %4; }")
+            .arg(darkQss, t.textPrimary, t.accent, overlay::warmAccent().name()));
+
+    m_timeEdit = new QTimeEdit(this);
+    m_timeEdit->setDisplayFormat(QStringLiteral("HH:mm")); // 只选小时和分钟（T-090）
+    m_timeEdit->setAccelerated(true);
+    m_timeEdit->setEnabled(false); // 全天态禁用
+    m_timeEdit->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_timeEdit->setStyleSheet(
+        QStringLiteral("QTimeEdit { %1 border: 1px solid rgba(255,255,255,40);"
+                       " border-radius: 4px; padding: 4px 6px; }"
+                       " QTimeEdit:disabled { color: rgba(160,160,160,160); }")
+            .arg(darkQss));
+
+    const int rowTop = height() - kInputH + 6;
+    const int rowH = kInputH - 14;
+    const int clusterW = kAllDayBtnW + 6 + kTimeEditW;
+    m_input->setGeometry(8, rowTop, width() - 16 - clusterW - 6, rowH);
+    m_timeEdit->setGeometry(width() - 8 - kTimeEditW, rowTop, kTimeEditW, rowH);
+    m_allDayBtn->setGeometry(width() - 8 - kTimeEditW - 6 - kAllDayBtnW, rowTop,
+                             kAllDayBtnW, rowH);
+    connect(m_allDayBtn, &QToolButton::toggled, this,
+            [this](bool allDay) { setTimedMode(!allDay); });
     connect(m_input, &QLineEdit::returnPressed, this, &CalendarTodoPanel::addFromInput);
+}
+
+// 「全天/定时」切换（T-090）：定时模式启用时分选择器并预填当前整点
+void CalendarTodoPanel::setTimedMode(bool timed)
+{
+    m_allDayBtn->setText(timed ? QStringLiteral("定时") : QStringLiteral("全天"));
+    m_timeEdit->setEnabled(timed);
+    if (timed) {
+        const QTime now = QTime::currentTime();
+        m_timeEdit->setTime(QTime(now.hour(), now.minute())); // 预填当前时分
+        m_timeEdit->setFocus();
+    }
 }
 
 void CalendarTodoPanel::requestClose()
@@ -119,22 +212,15 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
 
 void CalendarTodoPanel::addFromInput()
 {
-    // 支持「HH:mm 事项」前缀：时间段非法时整体当文本（宁全勿丢）
-    QString s = m_input->text().trimmed();
+    // 时间来自右侧定时器（T-090）：全天态 = 无时间；定时态 = 选择器 HH:mm
+    const QString s = m_input->text().trimmed();
     if (s.isEmpty()) {
         requestClose(); // 空行回车 = 快速关闭
         return;
     }
-    QString time;
-    if (s.size() > 6 && s.at(5) == QLatin1Char(' ')) {
-        const QTime t = QTime::fromString(s.left(5), QStringLiteral("HH:mm"));
-        if (t.isValid()) {
-            time = s.left(5);
-            s = s.mid(6).trimmed();
-        }
-    }
-    if (s.isEmpty())
-        return; // 只有时间没有内容：不生成空条目
+    const QString time = m_timeEdit->isEnabled()
+                             ? m_timeEdit->time().toString(QStringLiteral("HH:mm"))
+                             : QString();
     mutateItems([&s, &time](QVector<CalendarTaskItem> &items) {
         CalendarTaskItem item;
         item.text = s;
@@ -301,7 +387,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         g.setFont(rowFont);
         g.setPen(QColor(t.textPrimary).darker(150));
         g.drawText(listRect, Qt::AlignCenter,
-                   QStringLiteral("还没有代办\n在下方输入添加，支持「HH:mm 事项」格式"));
+                   QStringLiteral("还没有代办\n在下方输入或拖入文本；点「全天」可切换定时"));
     }
 
     for (int i = 0; i < m_items.size(); ++i) {

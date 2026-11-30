@@ -11,6 +11,8 @@
 class QKeyEvent;
 class QMouseEvent;
 class QLineEdit;
+class QTimeEdit;
+class QToolButton;
 class QWheelEvent;
 
 namespace poptools {
@@ -27,8 +29,9 @@ void openDigestInNotepad(const QString &path);
 // ============================================================
 // 当日代办面板（T-088，2026-11-30 用户需求：双击日历显示出来的应该是代办）：
 // 由原纯文本日程编辑器（CalendarEventEditor）重做为代办列表——每行
-// 复选框完成 / 文本划线 / 时间与提醒标记 / 删除；底部输入行新增（支持
-// 「HH:mm 事项」格式）；行右键或点击提醒标记改提前量。数据沿用
+// 复选框完成 / 文本划线 / 时间与提醒标记 / 删除；行右键或点击提醒标记
+// 改提前量。底部输入行（T-090 拆分）：文本框（可拖入文本/文件）+
+// 全天/定时切换 + 只选时分的定时器，回车新增。数据沿用
 // CalendarTaskStore（Text/Done/Time 兼容旧档，id/Remind/Notified 新字段）。
 // 每次操作即时经 applyDelta 落盘（不再有缓冲整写回），关窗即纯关闭。
 // 无边框深色窗：ESC / Ctrl+S / 失焦 / 外点（宿主钩子）→ requestClose。
@@ -64,6 +67,8 @@ private:
     // 与 MCP 并发写的互踩窗口），再同步本地视图/重绘/通知宿主
     void mutateItems(const std::function<void(QVector<CalendarTaskItem> &)> &fn);
     void addFromInput();
+    // 「全天/定时」切换：定时模式启用时分选择器并预填整点
+    void setTimedMode(bool timed);
     void toggleDone(int row);
     void removeRow(int row);
     void setRowRemind(int row, int remindMinutes); // 变更即复位 notified
@@ -78,7 +83,9 @@ private:
     QString m_digestPath; // 当日日报 md 路径（空 = 不画链接）
     std::function<void()> m_onChanged;
 
-    QLineEdit *m_input = nullptr;
+    QLineEdit *m_input = nullptr;        // 待办文本（可拖入文本/文件，T-090）
+    QToolButton *m_allDayBtn = nullptr;  // 全天/定时 切换（按下=全天默认态）
+    QTimeEdit *m_timeEdit = nullptr;     // 定时模式的时分选择器（只选小时分钟）
     QVector<CalendarTaskItem> m_items; // 视图副本（写入权威在 store，见 mutateItems）
     QHash<int, QRect> m_remindChips;   // 行下标 → 提醒胶囊矩形（paintEvent 记表，命中查询用）
     int m_scrollY = 0;
