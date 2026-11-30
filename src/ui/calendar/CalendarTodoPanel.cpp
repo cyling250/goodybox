@@ -474,17 +474,18 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                                             QPoint(box.left() + 13, box.top() + 3) });
         }
 
-        // 右侧胶囊从右往左排：× ｜ 时间 ｜ 提醒 ｜ 文本
+        // 右侧胶囊从右往左排（T-092 紧凑：内边距 8、胶囊间 4、距 × 4）：
+        // × ｜ 时间 ｜ 提醒 ｜ 文本
         QString timeChip = it.time.isEmpty() ? QStringLiteral("全天") : it.time;
         QString remindChip = it.remindMinutes < 0 ? QStringLiteral("全局")
                             : it.remindMinutes == 0
                                 ? QStringLiteral("不提醒")
                                 : QStringLiteral("提前%1分").arg(it.remindMinutes);
-        const int timeW = cf.horizontalAdvance(timeChip) + 12;
-        const int remindW = cf.horizontalAdvance(remindChip) + 12;
-        const QRect remindRect(width() - 14 - kXBtnW - 6 - timeW - 6 - remindW,
+        const int timeW = cf.horizontalAdvance(timeChip) + 8;
+        const int remindW = cf.horizontalAdvance(remindChip) + 8;
+        const QRect remindRect(width() - 14 - kXBtnW - 4 - timeW - 4 - remindW,
                                cy - kChipH / 2, remindW, kChipH);
-        const QRect timeRect(remindRect.left() - 6 - timeW, cy - kChipH / 2, timeW, kChipH);
+        const QRect timeRect(remindRect.left() - 4 - timeW, cy - kChipH / 2, timeW, kChipH);
 
         // 提醒胶囊（每行恒展示，点击改提前量：-1=全局灰 / 0=不提醒灰 /
         // >0=暖橙）。命中矩形记表供 mousePress 精确查询
