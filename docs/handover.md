@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 17:30（T-084 结算：架构改造计划评审修订入库 5bcdf7e，T-083 免验收提交 ff6f490，Phase 1 全落地——P1-1 路径单一出口 31ff32c、P1-2/P1-3 DshProvision 拆分+预置纯函数 8700898、P1-4 文档同步；build-check 旁路全量 0 警告 ctest 84 槽全绿；build/Release 待 dsh 关闭后重建） · Agent_20261130172614
+> 最后更新：2026-11-30 17:50（T-085 结算：Phase 2 月报滚动更新落地 dd4f816——prompt v2/版本化升级机制/人格基线同步；本日全链 5bcdf7e→ff6f490→31ff32c→8700898→345c863→dd4f816；build-check 旁路 0 警告 ctest 85 槽全绿；build/Release 待 dsh 关闭后重建） · Agent_20261130172614
 
 ## 项目快照
 
@@ -55,19 +55,24 @@
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
   - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 PopTools.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；PopTools 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
-  - 测试：`ctest -C Release --test-dir build --output-on-failure`（84 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/悬浮球降帧判定/默认文件名/路径出口/预置 JSON 纯函数等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 测试：`ctest -C Release --test-dir build --output-on-failure`（85 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/悬浮球降帧判定/默认文件名/路径出口/预置 JSON 纯函数/托管任务升级等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/PopTools.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\PopTools.iss`（ISCC 6.7.3；输出 `dist/PopTools-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；本机 Git Bash 无全局 python/cmake/uv，需用绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：**v0.6.0 已发布**（2026-11-29，Release id 462333183，安装包 55.3MB，releases/latest 已验证）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1 已落地**（T-084，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898；**build/Release 尚为 T-083 版，未含 Phase 1**——dsh 占锁期以 build-check 旁路验证，待 dsh 关闭重建；Phase 2 月报滚动更新待开工）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
+- **当前状态**：**v0.6.0 已发布**（2026-11-29，Release id 462333183，安装包 55.3MB，releases/latest 已验证）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；**build/Release 尚为 T-083 版，未含 Phase 1/2**——dsh 占锁期以 build-check 旁路验证，待 dsh 关闭重建；Phase 3 bundle 化待动工条件）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
 
 ## 历史任务
 
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-085 Phase 2 月报滚动更新（P2-1~P2-3）
+- **执行智能体**：Agent_20261130172614
+- **结果**：✅ 提交 dd4f816——日报 cron prompt v2（追加月报滚动规则：月末窗口≥28 日或月报落后超 7 天时滚动并入当月月报）；托管任务**版本化逐字比对**升级（旧版→原位升级且 status/历史/触发配置不动；用户改造/最新版/已删不动）；AGENTS.md 人格基线同步月报规则（托管刷新既有链路，下次 PopTools 启动即刷新用户托管文件）；prompt 版本序列常量化；0 警告 ctest 85 槽全绿
+- **相关坑**：P-081 ｜ 计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 2
 
 ### T-084 架构改造计划评审 + Phase 1 落地（P1-1~P1-4）
 - **执行智能体**：Agent_20261130172614
@@ -120,11 +125,11 @@
 **在途二：~~T-078 M2 安装器编排~~ 已由 T-083 应用内安装向导替代（2026-11-30 结算，不再做）**
 - iss 注释「本安装器不联网，桌面端改由 PopTools 应用内安装向导按需下载静默装」落字；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
 
-**待开工：Phase 2 月报滚动更新（P2-1~P2-3，体量 S）**
-- 日报 cron prompt 模板 v2 追加月报滚动规则 + 托管任务**版本化逐字比对**升级机制 + AGENTS.md 基线同步；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 2。Phase 3 bundle 化动工条件：P1 已落地 ✅ + core 真机稳定一周 + 用户批准
+**待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
+- P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
 **Phase 1 真机回归（下次关 dsh 后顺手做）**
-- build/Release 现为 T-083 版（未含 P1-1/P1-2）——关闭 dsh 桌面端 → `cmake --build build --config Release` → 重启 PopTools，验证悬浮球/唤起/四预置幂等不受拆分影响（84 槽单测已兜底代码层）
+- build/Release 现为 T-083 版（未含 Phase 1/2）——关闭 dsh 桌面端 → `cmake --build build --config Release` → 重启 PopTools，验证：悬浮球/唤起/四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（85 槽单测已兜底代码层）
 
 **T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
@@ -283,6 +288,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 17:50 | Agent_20261130172614 | 头部 / 快照(当前状态/测试数) / 历史任务(T-085) / 当前任务 / 台账 / DshProvision+domain_tests(Phase 2) | T-085 结算：Phase 2 月报滚动更新提交 dd4f816（prompt v2/版本化升级/基线同步） | build-check 0 警告 ctest 85 槽全绿 |
 | 2026-11-30 17:30 | Agent_20261130172614 | 头部 / 项目快照 / 历史任务(T-083/T-084) / 当前任务 / 踩坑记录(P-081) / 台账 / README / docs(design 计划七条修订) / requirements / .gitignore / src+tests(P1-1/P1-2/P1-3) | 计划评审（三路取证、七条意见、用户采纳）；T-083 免验收提交 ff6f490；Phase 1 全落地 31ff32c/8700898 + P1-4 文档同步 | build-check 旁路 0 警告 ctest 84 槽全绿；build/Release 待 dsh 关闭后重建 |
 | 2026-11-30 14:06 | Agent_20261128115200 | 头部 / 项目快照 / 历史任务(T-082) / 当前任务 / 台账 / 归档 ledger-arch(11-20 两行) / docs(optimization ledger) | T-082 结算：/optimize 10 批提交 f5c47de；在途块移出，遗留项（真机验证、待用户决策 10 项、后置批）留当前任务 | 合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
 | 2026-11-30 | Agent_20261128115200 | 全文（合并 v0.6.0 后重做压实）/ 头部 / 项目快照 / 当前任务 / 踩坑记录 / 台账 / 归档×4（header-updates-002、tasks-078、pits-062-071 新建，ledger-arch 追加）/ 细档 t078 / src+tests+README（/optimize 批 1-9，未提交） | 拉取 4d36426（T-079 + v0.6.0）并与本地 /optimize 改动合并：代码零重叠；handover.md 与 ledger-arch.md 以远端为基底重做归档压实（T-074 进度块 / T-078 条目 / P-062~P-071 / 头部栈 / ≤11-19 台账行原文剪切，ledger-arch 取并集）；快照按 v0.6.0 与 T-078 后现状刷新 | /optimize 批 1-9 代码改动仍未提交（src/tests/README 等 41 文件）；合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
