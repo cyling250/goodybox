@@ -26,12 +26,16 @@ constexpr int kMaxRetries = 3;                     // 查源/下载各自的重�
 constexpr int kRetryBackoffMs = 2000;
 constexpr qint64 kMinInstallerBytes = 5 * 1024 * 1024; // <5MB 视为残包拒装
 
-// 报告给上层失败文案时只留核心原因（QNR errorString 常带 "Error ..." 前缀）
+// 报告给上层失败文案时只留核心原因（QNR errorString 常带 "Error ..." 前缀）。
+// 注意 .arg 的第二参必须显式 QString::number：直接传 int 会重载到
+// arg(const QString&, int fieldWidth)（字段宽度！），%2 原样留在文案里
 QString networkErrorText(QNetworkReply *r)
 {
-    return QStringLiteral("%1（HTTP %2）")
-        .arg(r->errorString(),
-             r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
+    const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status > 0)
+        return QStringLiteral("%1（HTTP %2）")
+            .arg(r->errorString(), QString::number(status));
+    return r->errorString(); // 非 HTTP 层错误（连接/取消等）无状态码可附
 }
 
 // 整包 SHA-512 校验：流式读盘（工作线程调用；QIODevice 重载内部同样分块，
@@ -237,6 +241,13 @@ void DshDesktopSetupService::startOrResumeDownload()
             QFile::remove(partPath());
             resume = 0;
         }
+        // .part 已达整包大小（上次传输收尾抛错但字节已齐）→ 直接进校验，
+        // 不再发满尺寸 Range（会被 416 拒绝，白耗重试预算）；坏包由校验拦
+        if (m_release.size > 0 && resume == m_release.size) {
+            m_verifyPath = partPath();
+            beginVerify();
+            return;
+        }
     }
     m_partFile.setFileName(partPath());
     if (!m_partFile.open(resume > 0 ? QIODevice::Append
@@ -249,6 +260,9 @@ void DshDesktopSetupService::startOrResumeDownload()
     req.setTransferTimeout(kDownloadTimeoutMs);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
+    // 大文件单流走 HTTP/1.1：COS 的 h2 连接收尾曾在整包完成的瞬间抛传输错
+    //（字节已齐仍判失败，实锤 2026-11-30），禁用 h2 协商换一条稳路径
+    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     if (resume > 0)
         req.setRawHeader(QByteArrayLiteral("Range"),
                          "bytes=" + QByteArray::number(resume) + QByteArrayLiteral("-"));
@@ -289,6 +303,15 @@ void DshDesktopSetupService::onDownloadFinished()
         if (m_userCancelled) {
             m_userCancelled = false;
             setPhase(Phase::Cancelled, QStringLiteral("已取消（已保留断点）"));
+            return;
+        }
+        // 传输层报错但字节已齐（收尾竞态：连接在最后一段后提前断开）——
+        // 以落盘字节为准直接进校验，校验不过自然拦住坏包
+        if (m_release.size > 0 && QFileInfo(partPath()).size() == m_release.size) {
+            qWarning("DshSetup: 传输层报错（%s）但字节已齐，按完成处理进校验",
+                     qUtf8Printable(r->errorString()));
+            m_verifyPath = partPath();
+            beginVerify();
             return;
         }
         handleDownloadFailure(networkErrorText(r));
