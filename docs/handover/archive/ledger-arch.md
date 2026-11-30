@@ -55,3 +55,8 @@
 | 2026-11-19 12:32 | Agent_20261119101500 | 头部 / 当前任务 / 踩坑记录 / wallpaper+capture+monitor+assistant 源码 / temp_scripts | T-068 定案+根治：根因三类主线程停摆（30s 壁纸重算 160-170ms 主犯 / IME 快照截屏 / 开机月报拼接 380ms）；三处全挪离主线程（签名免重算+GDI 直出 QImage 进池+聚合进池），ctest 100% 绿；探针验证 30s 停摆归零；新增 P-068 | 用户报"刚刚就卡了"触发日志回查，30s 严格周期定位主犯；修复未提交待真机验收 |
 | 2026-11-19 16:35 | Agent_20261119101500 | 头部 / 历史任务 / 当前任务 / 细档 / 版本三处 / dist | T-068 结算入历史任务（9ffa3b4 fix + 2cb237b bump，tag v0.5.1 已推）；细档 t068_mouse_stall.md；发版 GitHub Release id 451052105 + 上传安装包 56MB（旧 0.5.0 包已清）；perf 基线追加（启动 324ms/主进程 159MB，快照待复核） | 用户指令提交+推送+发版；探针随验收期保留在版本内，体感确认后删探针收口 |
 | 2026-11-19 17:20 | Agent_20261119172053 | 头部 / 当前任务 / 项目快照 / 踩坑记录 / ui 全域源码 / CMake / main / 测试 / 需求单+设计文档 | T-069 UI 现代化改版 M0-M3 落码：theming 新库（FluentTokens/QSS 生成器/窗口 chrome）+设置界面重写（SettingCard/ToggleSwitch/即时生效去 OK/Cancel）+Goody 头像行/卡片描边/自适应输入+暗色小窗收编+OcrPanel/TranslateCard/悬浮球接 token+ThemeColors 退役；domain_tests 主题用例迁移；新增 P-069 | 网调（双子代理代码盘点+开源方案调研）→用户三拍板→方案确认后落码；构建+ctest 全绿，未提交待用户目测验收；需求单 requirements/20261119-ui-fluent-restyle.md，方案 docs/design/20261119-ui-fluent-restyle-proposal.md |
+
+<!-- 以下 2026-11-20 两行于 2026-11-30 随 T-082 结算由主档台账区原文剪切迁入 -->
+
+| 2026-11-20 02:45 | Agent_20261120005535 | 头部 / 当前任务 / 踩坑记录 / 项目快照 / ui+goody+core+settings+monitor 源码 / 需求单 / 归档 | T-071 夜战收口：UI 收编批+日历悬停脏矩形（538598c/78abd32）；新增 P-070/P-071；陈旧验收块无损搬移 archive/current-superseded-1117-1118.md；快照 0.5.1/99 用例 | 6 提交全绿待晨验；推送走代理尝试 |
+| 2026-11-20 01:05 | Agent_20261120005535 | 头部 / 当前任务 / 踩坑记录 / goody+core 源码 / 测试 / 需求单 | T-071 夜战立项+P0 修复+批次 A/ChatSession 四项/分散效率批（5887ee9/1bd70c9/fe65610/8fc5236）；新增 P-070 | 用户睡眠授权全权代决；双子代理盘点取证；每提交独立构建+ctest 99 绿 |

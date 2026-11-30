@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30（拉取 v0.6.0 并合并本地 /optimize 改动：master 快进至 4d36426，代码零重叠；handover 与 ledger-arch 以远端为基底重做归档压实——T-074 进度块、T-078 条目、P-062~P-071、头部栈、≤11-19 台账行剪切归档；快照按 v0.6.0 与 T-078 后现状刷新） · Agent_20261128115200
+> 最后更新：2026-11-30 14:06（T-082 结算：/optimize 全域优化 10 批提交 f5c47de，测试 54→79 槽，合并 v0.6.0 后重建 0 警告 ctest 全绿；界面改动与两条异步路径待真机验证；同日早些时候拉取 v0.6.0 并以远端为基底重做归档压实 489→282 行） · Agent_20261128115200
 
 ## 项目快照
 
@@ -61,13 +61,18 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\PopTools.iss`（ISCC 6.7.3；输出 `dist/PopTools-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；本机 Git Bash 无全局 python/cmake/uv，需用绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：**v0.6.0 已发布**（2026-11-29，Release id 462333183，安装包 55.3MB，releases/latest 已验证）；T-078 M2 安装器编排官方桌面端待做；**/optimize 全域优化已落码未提交**（批 1-10 验收通过，2026-11-30 合并 v0.6.0；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
+- **当前状态**：**v0.6.0 已发布**（2026-11-29，Release id 462333183，安装包 55.3MB，releases/latest 已验证）；T-078 M2 安装器编排官方桌面端待做；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
 
 ## 历史任务
 
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-082 /optimize 全域优化（10 批）
+- **执行智能体**：Agent_20261128115200
+- **结果**：✅ 10 批全部验收通过、0 回滚——MCP 修复×3 + 18 件域工具注册表化 / 存储原子写 / 截图历史与保存截图主线程红线收口 / 诊断探针门控 / 死代码清理 / UI 等待反馈与动效纪律 / README 与 handover 对齐现状；测试 54→79 槽，合并 v0.6.0 后重建 0 警告 ctest 全绿；提交 f5c47de（界面改动与两条异步路径未经真机验证）
+- **相关坑**：P-080（构建前勿强杀 PopTools）｜ 明细：[docs/optimization/ledger.md](../optimization/ledger.md)（批次结果、待用户决策 10 项、后置批）
 
 ### T-080 v0.6.0 发版（T-079 推送 + 安装包排除清单收口）
 - **执行智能体**：Agent_20261129201800
@@ -99,15 +104,13 @@
 
 ## 当前任务
 
-**在途一：/optimize 全域优化（2026-11-28 落码，2026-11-30 合并 v0.6.0；改动未提交）**
-- 10 批全部验收通过、0 回滚：MCP 修复×3 + 18 件域工具注册表化 / CalendarTaskStore+BoxCatalog 原子写 / CaptureHistoryJob+OutputController 主线程红线收口 / 诊断探针 POPTOOLS_PROBE 门控 / 死代码清理 / 翻译 busy 提示 / UI 等待占位+入场动效+悬浮球 reduced-motion 与空闲降帧 / README 对齐现状；测试 54→79 槽。2026-11-30 合并 v0.6.0 后重建 0 错误 0 编译警告、ctest 79 槽全绿。
-- 下一步：用户真机过一遍（F1 保存、贴图翻译、悬浮球、设置页）后提交；待用户决策项与后置批见 [docs/optimization/ledger.md](../optimization/ledger.md)
-
-**在途二：T-074 DeepSeek Harness 全量照搬（M0-M3 全部落码，待用户真机验收）**
+**在途一：T-074 DeepSeek Harness 全量照搬（M0-M3 全部落码，待用户真机验收）**
 - 验收手册 docs/20261122-t074-m3-acceptance.md 七项，待用户按步验收后结算（窗口形态以 T-078 后为准：唤起官方桌面端）；进度块全文 → [handover/archive/current-t074-progress-20261121-22.md](handover/archive/current-t074-progress-20261121-22.md) ｜ 相关坑：P-072/P-073/P-074/P-075
 
-**在途三：T-078 M2 安装器编排（待开工）**
+**在途二：T-078 M2 安装器编排（待开工）**
 - iss [Code] 联网下载官方桌面端（286MB）静默装——旧 dsh 运行时下载已随 T-080 摘除；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
+
+**T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
 **候修**：T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+孤儿自卸载，见 P-080）；T-079 运行中换屏回归待用户下次换屏验证。
 
@@ -254,10 +257,11 @@
 
 > 维护智能体：Agent_20261117004800
 
-> 更早台账（2026-11-01 ~ 11-19）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
+> 更早台账（2026-11-01 ~ 11-20）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 14:06 | Agent_20261128115200 | 头部 / 项目快照 / 历史任务(T-082) / 当前任务 / 台账 / 归档 ledger-arch(11-20 两行) / docs(optimization ledger) | T-082 结算：/optimize 10 批提交 f5c47de；在途块移出，遗留项（真机验证、待用户决策 10 项、后置批）留当前任务 | 合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
 | 2026-11-30 | Agent_20261128115200 | 全文（合并 v0.6.0 后重做压实）/ 头部 / 项目快照 / 当前任务 / 踩坑记录 / 台账 / 归档×4（header-updates-002、tasks-078、pits-062-071 新建，ledger-arch 追加）/ 细档 t078 / src+tests+README（/optimize 批 1-9，未提交） | 拉取 4d36426（T-079 + v0.6.0）并与本地 /optimize 改动合并：代码零重叠；handover.md 与 ledger-arch.md 以远端为基底重做归档压实（T-074 进度块 / T-078 条目 / P-062~P-071 / 头部栈 / ≤11-19 台账行原文剪切，ledger-arch 取并集）；快照按 v0.6.0 与 T-078 后现状刷新 | /optimize 批 1-9 代码改动仍未提交（src/tests/README 等 41 文件）；合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
 | 2026-11-29 20:42 | Agent_20261129201800 | 头部 / 历史任务(T-080 相关坑) / 踩坑记录 / 台账 / 头部栈压实归档 | 「桌面闪退」取证：explorer 20:28:51 c0000409（强杀宿主后孤儿钩子 DLL 触发）；关联同日 19:23:10 dll_unloaded c0000005；P-080 入账，根修列 T-081 候修 | 当前 explorer(20160)+PopTools(25620) 新构建双稳定，新 DLL 已注入 |
 | 2026-11-29 20:35 | Agent_20261129201800 | 头部 / 快照 / 历史任务 / 踩坑记录 / 台账 / packaging(iss) / requirements / temp_scripts(release 脚本) | T-080：v0.6.0 发版（推送 T-079+bump+iss 摘 dsh 死链下载+Excludes 收口）；Release 462333183+资产 55.3MB；P-078/P-079 入账 | 构建 ctest 绿；releases/latest 验证 0.6.0；本机 PopTools 已重启 |
@@ -278,5 +282,3 @@
 | 2026-11-21 20:05 | Agent_20261121184000 | 头部 / 历史任务 / 当前任务 / 台账 / 需求单 / 设计文档 | T-074 M0：dsh 全量盘点（子代理重下载）+sidecar 定案+三文档落盘；T-073 入历史（UI 否决，行为修复保留） | npm/Node/WebView2 渠道全验证；M1 待开工 |
 | 2026-11-21 18:50 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / ui(settings+goody) 源码 | T-073：界面美化精修（设置导航指示条/标题层次/留白 + Goody IME Enter 守卫/空态欢迎卡/行高 150%/消息间距/composer 焦点描边/细滚动条/过程行光环） | 构建 0 编译警告 ctest 99 绿；未提交待目测 |
 | 2026-11-21 01:35 | Agent_20261120005535 | 当前任务 / calendar 源码 / 台账 | T-072：日程编辑器撤工具条/页脚+窗高收缩+弹出位置格心居中（f4f0f4f，用户两截图批注） | 构建 0 警告 ctest 99 绿；新版已拉起待目测 |
-| 2026-11-20 02:45 | Agent_20261120005535 | 头部 / 当前任务 / 踩坑记录 / 项目快照 / ui+goody+core+settings+monitor 源码 / 需求单 / 归档 | T-071 夜战收口：UI 收编批+日历悬停脏矩形（538598c/78abd32）；新增 P-070/P-071；陈旧验收块无损搬移 archive/current-superseded-1117-1118.md；快照 0.5.1/99 用例 | 6 提交全绿待晨验；推送走代理尝试 |
-| 2026-11-20 01:05 | Agent_20261120005535 | 头部 / 当前任务 / 踩坑记录 / goody+core 源码 / 测试 / 需求单 | T-071 夜战立项+P0 修复+批次 A/ChatSession 四项/分散效率批（5887ee9/1bd70c9/fe65610/8fc5236）；新增 P-070 | 用户睡眠授权全权代决；双子代理盘点取证；每提交独立构建+ctest 99 绿 |
