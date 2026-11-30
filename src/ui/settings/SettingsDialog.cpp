@@ -119,7 +119,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
         m_formatCombo, m_urlEdit, m_keyEdit, m_modelEdit, m_domainEdit, m_termsEdit,
         m_dirEdit, m_monEnabledSwitch, m_monOcrSwitch, m_monIdleSpin, m_monRetentionSpin,
         m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch, m_calGlassSwitch,
-        m_calGuideSwitch, m_calListSwitch, m_calFontSpin,
+        m_calGuideSwitch, m_calListSwitch, m_calFontSpin, m_calRemindSpin,
     };
     for (QWidget *w : instantControls)
         connectInstant(w);
@@ -173,7 +173,7 @@ void SettingsDialog::connectInstant(QWidget *w)
 void SettingsDialog::commitSettings()
 {
     // 控件齐套防御：任何分页控件为空说明构建未完成，不落盘
-    if (!m_formatCombo || !m_calFontSpin)
+    if (!m_formatCombo || !m_calFontSpin || !m_calRemindSpin)
         return;
 
     Settings &s = Settings::instance();
@@ -193,7 +193,7 @@ void SettingsDialog::commitSettings()
     // 悬浮球开关已随球退役，本页无 dsh 写盘项
     s.endBatch(); // 批量写收口：一次整 INI sync（其后日历 JSON 与广播不变）
 
-    // 桌面日历：load→改→save 只覆写本页暴露的 7 个字段；几何(x/y/width/height)
+    // 桌面日历：load→改→save 只覆写本页暴露的 8 个字段；几何(x/y/width/height)
     // 与 showNextMonthPill 取磁盘最新值。写入 JSON 后经能力槽通知宿主重载重绘
     CalendarSettings cal = CalendarSettings::load();
     cal.showLunar = m_calLunarSwitch->isChecked();
@@ -203,6 +203,7 @@ void SettingsDialog::commitSettings()
     cal.showGuide = m_calGuideSwitch->isChecked();
     cal.hidden = !m_calListSwitch->isChecked();
     cal.fontScale = m_calFontSpin->value();
+    cal.remindLeadMinutes = m_calRemindSpin->value(); // T-088：全局默认提前量
     cal.save();
     if (m_services && m_services->calendarApplySettings)
         m_services->calendarApplySettings();
@@ -644,6 +645,22 @@ QWidget *SettingsDialog::buildCalendarPage()
     m_calFontSpin->setSuffix(QStringLiteral("%"));
     fontCard->setTrailingWidget(m_calFontSpin);
     displayGroup->addCard(fontCard);
+
+    // ---- 代办提醒（T-088）：全局默认提前量；单条可经代办面板/AGENT 覆盖 ----
+    auto *remindGroup = new SettingCardGroup(QStringLiteral("代办提醒"), page);
+    lay->addWidget(remindGroup);
+    auto *remindCard = new SettingCard(
+        QStringLiteral("默认提前提醒"),
+        QStringLiteral("双击日历格子添加代办；带时间的代办到期前弹窗提醒，"
+                       "0 = 不提醒（单条可在代办面板单独设置）"), page);
+    m_calRemindSpin = new QSpinBox(remindCard);
+    m_calRemindSpin->setRange(0, 720); // 上限 12h（TodoScheduler::kMaxLeadMinutes 同口径）
+    m_calRemindSpin->setSingleStep(5);
+    m_calRemindSpin->setValue(std::clamp(cal.remindLeadMinutes, 0, 720));
+    m_calRemindSpin->setMinimumWidth(130);
+    m_calRemindSpin->setSuffix(QStringLiteral(" 分钟"));
+    remindCard->setTrailingWidget(m_calRemindSpin);
+    remindGroup->addCard(remindCard);
 
     // ---- 功能入口（即时生效） ----
     auto *actionGroup = new SettingCardGroup(QStringLiteral("功能入口"), page);

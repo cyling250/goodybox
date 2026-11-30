@@ -1,7 +1,8 @@
 #include "CalendarPanel.h"
 
-#include "CalendarEventEditor.h"
 #include "CalendarSearchForm.h"
+#include "CalendarTodoPanel.h"
+#include "core/calendar/TodoScheduler.h" // 代办提醒扫描（T-088）
 #include "core/hotkey/GlobalMouseHook.h"
 #include "ui/shared/DesktopAdjustOverlay.h"
 #include "ui/shared/DesktopScreens.h" // 多屏几何（归属屏解析/虚拟桌面并集）
@@ -20,6 +21,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QProcess>
+#include <QSet>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QTimer>
@@ -266,8 +268,12 @@ void CalendarPanel::showCalendar()
 
 void CalendarPanel::reloadSettings()
 {
-    // 应用设置页保存日历设置后的入口：重读 JSON、应用几何钳制、重绘
+    // 应用设置页保存日历设置后的入口：重读 JSON、应用几何钳制、重绘。
+    // T-088 起（calendar.dirty → 本槽统一收口）同槽兼任任务库重载——MCP 侧
+    // poptools_todo_* / calendar_task_* 写 tasks.json 触 dirty 后，宿主内存
+    // 库、桌面格子与代办提醒扫描（takeDueTodos 读内存库）都从这里拿新数据
     m_settings = CalendarSettings::load();
+    m_store = CalendarTaskStore::load();
     clampSettings();
     kickWallpaperRefresh(); // T-071：同步 refresh 已删，重载走异步踢发
     render();
@@ -318,8 +324,8 @@ void CalendarPanel::refreshSummaries(bool force)
 }
 
 // 摘要 notepad 弹出逻辑（md→%TEMP% txt→startDetached）2026-11-22 提升为
-// ui/calendar 域共享自由函数 openDigestInNotepad（CalendarEventEditor.h）：
-// 月报链接（本文件）与日报链接（编辑器标题行，用户拍板改道）共用。
+// ui/calendar 域共享自由函数 openDigestInNotepad（CalendarTodoPanel.h）：
+// 月报链接（本文件）与日报链接（代办面板标题行，用户拍板改道）共用。
 
 // S-04：render()/renderDuringAdjust() 的公共体（原两函数除 m_adjusting 守卫与
 // hover/hint 实参外逐行相同）。先画进私有暂存帧再整帧发布：直接在共享位图上
@@ -533,17 +539,17 @@ void CalendarPanel::handleDoubleClick(const QPoint &p)
 void CalendarPanel::openEditor(const QDate &date, const QRect &cell)
 {
     // 坐标口径（T-062 修复: G-02）：cell/screen/编辑器落点均为物理像素，而
-    // 编辑器尺寸（kEditorSize）是 Qt 逻辑坐标（CalendarEventEditor 构造
-    // resize）。w/h 先按 dpr 折算成物理尺寸参与定位与钳制，最终落点经
-    // logicalPos 转回逻辑坐标传给编辑器（Qt 窗口 move 用逻辑坐标）
-    const int w = CalendarEventEditor::kEditorSize.width(); // 逻辑尺寸（S-07 收敛常量）
-    const int h = CalendarEventEditor::kEditorSize.height();
+    // 面板尺寸（kPanelSize）是 Qt 逻辑坐标（CalendarTodoPanel 构造 resize）。
+    // w/h 先按 dpr 折算成物理尺寸参与定位与钳制，最终落点经
+    // logicalPos 转回逻辑坐标传给面板（Qt 窗口 move 用逻辑坐标）
+    const int w = CalendarTodoPanel::kPanelSize.width(); // 逻辑尺寸（S-07 收敛常量）
+    const int h = CalendarTodoPanel::kPanelSize.height();
     const qreal dpr = m_surface ? m_surface->dpr() : 1.0;
     const int wPhys = qRound(w * (dpr > 0.0 ? dpr : 1.0));
     const int hPhys = qRound(h * (dpr > 0.0 ? dpr : 1.0));
     const QRect screen = m_surface ? m_surface->screenPhysical() : QRect();
-    // T-072（用户拍板）：编辑器对齐所点击日期格居中——原实现钉在格子左上角
-    // (cell.left+12, cell.top+12)，视觉偏离所点日期。编辑器远大于格子，以格
+    // T-072（用户拍板）：面板对齐所点击日期格居中——原实现钉在格子左上角
+    // (cell.left+12, cell.top+12)，视觉偏离所点日期。面板远大于格子，以格
     // 心为锚居中后再按屏幕钳制（右缘 12px/底缘 60px 余量、左/顶 10px 下限）
     int x = cell.center().x() - wPhys / 2;
     int y = cell.center().y() - hPhys / 2;
@@ -553,35 +559,108 @@ void CalendarPanel::openEditor(const QDate &date, const QRect &cell)
         y = screen.bottom() + 1 - hPhys - 60;
     x = std::max(screen.left() + 10, x);
     y = std::max(screen.top() + 10, y);
-    // 摘要入口（2026-11-22 用户拍板）：当日有日报则编辑器标题行显示「摘要»」
-    // 链接，点击直接 notepad（格内链接已撤，不再有"双击开面板后才可点"链路）
-    auto *editor = new CalendarEventEditor(date, &m_store, logicalPos(QPoint(x, y)),
-                                           m_digestView.daily.value(date), nullptr);
-    trackModal(editor); // m_modal/m_modalWidget 唯一权威置位处（S-08 删去开头重复裸置位）
-    // 外点关闭兜底：编辑器靠 WindowDeactivate 关闭，但双击源自桌面（前台进程是
-    // explorer），activateWindow 作为后台进程常被 Windows 前台锁拒绝——编辑器
+    // 摘要入口（2026-11-22 用户拍板）：当日有日报则面板标题行显示「摘要»」
+    // 链接，点击直接 notepad（格内链接已撤）。T-088：面板为代办列表（原纯
+    // 文本编辑器退役），条目变更经 onChanged 回调即时重绘桌面格子
+    auto *panel = new CalendarTodoPanel(date, &m_store, logicalPos(QPoint(x, y)),
+                                        m_digestView.daily.value(date),
+                                        [this] { render(); }, nullptr);
+    trackModal(panel); // m_modal/m_modalWidget 唯一权威置位处（S-08 删去开头重复裸置位）
+    // 外点关闭兜底：面板靠 WindowDeactivate 关闭，但双击源自桌面（前台进程是
+    // explorer），activateWindow 作为后台进程常被 Windows 前台锁拒绝——面板
     // 从未激活过，外点就永远不会"失焦"，表现即"有时点外面关不掉、且无规律"
     //（实为激活是否成功无规律）。共享 WH_MOUSE_LL 按需装卸（划词卡片先例，
-    // 红线 2）：点编辑器外即保存关闭，编辑器销毁即卸钩
+    // 红线 2）：点面板外即关闭，面板销毁即卸钩
     if (!m_editorHook) {
         m_editorHook = new GlobalMouseHook(this);
         connect(m_editorHook, &GlobalMouseHook::mousePressed, this,
                 [this](const QPoint &nativePos) {
-                    auto *ed = qobject_cast<CalendarEventEditor *>(m_modalWidget.data());
+                    auto *ed = qobject_cast<CalendarTodoPanel *>(m_modalWidget.data());
                     if (!ed)
                         return;
                     if (!ed->frameGeometry().contains(logicalPos(nativePos)))
-                        ed->saveAndClose();
+                        ed->requestClose();
                 });
     }
     m_editorHook->start();
-    connect(editor, &QObject::destroyed, this, [this] {
+    connect(panel, &QObject::destroyed, this, [this] {
         if (m_editorHook)
             m_editorHook->stop();
     });
-    editor->show();
-    editor->raise();
-    editor->activateWindow();
+    panel->show();
+    panel->raise();
+    panel->activateWindow();
+}
+
+// ---- 代办提醒（T-088）：扫描/完成/稍后三槽，宿主 TodoReminder 控制器调用 ----
+
+// 扫描"现在应提醒"的代办并标记 notified（本槽是唯一写 notified 的地方）。
+// 顺带懒派发条目 id（旧档条目首次被扫描时补 id 落盘，AGENT 定点操作的前提）。
+// 30s 节拍 + calendar.dirty 双驱动；全局提前量取面板缓存设置（reloadSettings
+// 刷新），不逐拍读盘
+QVector<TodoDue> CalendarPanel::takeDueTodos(const QDateTime &now)
+{
+    QVector<TodoDue> due = TodoScheduler::dueTodos(m_store, now,
+                                                   m_settings.remindLeadMinutes);
+    if (due.isEmpty())
+        return due;
+    // 按日归组回写 notified=true + 懒派发 id（TodoScheduler 只读不改 store）
+    QSet<QString> touchedDates;
+    for (const TodoDue &d : due)
+        touchedDates.insert(CalendarTaskStore::keyFor(d.date));
+    for (const QString &key : touchedDates) {
+        const QDate date = QDate::fromString(key, QStringLiteral("yyyy-MM-dd"));
+        QVector<CalendarTaskItem> items = m_store.get(date);
+        for (int i = 0; i < items.size(); ++i) {
+            if (items[i].id.isEmpty())
+                items[i].id = CalendarTaskItem::makeId();
+            const bool dueHere = std::any_of(due.cbegin(), due.cend(),
+                                             [&](const TodoDue &d) {
+                                                 return d.date == date && d.index == i;
+                                             });
+            if (dueHere)
+                items[i].notified = true;
+        }
+        m_store.set(date, items);
+    }
+    // 回填派发后的 id 到返回值：due 由调度器在派发前算出（旧档条目 id 空），
+    // 弹窗「完成/稍后」按 id 回写，空 id 会静默失败
+    for (TodoDue &d : due) {
+        const QVector<CalendarTaskItem> items = m_store.get(d.date);
+        if (d.index >= 0 && d.index < items.size())
+            d.id = items.at(d.index).id;
+    }
+    render(); // 格子无 notified 视觉，但幂等重绘最便宜的正确性
+    return due;
+}
+
+bool CalendarPanel::completeTodo(const QDate &date, const QString &id)
+{
+    QVector<CalendarTaskItem> items = m_store.get(date);
+    for (CalendarTaskItem &it : items) {
+        if (it.id == id) {
+            it.done = true;
+            m_store.set(date, items);
+            render(); // 桌面格子划线态即时生效
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CalendarPanel::snoozeTodo(const QDate &date, const QString &id)
+{
+    // 稍后提醒：清 notified 让下轮扫描重新判到期；snooze 时长（10 分钟）与
+    // 到期前的压制归宿主控制器（运行时状态，不落盘）
+    QVector<CalendarTaskItem> items = m_store.get(date);
+    for (CalendarTaskItem &it : items) {
+        if (it.id == id) {
+            it.notified = false;
+            m_store.set(date, items);
+            return true;
+        }
+    }
+    return false;
 }
 
 void CalendarPanel::centerOnPanel(QWidget *w)

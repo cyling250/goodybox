@@ -1,14 +1,14 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 21:05（T-087 删悬浮球+热键收简 Ctrl+G：球三件/DesktopStack/心跳消费链/设置卡/五用例全删，热键固定常量 Ctrl+G（全局探测无占用），mcp.heartbeat 写入保留；编译 0 警告 ctest 绿 80 用例；GoodyBox.exe 重链待旧进程托盘退出后补。同日早前：T-086 收尾（远程 cyling250/goodybox 已推 master+8 tags，旧仓已删 v0.6.0 Release 消失，build 全新重建含 Phase 1/2）+ 卸载安装版 D:\PopTools（API Key 复制保全 dev ini）） · Agent_20261130202200
+> 最后更新：2026-11-30 23:12（T-088 桌面日历代办系统结算：双击格子改出**代办列表**（CalendarEventEditor 退役→CalendarTodoPanel：新增/勾选完成/删除/时间显示/行内提前量子菜单），带时间代办到期前按提前量**弹置顶提醒窗**（TodoAlertDialog 完成稍后关闭三按钮；CalendarModule 30s 节拍控制器，一次一条排队 + 运行时 snooze 10 分钟）；TodoScheduler 纯逻辑（宽限 12h 防跨日堆弹）+ CalendarTaskItem 增 Id/Remind/Notified 兼容字段；MCP 增 poptools_todo_* 五件（25→30）+ settings 透传 remind_lead_minutes；设置页「代办提醒」卡；验证 build-check 旁路 0 编译警告 ctest **83 用例全绿** + MCP 冒烟 8 步全过（LOCALAPPDATA 隔离）；**build/Release 未重链**——运行中 GoodyBox.exe 与 dsh 持锁，真机验证待用户重启后做。同日早前：T-087 删悬浮球（Ctrl+G）、T-086 改名收尾、卸载安装版 D:\PopTools） · Agent_20261130230500
 
 ## 项目快照
 
 > 维护智能体：Agent_20261116165900
 
 - **项目名称**：GoodyBox（2026-11-30 由 PopTools 改名，T-086；前身线：MySnipaste → Snipaste → PopTools → GoodyBox）
-- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：Ctrl+G 唤起 + MCP sidecar + 官方桌面端编排）+ 桌面日历（T-054 起，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理），持续新增小工具
+- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：Ctrl+G 唤起 + MCP sidecar + 官方桌面端编排）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理），持续新增小工具
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
 - **当前版本**：0.6.0。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `POPTOOLS_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/PopTools.iss` 的 `#define MyAppVersion`
 - **技术栈**：
@@ -26,15 +26,15 @@
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
   - 翻译流程：`Translator`（大模型 API，提示词=基础指令+领域/术语表；CaptureWindow 内嵌一例服务截图翻译，SelectionTranslateModule 内一例服务划词卡片，各自单消费者）→ OcrPanel（截图翻译）或 `TranslateCard`（划词翻译卡片，全局仅一张）；`SelectionTranslator` 负责模拟 Ctrl+C 抓取选中文本；目标语言在两处入口共享并持久化（`translate/targetLang`），切换即记忆；源语言不记忆，每次新任务重置为自动检测；语言显示名↔代码映射统一在 `core/translation/Languages.h`
-  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——Ctrl+G 热键（T-087 固定常量，无自定义 UI）/设置页按钮唤起官方桌面端（未安装进 T-083 安装向导）+ MCP sidecar（goodybox_mcp_server 25 件工具：活动数据/日报月报/日历日程/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置 + 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/调度五链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）；悬浮球三件与心跳消费已退役（T-087），mcp.heartbeat 写入保留（协议身份）
+  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——Ctrl+G 热键（T-087 固定常量，无自定义 UI）/设置页按钮唤起官方桌面端（未安装进 T-083 安装向导）+ MCP sidecar（goodybox_mcp_server 30 件工具（T-088 起）：活动数据/日报月报/**代办**/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置 + 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/调度五链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）；悬浮球三件与心跳消费已退役（T-087），mcp.heartbeat 写入保留（协议身份）
   - 标注数据模型与渲染在 `core/annotation`（AnnotationCanvas / AnnotationItem / AnnotationPainter），UI 工具在 `ui/capture/tools`（ToolBase + ToolFactory + 各工具类）
 - **目录含义**：
   - `src/main.cpp` — 程序入口
   - `src/app/` — 应用外壳（组合根）：MainWindow（托盘 + 模块装配）+ `IFeatureModule`/`FeatureRegistry`/`AppServices` 基础设施；CMake 目标：`poptools_app_infra`（基础设施，可执行与测试共链）+ `poptools_module_<id>`（每功能模块一个静态库，含其界面库）+ 聚合 `poptools_modules`（T-036 起「拔插=删一个目标」字面成立）
   - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / dsh 后台服务 / calendar 桌面日历 / box 收纳盒），各自自包含
-  - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
-  - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（T-083 安装向导 DshSetupWizard；悬浮球三件已退役，库名沿用）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/五窗，T-054）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `poptools_ui`
-  - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `goodybox_mcp_server`（工具前缀仍钉 `poptools_*`，见移交备忘⑦；McpTools 纯函数库可单测 + McpToolsDomain 18 件域工具，由 dsh mcp-manager 经 stdio 拉起，T-074）
+  - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054；**代办提醒调度纯逻辑 TodoScheduler，T-088**）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
+  - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（T-083 安装向导 DshSetupWizard；悬浮球三件已退役，库名沿用）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/**代办面板 CalendarTodoPanel + 提醒弹窗 TodoAlertDialog**，T-054/T-088）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `poptools_ui`
+  - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `goodybox_mcp_server`（工具前缀仍钉 `poptools_*`，见移交备忘⑦；McpTools 纯函数库可单测 + McpToolsDomain 23 件域工具（T-088 增代办域 5 件，注册表单表追加），由 dsh mcp-manager 经 stdio 拉起，T-074）
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `poptools_calendar_hook` → `PopToolsCalendarHook.dll` 与 exe 同目录，T-054）
   - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`SNIPASTE_BUILD_TESTS` 默认 ON）
   - `src/resources/` — qrc 资源与图标：`app_icon.svg` 为应用图标源文件（「破框而出」设计，托盘/窗口图标直接引用，见 T-026）；`icons/` 为 24×24 工具条线性图标（svg）
@@ -55,19 +55,24 @@
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
   - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
-  - 测试：`ctest -C Release --test-dir build --output-on-failure`（80 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/托管任务升级等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 测试：`ctest -C Release --test-dir build --output-on-failure`（83 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/托管任务升级等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/GoodyBox.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；本机 Git Bash 无全局 python/cmake/uv，需用绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/poptools 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；**build/Release 已于改名收尾时全新重建（2026-11-30，首次含 Phase 1/2；旧 build 随根目录改名消失、无缓存包袱，0 编译警告 ctest 绿）**；Phase 3 bundle 化待动工条件）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/poptools 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；**build/Release 已于改名收尾时全新重建（2026-11-30，首次含 Phase 1/2；旧 build 随根目录改名消失、无缓存包袱，0 编译警告 ctest 绿）**；Phase 3 bundle 化待动工条件）；**T-088 代办系统已提交（build-check 验证）但 build/Release 未含**——运行中 GoodyBox.exe 与 dsh 持锁，待进程退出后重链（见当前任务）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
 
 ## 历史任务
 
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-088 桌面日历代办系统（双击弹窗改代办 + 提前量提醒 + AGENT 接口）
+- **执行智能体**：Agent_20261130230500
+- **结果**：✅ CalendarTodoPanel/TodoAlertDialog/TodoScheduler 三新件落码，CalendarEventEditor 退役；CalendarTaskItem 增 Id/Remind/Notified（旧档无损兼容）；MCP 增 poptools_todo_list/add/complete/delete/edit 五件（25→30）+ calendar_settings 透传 remind_lead_minutes；设置页「代办提醒」卡 + CalendarSettings.remindLeadMinutes（默认 15，0=不提醒，上限 720）；build-check 旁路 0 编译警告 ctest 83 用例全绿（80+3 新槽）+ MCP stdio 冒烟 8 步全过（LOCALAPPDATA 隔离数据根）
+- **相关坑**：P-083 ｜ 需求单：[requirements/20261130-calendar-todo.md](../../requirements/20261130-calendar-todo.md)（四题全按推荐拍板 + 落地补遗）｜ build/Release 未重链待真机验证（见当前任务）
 
 ### T-087 删悬浮球 + DSH 热键收简 Ctrl+G（用户裁定）
 - **执行智能体**：Agent_20261130202200
@@ -138,8 +143,10 @@
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
-**Phase 1 真机回归 + T-087 删球验证（build/Release 已重建 ✅ 2026-11-30，仅剩真机验证）**
-- 现行 build/Release 含 Phase 1/2 + T-087 删球（GoodyBox.exe 重链待旧进程托盘退出后补）——验证：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（80 槽单测已兜底代码层；API Key 已随安装版 ini 迁入，无需重填）
+**Phase 1 真机回归 + T-087 删球验证 + T-088 代办真机验证（build/Release 待重链，仅剩真机验证）**
+- 现行 build/Release 含 Phase 1/2 + T-087 删球；**T-088 代办未入 build/Release**（运行中 GoodyBox.exe 与 dsh 持锁，验证在旁路 build-check）——托盘优雅退出后 `cmake --build build --config Release` 重链即得全套
+- Phase 1/删球验证项不变：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（API Key 已随安装版 ini 迁入，无需重填）
+- **T-088 新增验证项**：①双击日历格子出代办列表（输入 `14:30 开会` 回车 → 出条目；点复选框划线、点 × 删除、点「全局」胶囊改提前量）；②添加一条 2 分钟后的代办（提前量默认 15 → 立即到期宽限内）等 30s 内弹置顶提醒窗，验「标记完成 / 稍后 10 分钟（10 分钟后复弹）/ 关闭」三钮；③设置页桌面日历「默认提前提醒」改 0 → 不再弹；④dsh 对话：「提醒我明天 9 点开会」→ agent 经 poptools_todo_add 落代办（日历可见）；⑤MCP 写入后 ≤30s 宿主格子与提醒链同步（calendar.dirty → reloadSettings）
 
 **T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
@@ -186,6 +193,15 @@
 
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
+
+### P-083 任务编号并行抢占：落码注释全按被占用的编号写
+- **关联任务**：T-088 ｜ 记录智能体：Agent_20261130230500
+- **现象**：本会话落码期间按下一号 T-087 写注释，结算时发现删悬浮球会话已先入账
+  T-087，全部注释与文档引用需整批改名
+- **原因**：同日多会话并行开工，编号只存在于主档历史区，开工时无从得知别会话已取号
+- **解决**：sed 全仓 11 文件 T-087→T-088 一趟改净。教训：**并行会话开工时先
+  `git log --oneline -1` + 读主档历史区顶条确认下一可用号再落笔**；编号出现在注释里
+  属正常，但长任务开工前对号是零成本动作
 
 ### P-082 安装向导 286MB 下载整包完成仍报「下载失败（HTTP %2）」
 - **关联任务**：T-083 ｜ 记录智能体：Agent_20261130172614
@@ -304,6 +320,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 23:12 | Agent_20261130230500 | 头部 / 快照(描述/dsh 流程/core/ui/mcpserver/测试数/当前状态) / 历史任务(T-088) / 当前任务(真机回归块+验证项) / 踩坑记录(P-083) / 台账 / core(TodoScheduler 新建+TaskStore/Settings 兼容字段) / ui(EventEditor 删→TodoPanel+Alert 弹窗新建+Panel 三槽+SettingsDialog 提醒卡) / app(CalendarModule 控制器) / mcpserver(todo 五件+settings 透传) / tests(+3 槽) / README(四处) / requirements 需求单 | T-088 桌面日历代办系统结算：双击改代办列表+提前量置顶提醒窗+MCP 五工具；build-check 旁路验证（P-081 纪律，不碰运行中 build/Release） | 0 编译警告 ctest 83 用例全绿；MCP 冒烟 8 步全过；build/Release 未重链待用户重启 |
 | 2026-11-30 21:05 | Agent_20261130202200 | 头部 / 快照(描述/dsh 流程/ui 库/测试数/构建命令) / 历史任务(T-087) / 当前任务(回归块) / 台账 / src 全域删码（球三件+DesktopStack+心跳链+设置卡）/ tests（五用例删）/ README 六处 / DshSetupWizard 文案 | T-087 删悬浮球+热键收简 Ctrl+G（用户批注裁定；AskUserQuestion 两答：Ctrl+G/心跳放弃）；mcp goody_vk 字段保留值改常量 | 编译 0 警告 ctest 绿 80 用例；GoodyBox.exe 重链待进程退出 |
 | 2026-11-30 20:42 | Agent_20261130202200 | 移交备忘①⑦ / 头部 / 台账 / 本机（静默卸载 D:\PopTools + 删悬空自启键 + 拉起 dev 实例） | 用户批注裁定：卸载安装版、拉起项目——ini 原样复制保全 API Key（未读内容）；D:\PopTools 全清；GoodyBox.exe 运行验证 + dsh patch 自动指新根目录 exe | 快照/移交备忘同步安装版退场与 dshHome=~/.dsh 口径 |
 | 2026-11-30 20:30 | Agent_20261130202200 | 头部 / 快照(29行exe名/44 dist/64 当前状态/移交备忘①⑦) / 当前任务(Phase 1 回归块) / 台账 / README+src 注释(8 处 exe 名漏网) / 远程接线与推送 / build/ 全新重建 | T-086 收尾：origin→cyling250/goodybox 推 master+8 tags；旧仓已删（v0.6.0 Release 随之消失）；build/ 随根目录改名消失后全新重建，首次含 Phase 1/2 | 0 编译警告 ctest 绿；开发实例 ini 待重填 API Key；重出包待用户决策 |

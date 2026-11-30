@@ -30,6 +30,9 @@ public:
     int fontScale = 100; // 70-160
     bool showGuide = true;
     bool showNextMonthPill = true;
+    int remindLeadMinutes = 15; // 代办提醒全局默认提前量（分钟）；0=不提醒；
+                                // 上限 720（TodoScheduler::kMaxLeadMinutes，
+                                // 消费端钳制）；单条可经 item.remindMinutes 覆盖
 
     QRect rect() const { return QRect(x, y, width, height); }
 

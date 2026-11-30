@@ -44,7 +44,7 @@ QJsonObject CalendarSettings::toJson() const
         { "ShowLunar", showLunar },                       { "ShowWeekNumbers", showWeekNumbers },
         { "ShowEvents", showEvents },                     { "GlassEffect", glassEffect },
         { "FontScale", fontScale },                       { "ShowGuide", showGuide },
-        { "ShowNextMonthPill", showNextMonthPill }
+        { "ShowNextMonthPill", showNextMonthPill },       { "RemindLeadMinutes", remindLeadMinutes }
     };
 }
 
@@ -63,6 +63,7 @@ void CalendarSettings::fromJson(const QJsonObject &o)
     fontScale = o.value("FontScale").toInt(100);
     showGuide = o.value("ShowGuide").toBool(true);
     showNextMonthPill = o.value("ShowNextMonthPill").toBool(true);
+    remindLeadMinutes = o.value("RemindLeadMinutes").toInt(15);
 }
 
 CalendarSettings CalendarSettings::load()

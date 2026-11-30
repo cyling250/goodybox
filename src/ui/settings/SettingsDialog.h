@@ -105,6 +105,7 @@ private:
     ToggleSwitch *m_calGuideSwitch = nullptr;   // 显示首次使用提示
     ToggleSwitch *m_calListSwitch = nullptr;    // 显示日历清单（=hidden 取反）
     QSpinBox *m_calFontSpin = nullptr;          // 字号 70-160%
+    QSpinBox *m_calRemindSpin = nullptr;        // 代办提醒全局默认提前量（分钟，0=不提醒）
 };
 
 } // namespace poptools

@@ -1,0 +1,58 @@
+#include "TodoScheduler.h"
+
+#include <QTime>
+
+namespace poptools {
+
+int TodoScheduler::effectiveLead(const CalendarTaskItem &item, int globalDefaultMinutes)
+{
+    int lead = item.remindMinutes;
+    if (lead < 0)
+        lead = globalDefaultMinutes; // -1（及误写的其他负值）= 跟随全局
+    if (lead <= 0)
+        return 0; // 0 = 显式不提醒（含全局关闸）
+    return qMin(lead, kMaxLeadMinutes);
+}
+
+QVector<TodoDue> TodoScheduler::dueTodos(const CalendarTaskStore &store,
+                                         const QDateTime &now, int globalDefaultMinutes)
+{
+    QVector<TodoDue> out;
+    // all() 的键集拷贝再遍历：调用方回写 set() 会增删哈希键，禁止迭代中变更
+    const QList<QString> keys = store.all().keys();
+    for (const QString &key : keys) {
+        const QDate date = QDate::fromString(key, QStringLiteral("yyyy-MM-dd"));
+        if (!date.isValid())
+            continue;
+        const QVector<CalendarTaskItem> items = store.get(date);
+        for (int i = 0; i < items.size(); ++i) {
+            const CalendarTaskItem &item = items.at(i);
+            if (item.done || item.notified || item.time.isEmpty())
+                continue;
+            const QTime t = QTime::fromString(item.time, QStringLiteral("HH:mm"));
+            if (!t.isValid())
+                continue; // 时间串损坏：静默跳过（提醒宁缺勿滥）
+            const int lead = effectiveLead(item, globalDefaultMinutes);
+            if (lead <= 0)
+                continue;
+            const QDateTime remindAt(date, t);
+            const QDateTime at = remindAt.addSecs(-qint64(lead) * 60);
+            if (now < at)
+                continue; // 未到提醒时刻
+            if (at.secsTo(now) > kOverdueGraceSec)
+                continue; // 宽限外的陈年过期：不补弹
+            TodoDue due;
+            due.date = date;
+            due.index = i;
+            due.id = item.id;
+            due.text = item.text;
+            due.time = t;
+            due.remindMinutes = lead;
+            due.remindAt = at;
+            out.append(due);
+        }
+    }
+    return out;
+}
+
+} // namespace poptools

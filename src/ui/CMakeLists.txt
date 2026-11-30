@@ -144,8 +144,10 @@ add_library(poptools_ui_calendar STATIC
     calendar/CalendarRenderer.h
     calendar/CalendarPanel.cpp
     calendar/CalendarPanel.h
-    calendar/CalendarEventEditor.cpp
-    calendar/CalendarEventEditor.h
+    calendar/CalendarTodoPanel.cpp
+    calendar/CalendarTodoPanel.h
+    calendar/TodoAlertDialog.cpp
+    calendar/TodoAlertDialog.h
     calendar/CalendarSearchForm.cpp
     calendar/CalendarSearchForm.h
     calendar/CalendarPaintUtils.h

@@ -22,6 +22,7 @@
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/ChineseCalendar.h"
+#include "core/calendar/TodoScheduler.h"
 #include "core/annotation/AnnotationItem.h"
 #include "core/annotation/AnnotationPainter.h"
 #include "core/capture/QrScanner.h"
@@ -2025,6 +2026,210 @@ private slots:
         CalendarSettings::setDataDirOverride(QString());
     }
 
+    void calendar_task_store_todo_fields_roundtrip()
+    {
+        // T-088：代办新字段（Id/Remind/Notified）往返；旧格式（无新键）读入
+        // 得默认值，无损兼容
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        {
+            CalendarTaskStore store;
+            QVector<CalendarTaskItem> tasks;
+            CalendarTaskItem a;
+            a.text = QStringLiteral("带提醒的代办");
+            a.time = QStringLiteral("09:30");
+            a.id = QStringLiteral("abcd1234");
+            a.remindMinutes = 30;
+            a.notified = true;
+            tasks.append(a);
+            CalendarTaskItem b;
+            b.text = QStringLiteral("三参聚合初始化兼容");
+            tasks.append(b); // {text,done,time} 缺省项走默认成员初始化
+            store.set(QDate(2026, 11, 30), tasks);
+            const CalendarTaskStore back = CalendarTaskStore::load();
+            const QVector<CalendarTaskItem> items = back.get(QDate(2026, 11, 30));
+            QCOMPARE(items.size(), 2);
+            QCOMPARE(items.at(0).id, QStringLiteral("abcd1234"));
+            QCOMPARE(items.at(0).remindMinutes, 30);
+            QCOMPARE(items.at(0).notified, true);
+            QCOMPARE(items.at(1).id, QString());   // 未触碰条目 id 空（懒派发语义）
+            QCOMPARE(items.at(1).remindMinutes, -1); // -1 = 跟随全局默认
+            QCOMPARE(items.at(1).notified, false);
+            // 导出串缺省新键不写出（旧版程序可读、体积不膨胀）：条目 a 显式
+            // 非默认 → Remind/Notified 各出现一次且全属 a；条目 b 全默认 →
+            // 不产出任何新键
+            const QString json = back.exportJson();
+            QCOMPARE(json.count(QStringLiteral("\"Remind\"")), 1);
+            QCOMPARE(json.count(QStringLiteral("\"Notified\"")), 1);
+            QVERIFY(json.contains(QStringLiteral("\"abcd1234\"")));
+        }
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
+    void todo_scheduler_due_rules()
+    {
+        // 纯函数零磁盘：fromJson 构造样本库（不触真实用户数据），逐条规则校验
+        CalendarTaskStore store;
+        QVERIFY(store.fromJson(QStringLiteral(
+            "{\"2026-11-30\":["
+            "{\"Text\":\"基准到期\",\"Done\":false,\"Time\":\"10:00\"},"
+            "{\"Text\":\"已完成\",\"Done\":true,\"Time\":\"10:00\"},"
+            "{\"Text\":\"已提醒\",\"Done\":false,\"Time\":\"10:00\",\"Notified\":true},"
+            "{\"Text\":\"全天无时间\",\"Done\":false},"
+            "{\"Text\":\"显式静音\",\"Done\":false,\"Time\":\"10:00\",\"Remind\":0},"
+            "{\"Text\":\"覆盖全局\",\"Done\":false,\"Time\":\"18:00\",\"Remind\":30},"
+            "{\"Text\":\"坏时间串\",\"Done\":false,\"Time\":\"25:99\"}"
+            "]}")));
+        const auto dueAt = [&](int h, int m, int globalLead) {
+            return TodoScheduler::dueTodos(store, QDateTime(QDate(2026, 11, 30), QTime(h, m)),
+                                           globalLead);
+        };
+        // 09:44 未到提前点（10:00 - 15min = 09:45）
+        QVERIFY(dueAt(9, 44, 15).isEmpty());
+        // 09:50：仅基准条目到期（18:00 覆盖条目未到 17:30）；done/notified/
+        // 无时间/静音/坏时间全部跳过
+        {
+            const QVector<TodoDue> due = dueAt(9, 50, 15);
+            QCOMPARE(due.size(), 1);
+            QCOMPARE(due.at(0).index, 0);
+            QCOMPARE(due.at(0).remindMinutes, 15);
+            QCOMPARE(due.at(0).time, QTime(10, 0));
+        }
+        // 17:46：覆盖条目（提前 30）与基准条目双双到期
+        {
+            const QVector<TodoDue> due = dueAt(17, 46, 15);
+            QCOMPARE(due.size(), 2);
+            const TodoDue override1 = due.at(0).remindMinutes == 30 ? due.at(0) : due.at(1);
+            QCOMPARE(override1.remindMinutes, 30); // 条目级覆盖压过全局 15
+        }
+        // 全局关闸（0）：显式覆盖条目仍提醒，跟随全局的条目静默
+        {
+            const QVector<TodoDue> due = dueAt(17, 46, 0);
+            QCOMPARE(due.size(), 1);
+            QCOMPARE(due.at(0).remindMinutes, 30);
+        }
+        // 宽限窗（12h）：23:46 时基准条目提醒点已过 14h（超宽限不补弹），
+        // 覆盖条目提醒点 17:30 过 6h16m（仍在宽限内，补弹）
+        {
+            const QVector<TodoDue> due = dueAt(23, 46, 15);
+            QCOMPARE(due.size(), 1);
+            QCOMPARE(due.at(0).remindMinutes, 30);
+        }
+        // 有效提前量折叠：负值=跟随全局、0=关、上限钳 720
+        {
+            CalendarTaskItem it;
+            it.remindMinutes = 99999;
+            QCOMPARE(TodoScheduler::effectiveLead(it, 15), int(TodoScheduler::kMaxLeadMinutes));
+            it.remindMinutes = -7;
+            QCOMPARE(TodoScheduler::effectiveLead(it, 15), 15);
+            QCOMPARE(TodoScheduler::effectiveLead(it, 0), 0);
+            it.remindMinutes = 0;
+            QCOMPARE(TodoScheduler::effectiveLead(it, 15), 0); // 显式 0 压过全局
+        }
+    }
+
+    void mcp_domain_todo_tools()
+    {
+        // 数据目录重定向到临时目录，绝不写真实用户数据
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        McpToolResult r;
+        const QString day = QStringLiteral("2026-11-30");
+        // 参数校验：缺参 / 坏时间 / 坏日期 / id+match 均缺
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"), QJsonObject{}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("x")},
+                            {"time", QStringLiteral("25:99")}}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_complete"),
+                QJsonObject{{"date", day}}, &r));
+        QVERIFY(r.isError);
+        // add：带时间与提前量 → 返回 8 位 id
+        QString todoId;
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("写周报")},
+                            {"time", QStringLiteral("10:00")}, {"remind_minutes", 10}}, &r));
+        QVERIFY(!r.isError);
+        todoId = r.payload.value(QStringLiteral("id")).toString();
+        QCOMPARE(todoId.size(), 8);
+        // add：全天代办（无时间）也可入
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("买水果")}}, &r));
+        QVERIFY(!r.isError);
+        // list：两条俱全，字段齐
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QVERIFY(!r.isError);
+        {
+            const QJsonArray items = r.payload.value(QStringLiteral("days"))
+                                         .toObject().value(day).toArray();
+            QCOMPARE(items.size(), 2);
+            QCOMPARE(items.at(0).toObject().value(QStringLiteral("id")).toString(), todoId);
+            QCOMPARE(items.at(0).toObject().value(QStringLiteral("remind_minutes")).toDouble(), 10.0);
+            QCOMPARE(items.at(0).toObject().value(QStringLiteral("time")).toString(),
+                    QStringLiteral("10:00"));
+        }
+        // complete by id → done=true；再 complete 用 match 取消完成
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_complete"),
+                QJsonObject{{"date", day}, {"id", todoId}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_complete"),
+                QJsonObject{{"date", day}, {"match", QStringLiteral("周报")},
+                            {"done", false}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QCOMPARE(r.payload.value(QStringLiteral("days")).toObject().value(day)
+                     .toArray().at(0).toObject().value(QStringLiteral("done")).toBool(), false);
+        // edit：改时间（10:00 → 14:00）后条目回传
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_edit"),
+                QJsonObject{{"date", day}, {"id", todoId},
+                            {"time", QStringLiteral("14:00")}}, &r));
+        QVERIFY(!r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("todo")).toObject()
+                     .value(QStringLiteral("time")).toString(), QStringLiteral("14:00"));
+        // delete by match
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_delete"),
+                QJsonObject{{"date", day}, {"match", QStringLiteral("水果")}}, &r));
+        QVERIFY(!r.isError);
+        // 定点操作打不到的条目 → 明确报错（不静默成功）
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_delete"),
+                QJsonObject{{"date", day}, {"id", QStringLiteral("zzzzzzzz")}}, &r));
+        QVERIFY(r.isError);
+        // settings 透传：全局默认提前量读写（0..720 钳制）
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_calendar_settings_set"),
+                QJsonObject{{"remind_lead_minutes", 45}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_calendar_settings_get"), QJsonObject{}, &r));
+        QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("remind_lead_minutes")).toDouble(), 45.0);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_calendar_settings_set"),
+                QJsonObject{{"remind_lead_minutes", 99999}}, &r));
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_calendar_settings_get"), QJsonObject{}, &r));
+        QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("remind_lead_minutes")).toDouble(), 720.0);
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
     void calendar_settings_roundtrip()
     {
         CalendarSettings s;
@@ -2046,6 +2251,7 @@ private slots:
         s.fontScale = 135;
         s.showGuide = false;
         s.showNextMonthPill = false;
+        s.remindLeadMinutes = 30; // T-088：代办提醒全局默认提前量
         const QJsonObject o = s.toJson();
         CalendarSettings back;
         back.fromJson(o);
@@ -2056,6 +2262,7 @@ private slots:
         QCOMPARE(back.hidden, true);
         QCOMPARE(back.showLunar, false);
         QCOMPARE(back.fontScale, 135);
+        QCOMPARE(back.remindLeadMinutes, 30);
         QCOMPARE(back.rect(), QRect(100, 200, 800, 600));
     }
 

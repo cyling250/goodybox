@@ -10,6 +10,7 @@
 #include "core/calendar/CalendarLayout.h"
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTaskStore.h"
+#include "core/calendar/TodoScheduler.h" // TodoDue（代办提醒三槽签名，T-088）
 #include "ui/calendar/CalendarRenderer.h"
 #include "ui/shared/DesktopSurfaceHost.h"
 
@@ -61,6 +62,16 @@ public:
     void exportTasks();
     void importTasks();
 
+    // ---- 代办提醒三槽（T-088；宿主 TodoReminder 控制器 30s 节拍调用） ----
+    // 扫描"现在应提醒"的代办并标记 notified（唯一 notified 写入口）；顺带
+    // 懒派发条目 id（旧档条目补 id 落盘）。全局提前量取面板缓存设置
+    QVector<TodoDue> takeDueTodos(const QDateTime &now);
+    // 提醒弹窗回写：按条目 id 定点完成 / 稍后（清 notified，宿主管 snooze 时长）
+    bool completeTodo(const QDate &date, const QString &id);
+    bool snoozeTodo(const QDate &date, const QString &id);
+    // 全局默认提前量（提醒扫描折叠用；reloadSettings 后即为最新值）
+    int remindLeadDefault() const { return m_settings.remindLeadMinutes; }
+
     // ---- Goody 工作摘要（T-067；CalendarModule 注入 DshModule 查询槽） ----
     // 注入摘要查询槽（DshModule 发布；注入即强制刷新一次缓存）
     void setDigestQuery(std::function<QString(int year, int month, int day)> daily,
@@ -98,14 +109,14 @@ private:
     // refreshNeeded 探测（签名未变免算）→ 线程池 computeBlurred → 回主线程
     // adoptWallpaper（T-071：壁纸重算全链离主线程，渲染取图只回缓存）
     void kickWallpaperRefresh();
-    void openEditor(const QDate &date, const QRect &cell);
+    void openEditor(const QDate &date, const QRect &cell); // 双击格子 → 当日代办面板
     // 模态信息框（trackModal 托管，show 后再居中）
     void showInfo(const QString &title, const QString &text);
     // 悬停按语义目标重绘（P-063）：仅头部按钮下标/胶囊文案变化才 render
     void updateHover(const QPoint &p);
     // 单击分发：头部翻页/调整 → 月报链接（T-067）→ 胶囊消失 → 格子（仅消引导）
     void handleSingleClick(const QPoint &p);
-    // 双击显示月格子 → 打开当日日程编辑器
+    // 双击显示月格子 → 打开当日代办面板（T-088：原纯文本日程编辑器退役）
     void handleDoubleClick(const QPoint &p);
     void trackModal(QWidget *w);
     void centerOnPanel(QWidget *w);

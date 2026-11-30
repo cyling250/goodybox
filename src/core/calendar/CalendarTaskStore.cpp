@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QUuid>
 #include <QSaveFile>
 #include <algorithm>
 
@@ -23,6 +24,14 @@ QJsonArray tasksToArray(const QVector<CalendarTaskItem> &tasks)
         o.insert("Done", t.done);
         if (!t.time.isEmpty())
             o.insert("Time", t.time);
+        // 新字段只在非默认值时写出（旧 rlqd 口径：缺键即默认），旧版程序
+        // 读新档不炸、新档体积不膨胀
+        if (!t.id.isEmpty())
+            o.insert("Id", t.id);
+        if (t.remindMinutes != -1)
+            o.insert("Remind", t.remindMinutes);
+        if (t.notified)
+            o.insert("Notified", true);
         arr.append(o);
     }
     return arr;
@@ -41,12 +50,21 @@ QVector<CalendarTaskItem> tasksFromArray(const QJsonValue &value)
         t.text = o.value("Text").toString();
         t.done = o.value("Done").toBool(false);
         t.time = o.value("Time").toString();
+        t.id = o.value("Id").toString();
+        t.remindMinutes = o.value("Remind").toInt(-1);
+        t.notified = o.value("Notified").toBool(false);
         out.append(t);
     }
     return out;
 }
 
 } // namespace
+
+QString CalendarTaskItem::makeId()
+{
+    // QUuid 截 8 位 hex：生成速率 = 人手一次一条 / agent 一次一条，碰撞概率可忽略
+    return QUuid::createUuid().toString(QUuid::Id128).left(8);
+}
 
 bool CalendarTaskStore::isDateKey(const QString &key)
 {

@@ -2,8 +2,12 @@
 
 #include "app/AppServices.h"
 #include "ui/calendar/CalendarPanel.h"
+#include "ui/calendar/TodoAlertDialog.h"
 
 #include <QAction>
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QTimer>
 
 namespace poptools {
@@ -36,6 +40,17 @@ void CalendarModule::init(AppServices &services)
                              if (panel)
                                  panel->refreshSummaries(true);
                          });
+
+        // ---- 代办提醒控制器（T-088）---- 30s 节拍扫描（性能红线 6：常驻轻
+        // 定时器，对齐面板秒级时钟先例；扫描=内存遍历，弹窗才触 UI）。定时器
+        // 与回调上下文都挂面板：面板亡则定时器灭、回调丢。启动 3s 后先补扫
+        // 一次（应用关停期间错过的提醒在宽限窗内补弹——需求单代决 4）
+        m_reminderTimer = new QTimer(m_panel);
+        m_reminderTimer->setInterval(30000);
+        QObject::connect(m_reminderTimer, &QTimer::timeout, m_panel,
+                         [this] { onReminderTick(); });
+        m_reminderTimer->start();
+        QTimer::singleShot(3000, m_panel, [this] { onReminderTick(); });
     }
 
     // 能力槽发布：日历设置入口已并入应用设置对话框「桌面日历」页（组合根发布
@@ -101,10 +116,86 @@ void CalendarModule::shutdown()
         m_services->calendarDutyStopped = nullptr;
         m_services->calendarSetDuty = nullptr;
     }
+    if (m_reminderTimer) {
+        m_reminderTimer->stop();
+        m_reminderTimer = nullptr; // 本体随面板析构（parent=面板）
+    }
+    m_alertQueue.clear();
+    m_snoozeUntilMs.clear();
     if (m_services && m_services->desktopSurface && m_panel)
         m_services->desktopSurface->unregisterPanel(m_panelId);
     delete m_panel;
     m_panel = nullptr;
+}
+
+// ---- 代办提醒控制器（T-088） ----
+
+// 30s 节拍：扫描到期代办 → 过滤运行时 snooze → 入队弹窗。一次只弹一条
+// （需求单代决 9：队列依次弹，不并发轰炸）；上一窗未决时本轮不扫（防同一
+// 条目在窗未决期间被重复入队——takeDueTodos 已标 notified，重复扫描返回空）
+void CalendarModule::onReminderTick()
+{
+    if (!m_panel || m_activeAlert)
+        return;
+    const QDateTime now = QDateTime::currentDateTime();
+    const QVector<TodoDue> due = m_panel->takeDueTodos(now);
+    const qint64 nowMs = now.toMSecsSinceEpoch();
+    for (const TodoDue &d : due) {
+        const QString key = CalendarTaskStore::keyFor(d.date) + QLatin1Char('/') + d.id;
+        const qint64 until = m_snoozeUntilMs.value(key, 0);
+        if (until > 0 && nowMs < until) {
+            // 仍在 snooze 窗口：把 takeDueTodos 刚标的 notified 清回去（到期
+            // 后下轮扫描还能再次 due；否则 snooze 到点反而永远静默）
+            m_panel->snoozeTodo(d.date, d.id);
+            continue;
+        }
+        if (until > 0)
+            m_snoozeUntilMs.remove(key); // snooze 到点：解除压制，本轮就弹
+        m_alertQueue.append(d);
+    }
+    showNextAlert();
+}
+
+void CalendarModule::showNextAlert()
+{
+    if (m_activeAlert || m_alertQueue.isEmpty())
+        return;
+    const TodoDue d = m_alertQueue.takeFirst();
+    const QString key = CalendarTaskStore::keyFor(d.date) + QLatin1Char('/') + d.id;
+
+    auto *alert = new TodoAlertDialog(d.date, d.time, d.text, d.remindMinutes);
+    // 「标记完成」：面板按条目 id 定点写 done（格子划线即时重绘）
+    QObject::connect(alert, &TodoAlertDialog::completed, m_panel, [this, d] {
+        if (m_panel)
+            m_panel->completeTodo(d.date, d.id);
+    });
+    // 「稍后 10 分钟」：运行时 snooze（内存表压制 10 分钟；清 notified 让到期
+    // 后可再弹）——不改用户存储里的时间与提前量（需求单代决 3）
+    QObject::connect(alert, &TodoAlertDialog::snoozed, m_panel,
+                     [this, d, key] {
+                         m_snoozeUntilMs.insert(
+                             key, QDateTime::currentDateTime().addSecs(600).toMSecsSinceEpoch());
+                         if (m_panel)
+                             m_panel->snoozeTodo(d.date, d.id);
+                     });
+    // 窗关闭（完成/稍后/关闭/系统层销毁）→ 队列下一窗（queued 一拍，避开支
+    // 构中再建窗）
+    QObject::connect(alert, &QObject::destroyed, m_panel, [this] {
+        m_activeAlert = nullptr;
+        QMetaObject::invokeMethod(m_panel, [this] { showNextAlert(); },
+                                  Qt::QueuedConnection);
+    });
+    m_activeAlert = alert;
+    // 主屏右下角（逻辑坐标）：Windows 通知区惯例位；多屏机器弹主屏（与
+    // CalendarPanel::centerOnPanel 防"弹到副屏"同理）
+    if (const QScreen *screen = QGuiApplication::primaryScreen()) {
+        const QRect avail = screen->availableGeometry();
+        alert->move(avail.right() - TodoAlertDialog::kDialogSize.width() - 24,
+                    avail.bottom() - TodoAlertDialog::kDialogSize.height() - 24);
+    }
+    alert->show();
+    alert->raise();
+    alert->activateWindow();
 }
 
 } // namespace poptools

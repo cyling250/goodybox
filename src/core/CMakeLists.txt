@@ -23,6 +23,8 @@ add_library(poptools_core STATIC
     calendar/CalendarSettings.h
     calendar/CalendarTaskStore.cpp
     calendar/CalendarTaskStore.h
+    calendar/TodoScheduler.cpp
+    calendar/TodoScheduler.h
     box/BoxCatalog.cpp
     box/BoxCatalog.h
     box/BoxLayout.cpp

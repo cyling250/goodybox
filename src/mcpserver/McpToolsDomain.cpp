@@ -3,6 +3,7 @@
 #include "core/box/BoxCatalog.h"
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTaskStore.h"
+#include "core/calendar/TodoScheduler.h" // kMaxLeadMinutes 口径（clampRemindMinutes 注释）
 #include "core/translation/Translator.h"
 #include "core/settings/Settings.h"
 
@@ -11,6 +12,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QTime>
 #include <QTimer>
 
 #include <functional>
@@ -42,7 +44,52 @@ QJsonObject calendarSettingsJson(const CalendarSettings &cal)
         {"show_guide", cal.showGuide},
         {"show_list", !cal.hidden},
         {"font_scale", cal.fontScale},
+        {"remind_lead_minutes", cal.remindLeadMinutes},
     };
+}
+
+// 代办条目 → 工具输出（id/remind/reminded 为 T-088 新字段；id 空 = 旧档条目
+// 尚未被触碰懒派发，AGENT 定点操作前可先跑一次 todo_list 拿新 id）
+QJsonObject todoItemJson(const CalendarTaskItem &it)
+{
+    return QJsonObject{{"id", it.id},
+                       {"text", it.text},
+                       {"time", it.time},
+                       {"done", it.done},
+                       {"remind_minutes", double(it.remindMinutes)},
+                       {"reminded", it.notified}};
+}
+
+// date 条目定位：id 非空时精确匹配（旧档无 id 条目回退 match 子串首条）
+int findTodoIndex(const QVector<CalendarTaskItem> &items, const QString &id, const QString &match)
+{
+    if (!id.isEmpty()) {
+        for (int i = 0; i < items.size(); ++i)
+            if (items.at(i).id == id)
+                return i;
+        return -1;
+    }
+    if (!match.isEmpty()) {
+        for (int i = 0; i < items.size(); ++i)
+            if (items.at(i).text.contains(match))
+                return i;
+    }
+    return -1;
+}
+
+// HH:mm 校验（空串 = 全天代办合法；非空必须可解析）
+bool isValidHhmm(const QString &s)
+{
+    return s.isEmpty() || QTime::fromString(s, QStringLiteral("HH:mm")).isValid();
+}
+
+// 提前量钳制：负值（含缺省 -1）= 跟随全局；上限取 TodoScheduler 同一常量
+//（两处不可能口径漂移）
+int clampRemindMinutes(int v)
+{
+    if (v < 0)
+        return -1;
+    return qMin(v, int(TodoScheduler::kMaxLeadMinutes));
 }
 
 QJsonObject tasksJsonForRange(const CalendarTaskStore &store, const QDate &from, const QDate &to)
@@ -55,9 +102,7 @@ QJsonObject tasksJsonForRange(const CalendarTaskStore &store, const QDate &from,
             continue;
         QJsonArray arr;
         for (const CalendarTaskItem &it : items)
-            arr.append(QJsonObject{{"text", it.text},
-                                   {"done", it.done},
-                                   {"time", it.time}});
+            arr.append(todoItemJson(it));
         days.insert(CalendarTaskStore::keyFor(d), arr);
     }
     return QJsonObject{{"ok", true},
@@ -136,7 +181,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         };
 
         QVector<DomainToolEntry> reg;
-        reg.reserve(18);
+        reg.reserve(23); // 18（T-082 域工具）+ 5（T-088 代办域）
 
         // ---- 日历域 ----
         QJsonObject tasksGetProps;
@@ -182,10 +227,16 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 CalendarTaskItem item;
                 item.text = text;
                 item.time = args.value(QStringLiteral("time")).toString();
+                if (!isValidHhmm(item.time)) {
+                    *out = McpToolResult{err(QStringLiteral("time 格式应为 HH:mm")), true};
+                    return true;
+                }
+                item.id = CalendarTaskItem::makeId(); // T-088：代办体系定点操作的前提
                 items.append(item);
                 store.set(d, items); // set 内部落盘
                 touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
                 *out = {QJsonObject{{"ok", true},
+                                    {"id", item.id},
                                     {"note", QStringLiteral("日程已写入桌面日历 %1").arg(d.toString(QStringLiteral("yyyy-MM-dd")))}},
                         false};
                 return true;
@@ -243,6 +294,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         calSetProps.insert(QStringLiteral("glass"), boolProp(QStringLiteral("毛玻璃特效")));
         calSetProps.insert(QStringLiteral("font_scale"), intProp(QStringLiteral("字体缩放 70~160（%）")));
         calSetProps.insert(QStringLiteral("show_list"), boolProp(QStringLiteral("显示日历清单（false=从桌面隐藏）")));
+        calSetProps.insert(QStringLiteral("remind_lead_minutes"), intProp(QStringLiteral("代办提醒全局默认提前量（分钟，0=不提醒，上限 720）")));
         reg.append(makeTool(
             QStringLiteral("poptools_calendar_settings_set"),
             QStringLiteral("修改桌面日历显示设置（只传要改的字段，立即生效）。"
@@ -266,11 +318,286 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     const int scale = args.value(QStringLiteral("font_scale")).toInt(100);
                     cal.fontScale = qBound(70, scale, 160);
                 }
+                if (args.contains(QStringLiteral("remind_lead_minutes"))) {
+                    const int lead = args.value(QStringLiteral("remind_lead_minutes")).toInt(15);
+                    cal.remindLeadMinutes =
+                        qBound(0, lead, int(TodoScheduler::kMaxLeadMinutes));
+                }
                 cal.save();
                 touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
                 *out = {QJsonObject{{"ok", true},
                                     {"settings", calendarSettingsJson(cal)},
                                     {"note", QStringLiteral("桌面日历设置已生效")}},
+                        false};
+                return true;
+            }));
+
+        // ---- 代办域（T-088，2026-11-30：日历日程升级为代办——完成态/时间/
+        // 提前提醒；写 tasks.json + calendar.dirty，宿主 ≤30s 重扫提醒） ----
+        QJsonObject todoListProps;
+        todoListProps.insert(QStringLiteral("date_start"), strProp(QStringLiteral("起始日期 YYYY-MM-DD，默认今天")));
+        todoListProps.insert(QStringLiteral("date_end"), strProp(QStringLiteral("结束日期 YYYY-MM-DD，默认 start+7 天")));
+        todoListProps.insert(QStringLiteral("include_done"), boolProp(QStringLiteral("是否包含已完成条目（默认 true）")));
+        reg.append(makeTool(
+            QStringLiteral("poptools_todo_list"),
+            QStringLiteral("读取代办清单（含 id/完成态/时间/提前提醒）。回答「今天/接下来有什么事」；"
+                           "完成/删除/修改前先取条目 id。"),
+            objectSchema(todoListProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                const QDate today = QDate::currentDate();
+                const QString start = args.value(QStringLiteral("date_start")).toString();
+                const QString end = args.value(QStringLiteral("date_end")).toString();
+                const QDate from = start.isEmpty() ? today : QDate::fromString(start, QStringLiteral("yyyy-MM-dd"));
+                QDate to = end.isEmpty() ? from.addDays(7) : QDate::fromString(end, QStringLiteral("yyyy-MM-dd"));
+                if (!from.isValid() || !to.isValid() || to < from) {
+                    *out = McpToolResult{err(QStringLiteral("日期非法或 end 早于 start")), true};
+                    return true;
+                }
+                if (from.daysTo(to) > 400)
+                    to = from.addDays(400); // 单次范围上限（上下文纪律）
+                const bool includeDone = args.contains(QStringLiteral("include_done"))
+                                             ? args.value(QStringLiteral("include_done")).toBool()
+                                             : true;
+                CalendarTaskStore store = CalendarTaskStore::load();
+                // 旧档条目懒派发 id（读写升级）：首次 list 后全库可定点操作；
+                // 仅变更过的日期落盘（set 一次整文件写），再 touch dirty 让宿主
+                // 内存库同步拿到 id
+                bool migrated = false;
+                const QList<QString> keys = store.all().keys();
+                for (const QString &key : keys) {
+                    const QDate d = QDate::fromString(key, QStringLiteral("yyyy-MM-dd"));
+                    if (!d.isValid())
+                        continue;
+                    QVector<CalendarTaskItem> items = store.get(d);
+                    bool dayChanged = false;
+                    for (CalendarTaskItem &it : items) {
+                        if (it.id.isEmpty()) {
+                            it.id = CalendarTaskItem::makeId();
+                            dayChanged = true;
+                        }
+                    }
+                    if (dayChanged) {
+                        store.set(d, items);
+                        migrated = true;
+                    }
+                }
+                if (migrated)
+                    touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                QJsonObject days;
+                int shown = 0;
+                for (QDate d = from; d <= to; d = d.addDays(1)) {
+                    const QVector<CalendarTaskItem> items = store.get(d);
+                    if (items.isEmpty())
+                        continue;
+                    QJsonArray arr;
+                    for (const CalendarTaskItem &it : items) {
+                        if (!includeDone && it.done)
+                            continue;
+                        arr.append(todoItemJson(it));
+                        ++shown;
+                    }
+                    if (!arr.isEmpty())
+                        days.insert(CalendarTaskStore::keyFor(d), arr);
+                }
+                QJsonObject payload{{"ok", true},
+                                    {"from", from.toString(QStringLiteral("yyyy-MM-dd"))},
+                                    {"to", to.toString(QStringLiteral("yyyy-MM-dd"))},
+                                    {"count", double(shown)},
+                                    {"days", days}};
+                if (migrated)
+                    payload.insert(QStringLiteral("note"),
+                                   QStringLiteral("旧数据条目已补发 id，后续可按 id 定点操作"));
+                *out = McpToolResult{payload, false};
+                return true;
+            }));
+        QJsonObject todoAddProps;
+        todoAddProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        todoAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("代办内容")));
+        todoAddProps.insert(QStringLiteral("time"), strProp(QStringLiteral("可选 HH:mm；不带时间 = 全天代办（不参与提醒）")));
+        todoAddProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("可选 提前提醒分钟数：缺省=跟随全局默认；0=这条不提醒；上限 720")));
+        reg.append(makeTool(
+            QStringLiteral("poptools_todo_add"),
+            QStringLiteral("新增一条代办（写入桌面日历当天，立即生效）。替用户记事/安排计划时用；"
+                           "带 time 的代办到期前会按提前量弹 Windows 置顶提醒窗。"),
+            objectSchema(todoAddProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
+                                                  QStringLiteral("yyyy-MM-dd"));
+                const QString text = args.value(QStringLiteral("text")).toString().trimmed();
+                if (!d.isValid() || text.isEmpty()) {
+                    *out = McpToolResult{err(QStringLiteral("date/text 必填且日期格式 YYYY-MM-DD")), true};
+                    return true;
+                }
+                const QString time = args.value(QStringLiteral("time")).toString();
+                if (!isValidHhmm(time)) {
+                    *out = McpToolResult{err(QStringLiteral("time 格式应为 HH:mm")), true};
+                    return true;
+                }
+                CalendarTaskStore store = CalendarTaskStore::load();
+                QVector<CalendarTaskItem> items = store.get(d);
+                CalendarTaskItem item;
+                item.text = text;
+                item.time = time;
+                item.id = CalendarTaskItem::makeId();
+                if (args.contains(QStringLiteral("remind_minutes")))
+                    item.remindMinutes = clampRemindMinutes(
+                        args.value(QStringLiteral("remind_minutes")).toInt(-1));
+                items.append(item);
+                store.set(d, items);
+                touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                *out = {QJsonObject{{"ok", true},
+                                    {"id", item.id},
+                                    {"note", QStringLiteral("代办已写入 %1%2")
+                                                 .arg(d.toString(QStringLiteral("yyyy-MM-dd")),
+                                                      time.isEmpty()
+                                                          ? QStringLiteral("（全天，不提醒）")
+                                                          : QStringLiteral(" %1，到期前提醒")
+                                                                .arg(time))}},
+                        false};
+                return true;
+            }));
+        QJsonObject todoCompleteProps;
+        todoCompleteProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        todoCompleteProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
+        todoCompleteProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
+        todoCompleteProps.insert(QStringLiteral("done"), boolProp(QStringLiteral("true=标记完成（默认），false=取消完成")));
+        reg.append(makeTool(
+            QStringLiteral("poptools_todo_complete"),
+            QStringLiteral("标记代办完成/取消完成（按 id 或文本子串定位）。用户说「把 XX 那件事完成了」时用。"),
+            objectSchema(todoCompleteProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
+                                                  QStringLiteral("yyyy-MM-dd"));
+                if (!d.isValid()) {
+                    *out = McpToolResult{err(QStringLiteral("date 必填且格式 YYYY-MM-DD")), true};
+                    return true;
+                }
+                const QString id = args.value(QStringLiteral("id")).toString();
+                const QString match = args.value(QStringLiteral("match")).toString();
+                if (id.isEmpty() && match.isEmpty()) {
+                    *out = McpToolResult{err(QStringLiteral("id/match 必填其一")), true};
+                    return true;
+                }
+                const bool done = !args.contains(QStringLiteral("done"))
+                                      || args.value(QStringLiteral("done")).toBool();
+                CalendarTaskStore store = CalendarTaskStore::load();
+                QVector<CalendarTaskItem> items = store.get(d);
+                const int at = findTodoIndex(items, id, match);
+                if (at < 0) {
+                    *out = McpToolResult{err(QStringLiteral("该日期没有匹配的代办")), true};
+                    return true;
+                }
+                items[at].done = done;
+                store.set(d, items);
+                touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                *out = {QJsonObject{{"ok", true},
+                                    {"note", done ? QStringLiteral("已完成：%1").arg(items.at(at).text)
+                                                  : QStringLiteral("已重新打开：%1").arg(items.at(at).text)}},
+                        false};
+                return true;
+            }));
+        QJsonObject todoDelProps;
+        todoDelProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        todoDelProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
+        todoDelProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（删除第一条匹配）；id 优先")));
+        reg.append(makeTool(
+            QStringLiteral("poptools_todo_delete"),
+            QStringLiteral("删除一条代办（按 id 或文本子串定位第一条）。"),
+            objectSchema(todoDelProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
+                                                  QStringLiteral("yyyy-MM-dd"));
+                if (!d.isValid()) {
+                    *out = McpToolResult{err(QStringLiteral("date 必填且格式 YYYY-MM-DD")), true};
+                    return true;
+                }
+                const QString id = args.value(QStringLiteral("id")).toString();
+                const QString match = args.value(QStringLiteral("match")).toString();
+                if (id.isEmpty() && match.isEmpty()) {
+                    *out = McpToolResult{err(QStringLiteral("id/match 必填其一")), true};
+                    return true;
+                }
+                CalendarTaskStore store = CalendarTaskStore::load();
+                QVector<CalendarTaskItem> items = store.get(d);
+                const int at = findTodoIndex(items, id, match);
+                if (at < 0) {
+                    *out = McpToolResult{err(QStringLiteral("该日期没有匹配的代办")), true};
+                    return true;
+                }
+                const QString removedText = items.at(at).text;
+                items.remove(at);
+                store.set(d, items);
+                touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                *out = {QJsonObject{{"ok", true},
+                                    {"note", QStringLiteral("已删除代办：%1").arg(removedText)}},
+                        false};
+                return true;
+            }));
+        QJsonObject todoEditProps;
+        todoEditProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        todoEditProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
+        todoEditProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
+        todoEditProps.insert(QStringLiteral("text"), strProp(QStringLiteral("新内容（缺省不改）")));
+        todoEditProps.insert(QStringLiteral("time"), strProp(QStringLiteral("新时间 HH:mm（缺省不改；改时间会重置提醒状态）")));
+        todoEditProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("提前提醒分钟数：-1/缺省=跟随全局；0=不提醒；上限 720（改动会重置提醒状态）")));
+        todoEditProps.insert(QStringLiteral("reset_reminder"), boolProp(QStringLiteral("true=重置提醒状态为未提醒（默认 false）")));
+        reg.append(makeTool(
+            QStringLiteral("poptools_todo_edit"),
+            QStringLiteral("修改一条代办（内容/时间/提前提醒，只传要改的字段）。"),
+            objectSchema(todoEditProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
+                                                  QStringLiteral("yyyy-MM-dd"));
+                if (!d.isValid()) {
+                    *out = McpToolResult{err(QStringLiteral("date 必填且格式 YYYY-MM-DD")), true};
+                    return true;
+                }
+                const QString id = args.value(QStringLiteral("id")).toString();
+                const QString match = args.value(QStringLiteral("match")).toString();
+                if (id.isEmpty() && match.isEmpty()) {
+                    *out = McpToolResult{err(QStringLiteral("id/match 必填其一")), true};
+                    return true;
+                }
+                CalendarTaskStore store = CalendarTaskStore::load();
+                QVector<CalendarTaskItem> items = store.get(d);
+                const int at = findTodoIndex(items, id, match);
+                if (at < 0) {
+                    *out = McpToolResult{err(QStringLiteral("该日期没有匹配的代办")), true};
+                    return true;
+                }
+                bool remindChanged = false;
+                if (args.contains(QStringLiteral("text"))) {
+                    const QString text = args.value(QStringLiteral("text")).toString().trimmed();
+                    if (text.isEmpty()) {
+                        *out = McpToolResult{err(QStringLiteral("text 不能为空")), true};
+                        return true;
+                    }
+                    items[at].text = text;
+                }
+                if (args.contains(QStringLiteral("time"))) {
+                    const QString time = args.value(QStringLiteral("time")).toString();
+                    if (!isValidHhmm(time)) {
+                        *out = McpToolResult{err(QStringLiteral("time 格式应为 HH:mm")), true};
+                        return true;
+                    }
+                    remindChanged = remindChanged || items[at].time != time;
+                    items[at].time = time;
+                }
+                if (args.contains(QStringLiteral("remind_minutes"))) {
+                    const int lead = clampRemindMinutes(
+                        args.value(QStringLiteral("remind_minutes")).toInt(-1));
+                    remindChanged = remindChanged || items[at].remindMinutes != lead;
+                    items[at].remindMinutes = lead;
+                }
+                if (remindChanged)
+                    items[at].notified = false; // 提醒参数变了：允许按新参数再提醒
+                if (args.value(QStringLiteral("reset_reminder")).toBool(false))
+                    items[at].notified = false;
+                store.set(d, items);
+                touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                *out = {QJsonObject{{"ok", true},
+                                    {"todo", todoItemJson(items.at(at))},
+                                    {"note", QStringLiteral("代办已更新")}},
                         false};
                 return true;
             }));
@@ -478,7 +805,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                                             // 划词翻译热键（原误标 pin_vk；贴图热键 F3 是
                                             // PinModule 硬编码，Settings 里无此配置）
                                             {"selection_translate_vk", double(s.selectionTranslateHotKeyVk())},
-                                            // goody_vk：dsh 唤起热键已固定 Ctrl+G（T-087 常量，
+                                            // goody_vk：dsh 唤起热键已固定 Ctrl+G（T-088 常量，
                                             // Settings 无此配置；字段名沿用=协议身份）
                                             {"goody_vk", 0x47 /* G */}});
                 *out = McpToolResult{QJsonObject{{"ok", true}, {"settings", out2}}, false};
