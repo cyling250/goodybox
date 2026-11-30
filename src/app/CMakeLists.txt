@@ -93,6 +93,8 @@ target_link_libraries(poptools_module_activitymonitor PUBLIC
 add_library(poptools_module_dsh STATIC
     modules/DshModule.cpp
     modules/DshModule.h
+    modules/dsh/DshProvision.cpp
+    modules/dsh/DshProvision.h
 )
 target_link_libraries(poptools_module_dsh PUBLIC
     poptools_app_infra

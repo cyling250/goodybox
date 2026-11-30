@@ -37,6 +37,7 @@
 #include "core/ocr/RapidOcrService.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
+#include "app/modules/dsh/DshProvision.h"
 #include "core/update/UpdateChecker.h"
 #include "core/update/DshDesktopSetupService.h"
 #include "app/CaptureHistoryJob.h"
@@ -597,6 +598,142 @@ private slots:
                  QDir(base + QStringLiteral("/PopTools/calendar")).absolutePath());
         Paths::setDataRootOverride(QString());
         QCOMPARE(Paths::dataRoot(), legacyRoot);
+    }
+
+    // ---- DshProvision 预置 JSON 纯函数（P1-3）：空表注入/已有不覆盖/坏档不碰 ----
+    void dsh_provision_workspace_injection()
+    {
+        // 空注册表（骨架）→ 注入一条，字段逐一对照官方 workspaceRecord 约定
+        QJsonObject reg = DshProvision::workspaceRegistrySkeleton();
+        const QString wsDir = QStringLiteral(
+            "C:/Users/u/AppData/Local/PopTools/calendar/dsh-workspace");
+        QVERIFY(DshProvision::injectDefaultWorkspace(
+            reg, QStringLiteral("id-1"), wsDir,
+            QStringLiteral("2026-11-30T10:00:00.000Z")));
+        const QJsonArray ids = reg.value(QLatin1String("global"))
+                                   .toObject()
+                                   .value(QLatin1String("workspaceIds"))
+                                   .toArray();
+        QCOMPARE(ids.size(), 1);
+        QCOMPARE(ids.at(0).toString(), QStringLiteral("id-1"));
+        const QJsonObject rec = reg.value(QLatin1String("tables"))
+                                    .toObject()
+                                    .value(QLatin1String("workspaces"))
+                                    .toObject()
+                                    .value(QStringLiteral("id-1"))
+                                    .toObject();
+        QCOMPARE(rec.value(QLatin1String("path")).toString(),
+                 QDir::toNativeSeparators(wsDir)); // fs.realpath 规范路径口径
+        QCOMPARE(rec.value(QLatin1String("title")).toString(),
+                 QStringLiteral("PopTools 默认工作区"));
+        QCOMPARE(rec.value(QLatin1String("createdAt")).toString(),
+                 QStringLiteral("2026-11-30T10:00:00.000Z"));
+
+        // 已有不覆盖：注册表已有任一工作区 → 拒绝注入且原内容不动
+        QVERIFY(!DshProvision::injectDefaultWorkspace(
+            reg, QStringLiteral("id-2"), QStringLiteral("X"),
+            QStringLiteral("2026-11-30T11:00:00.000Z")));
+        QCOMPARE(reg.value(QLatin1String("global"))
+                     .toObject()
+                     .value(QLatin1String("workspaceIds"))
+                     .toArray()
+                     .size(),
+                 1);
+
+        // 坏档不碰：缺 global.initialized（异构/半截档）→ 拒绝且不改写
+        QJsonObject bad{{QLatin1String("unit"),
+                         QJsonObject{{QLatin1String("name"), QStringLiteral("workspace")},
+                                     {QLatin1String("version"), 2}}}};
+        QVERIFY(!DshProvision::injectDefaultWorkspace(
+            bad, QStringLiteral("id"), QStringLiteral("d"), QStringLiteral("t")));
+        QVERIFY(!bad.contains(QLatin1String("global")));
+    }
+
+    void dsh_provision_schedule_injection()
+    {
+        // 空任务表（骨架）→ 注入一条；now 用 UTC 显式构造，任何机器时区下
+        // scheduledAt 断言值恒定
+        QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+        QVERIFY(DshProvision::injectDailyDigestSchedule(
+            doc, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+        const QJsonObject record =
+            doc.value(QLatin1String("tables"))
+                .toObject()
+                .value(QLatin1String("tasks"))
+                .toObject()
+                .value(QStringLiteral("poptools-daily-digest"))
+                .toObject()
+                .value(QLatin1String("record"))
+                .toObject();
+        QCOMPARE(record.value(QLatin1String("kind")).toString(), QStringLiteral("cron"));
+        QCOMPARE(record.value(QLatin1String("expression")).toString(),
+                 QStringLiteral("0 9-21 * * *"));
+        QCOMPARE(record.value(QLatin1String("timeZone")).toString(),
+                 QStringLiteral("Asia/Shanghai"));
+        QCOMPARE(record.value(QLatin1String("prompt")).toString(),
+                 DshProvision::schedulePrompt());
+        // 8:30 → 截断到整点 8:00 再 +1h = 9:00（窗口内）
+        QCOMPARE(record.value(QLatin1String("scheduledAt")).toString(),
+                 QStringLiteral("2026-11-30T09:00:00.000Z"));
+
+        // 窗口边界：20:30 → 21:30（21 点仍在窗口内）
+        QJsonObject docEdge = DshProvision::scheduleRegistrySkeleton();
+        QVERIFY(DshProvision::injectDailyDigestSchedule(
+            docEdge, QDateTime(QDate(2026, 11, 30), QTime(20, 30, 0), Qt::UTC)));
+        QCOMPARE(docEdge.value(QLatin1String("tables"))
+                     .toObject()
+                     .value(QLatin1String("tasks"))
+                     .toObject()
+                     .value(QStringLiteral("poptools-daily-digest"))
+                     .toObject()
+                     .value(QLatin1String("record"))
+                     .toObject()
+                     .value(QLatin1String("scheduledAt"))
+                     .toString(),
+                 QStringLiteral("2026-11-30T21:00:00.000Z"));
+
+        // 越出窗口：21:30 → 次日 9 点
+        QJsonObject docLate = DshProvision::scheduleRegistrySkeleton();
+        QVERIFY(DshProvision::injectDailyDigestSchedule(
+            docLate, QDateTime(QDate(2026, 11, 30), QTime(21, 30, 0), Qt::UTC)));
+        QCOMPARE(docLate.value(QLatin1String("tables"))
+                     .toObject()
+                     .value(QLatin1String("tasks"))
+                     .toObject()
+                     .value(QStringLiteral("poptools-daily-digest"))
+                     .toObject()
+                     .value(QLatin1String("record"))
+                     .toObject()
+                     .value(QLatin1String("scheduledAt"))
+                     .toString(),
+                 QStringLiteral("2026-12-01T09:00:00.000Z"));
+
+        // 已有不覆盖：任务表非空 → 拒绝
+        QVERIFY(!DshProvision::injectDailyDigestSchedule(
+            doc, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+
+        // 坏档不碰：unit 头缺失 → 拒绝且不改写
+        QJsonObject bad{{QLatin1String("global"), QJsonObject{}}};
+        QVERIFY(!DshProvision::injectDailyDigestSchedule(
+            bad, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+        QVERIFY(!bad.contains(QLatin1String("tables")));
+    }
+
+    void dsh_provision_templates()
+    {
+        // D4：模板唯一归属 DshProvision——托管标记单一来源、prompt 含
+        // 预置字样与日报工具约定、patch 条目与 mcp-manager 形态一致
+        QVERIFY(DshProvision::agentsBaseline().contains(DshProvision::agentsManagedMark()));
+        QVERIFY(DshProvision::schedulePrompt().contains(QStringLiteral("PopTools 预置")));
+        QVERIFY(DshProvision::schedulePrompt().contains(
+            QStringLiteral("poptools_write_daily_digest")));
+        QVERIFY(DshProvision::schedulePrompt().contains(
+            QStringLiteral("poptools_activity_daily")));
+        const QString entry = DshProvision::mcpPatchEntry(
+            QStringLiteral("C:/x/poptools_mcp_server.exe"));
+        QVERIFY(entry.contains(QStringLiteral("- id: mcp-manager")));
+        QVERIFY(entry.contains(QStringLiteral("transport: stdio")));
+        QVERIFY(entry.contains(QStringLiteral("C:/x/poptools_mcp_server.exe")));
     }
 
     // ---- CaptureHistoryJob 保留期判定（抽取的纯函数 captureFileExpired；

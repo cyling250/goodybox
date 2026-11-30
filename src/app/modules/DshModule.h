@@ -13,9 +13,8 @@ class DshFloatingBall;
 //   * 主界面 = dsh 官方 Electron 桌面端（独立应用，自带 host/更新/账号），
 //     本模块只负责「唤起」：悬浮球/热键/设置页 → 启动或前置桌面端进程；
 //     未安装时唤起安装向导（T-083：查源→下载→校验→静默装→自动启动）；
-//   * 桌面集成装配（init 一次性）：MCP patch 幂等写入桌面端 profile、
-//     AGENTS.md 人格基线写入、旧 goody 数据目录迁移、默认工作区预置
-//     （空注册表时在日历记录目录下建 dsh-workspace 并注册，开箱免选）；
+//   * 桌面集成预置（init 一次性）拆至 modules/dsh/DshProvision（P1-2）：
+//     patch/人格/工作区/调度四预置与 goody 数据迁移，本模块只调用；
 //   * 桌面悬浮球 + Ctrl+Alt+G 热键 + 设置页打开入口；
 //   * MCP 心跳 → 悬浮球呼吸（dsh agent 调 PopTools 工具时点亮）；
 //   * 日历工作摘要查询槽（dsh/daily、dsh/monthly 文件约定路径，
@@ -38,7 +37,6 @@ signals:
     void workingChanged(bool working);
 
 private:
-    void ensureDesktopIntegration(); // 桌面端集成装配（init 一次：patch/迁移）
     void ensureHeartbeatWatcher();   // MCP 心跳监听（悬浮球呼吸数据源）
     void ensureBall();               // 悬浮球懒建（开关开且未建时）
     void applyBallSettings();        // 球开关/位置重应用（init 与设置变更共用）
