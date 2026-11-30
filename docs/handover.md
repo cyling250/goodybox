@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 17:50（T-085 结算：Phase 2 月报滚动更新落地 dd4f816——prompt v2/版本化升级机制/人格基线同步；本日全链 5bcdf7e→ff6f490→31ff32c→8700898→345c863→dd4f816；build-check 旁路 0 警告 ctest 85 槽全绿；build/Release 待 dsh 关闭后重建） · Agent_20261130172614
+> 最后更新：2026-11-30 18:05（T-083 后续：安装向导下载收尾误报三修 a9d6ee6——arg 重载陷阱/字节已齐 salvage/h2 禁用，.part 286MB SHA-512 实证一致；本日全链 5bcdf7e→…→dd4f816→f56687f→a9d6ee6；build/Release 已重建含 Phase 1/2 并重启，dsh 卸载后待向导重装） · Agent_20261130172614
 
 ## 项目快照
 
@@ -177,6 +177,12 @@
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
 
+### P-082 安装向导 286MB 下载整包完成仍报「下载失败（HTTP %2）」
+- **关联任务**：T-083 ｜ 记录智能体：Agent_20261130172614
+- **现象**：向导下载到整包大小后弹失败，文案带字面量 %2；.part 286MB SHA-512 与官方一致（字节无损）
+- **原因**：①.arg(QString,int) 重载落到 fieldWidth 形参，%2 未被替换；②COS 的 h2 连接在收尾瞬间抛传输错（Qt 判失败但字节已齐）；③满尺寸 Range 会被 416 拒
+- **解决**：a9d6ee6 三修（显式 QString::number／字节已齐按完成进校验／.part 满尺寸快进＋下载禁 h2）。教训：**网络层报错先量落盘字节再定失败**；.arg 第二参传 int 是重载陷阱
+
 ### P-081 官方桌面端运行中锁 mcp_server exe：P-075 的清 sidecar 解法不可用
 - **关联任务**：T-084 ｜ 记录智能体：Agent_20261130172614
 - **现象**：Phase 1 增量构建 LNK1104（build/Release/poptools_mcp_server.exe 被占）；tasklist 见 DeepSeek Harness.exe ×5 常驻——用户正开着官方桌面端
@@ -288,6 +294,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 18:05 | Agent_20261130172614 | 头部 / 踩坑记录(P-082) / 台账 / DshDesktopSetupService(三修 a9d6ee6) / 本机(卸载 dsh+重建 build/Release+重启 PopTools) | 向导下载收尾误报三修；.part SHA-512 实证无损；dsh 卸载重装流程交用户向导走 | build 0 警告 ctest 85 槽全绿；AGENTS.md/schedule v2 已实机生效 |
 | 2026-11-30 17:50 | Agent_20261130172614 | 头部 / 快照(当前状态/测试数) / 历史任务(T-085) / 当前任务 / 台账 / DshProvision+domain_tests(Phase 2) | T-085 结算：Phase 2 月报滚动更新提交 dd4f816（prompt v2/版本化升级/基线同步） | build-check 0 警告 ctest 85 槽全绿 |
 | 2026-11-30 17:30 | Agent_20261130172614 | 头部 / 项目快照 / 历史任务(T-083/T-084) / 当前任务 / 踩坑记录(P-081) / 台账 / README / docs(design 计划七条修订) / requirements / .gitignore / src+tests(P1-1/P1-2/P1-3) | 计划评审（三路取证、七条意见、用户采纳）；T-083 免验收提交 ff6f490；Phase 1 全落地 31ff32c/8700898 + P1-4 文档同步 | build-check 旁路 0 警告 ctest 84 槽全绿；build/Release 待 dsh 关闭后重建 |
 | 2026-11-30 14:06 | Agent_20261128115200 | 头部 / 项目快照 / 历史任务(T-082) / 当前任务 / 台账 / 归档 ledger-arch(11-20 两行) / docs(optimization ledger) | T-082 结算：/optimize 10 批提交 f5c47de；在途块移出，遗留项（真机验证、待用户决策 10 项、后置批）留当前任务 | 合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
