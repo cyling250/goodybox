@@ -25,7 +25,7 @@ constexpr char kOfficialDownloadUrl[] =
     "https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe";
 constexpr int kWizardWidth = 460;
 
-// 进程内单例（懒建；随进程退出回收，同 DshFloatingBall 所有权口径）
+// 进程内单例（懒建；随进程退出回收，无关键落盘，同旧悬浮球所有权口径）
 QPointer<DshSetupWizard> g_instance;
 
 QString mbString(qint64 bytes)
@@ -127,7 +127,7 @@ DshSetupWizard::DshSetupWizard(QWidget *parent)
                   QDir::toNativeSeparators(cached) });
             m_status->setText(QStringLiteral("已调出官方安装程序"));
             m_detail->setText(QStringLiteral(
-                "按安装界面完成安装后，悬浮球 / Ctrl+Alt+G 即可唤起。"));
+                "按安装界面完成安装后，Ctrl+G 即可唤起。"));
         } else {
             const QString url = m_service->releaseUrl().isEmpty()
                                     ? QString::fromLatin1(kOfficialDownloadUrl)
@@ -135,7 +135,7 @@ DshSetupWizard::DshSetupWizard(QWidget *parent)
             QDesktopServices::openUrl(QUrl(url));
             m_status->setText(QStringLiteral("已打开浏览器下载"));
             m_detail->setText(QStringLiteral(
-                "下载完成后运行安装包；装好后悬浮球 / Ctrl+Alt+G 即可唤起。"));
+                "下载完成后运行安装包；装好后 Ctrl+G 即可唤起。"));
         }
         setButtons(false, false, false, true);
     });

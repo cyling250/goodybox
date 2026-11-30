@@ -1,14 +1,14 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 20:42（T-086 收尾结算：远程已接 cyling250/goodybox 并推 master+8 tags；旧仓已删——v0.6.0 Release 随之消失、新仓暂无 Release，重出包待用户决策；build/ 随改名消失后全新重建首次含 Phase 1/2，0 编译警告 ctest 绿；README/src exe 名漏网 8 处已修；同日 20:40 应用户批注卸载安装版 D:\PopTools——悬空自启键删除、API Key 复制保全至 dev ini（未读内容），并拉起 dev 实例运行验证（dsh patch 已自动指新根目录 exe）；移交备忘⑦ 补 dshHome=~/.dsh 口径） · Agent_20261130202200
+> 最后更新：2026-11-30 21:05（T-087 删悬浮球+热键收简 Ctrl+G：球三件/DesktopStack/心跳消费链/设置卡/五用例全删，热键固定常量 Ctrl+G（全局探测无占用），mcp.heartbeat 写入保留；编译 0 警告 ctest 绿 80 用例；GoodyBox.exe 重链待旧进程托盘退出后补。同日早前：T-086 收尾（远程 cyling250/goodybox 已推 master+8 tags，旧仓已删 v0.6.0 Release 消失，build 全新重建含 Phase 1/2）+ 卸载安装版 D:\PopTools（API Key 复制保全 dev ini）） · Agent_20261130202200
 
 ## 项目快照
 
 > 维护智能体：Agent_20261116165900
 
 - **项目名称**：GoodyBox（2026-11-30 由 PopTools 改名，T-086；前身线：MySnipaste → Snipaste → PopTools → GoodyBox）
-- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：悬浮球 + MCP sidecar + 官方桌面端编排）+ 桌面日历（T-054 起，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理），持续新增小工具
+- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：Ctrl+G 唤起 + MCP sidecar + 官方桌面端编排）+ 桌面日历（T-054 起，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理），持续新增小工具
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
 - **当前版本**：0.6.0。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `POPTOOLS_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/PopTools.iss` 的 `#define MyAppVersion`
 - **技术栈**：
@@ -26,14 +26,14 @@
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
   - 翻译流程：`Translator`（大模型 API，提示词=基础指令+领域/术语表；CaptureWindow 内嵌一例服务截图翻译，SelectionTranslateModule 内一例服务划词卡片，各自单消费者）→ OcrPanel（截图翻译）或 `TranslateCard`（划词翻译卡片，全局仅一张）；`SelectionTranslator` 负责模拟 Ctrl+C 抓取选中文本；目标语言在两处入口共享并持久化（`translate/targetLang`），切换即记忆；源语言不记忆，每次新任务重置为自动检测；语言显示名↔代码映射统一在 `core/translation/Languages.h`
-  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——DshFloatingBall 贴底悬浮球（拖动记忆/单击与 Ctrl+Alt+G 唤起官方桌面端/workingChanged 呼吸光效；系统关闭动画时静态模式+空闲降帧）+ MCP sidecar（goodybox_mcp_server 25 件工具：活动数据/日报月报/日历日程/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置 + 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/调度五链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）
+  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——Ctrl+G 热键（T-087 固定常量，无自定义 UI）/设置页按钮唤起官方桌面端（未安装进 T-083 安装向导）+ MCP sidecar（goodybox_mcp_server 25 件工具：活动数据/日报月报/日历日程/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置 + 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/调度五链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）；悬浮球三件与心跳消费已退役（T-087），mcp.heartbeat 写入保留（协议身份）
   - 标注数据模型与渲染在 `core/annotation`（AnnotationCanvas / AnnotationItem / AnnotationPainter），UI 工具在 `ui/capture/tools`（ToolBase + ToolFactory + 各工具类）
 - **目录含义**：
   - `src/main.cpp` — 程序入口
   - `src/app/` — 应用外壳（组合根）：MainWindow（托盘 + 模块装配）+ `IFeatureModule`/`FeatureRegistry`/`AppServices` 基础设施；CMake 目标：`poptools_app_infra`（基础设施，可执行与测试共链）+ `poptools_module_<id>`（每功能模块一个静态库，含其界面库）+ 聚合 `poptools_modules`（T-036 起「拔插=删一个目标」字面成立）
   - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / dsh 后台服务 / calendar 桌面日历 / box 收纳盒），各自自包含
   - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
-  - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（悬浮球三件：DshFloatingBall/DshBallFx/DshBallLogic，T-076/T-078）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/五窗，T-054）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_shared`（DesktopStack 贴桌 Z 序协调器、DesktopSurfaceHost 贴壁纸表面宿主），聚合为 INTERFACE 目标 `poptools_ui`
+  - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（T-083 安装向导 DshSetupWizard；悬浮球三件已退役，库名沿用）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/五窗，T-054）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `poptools_ui`
   - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `goodybox_mcp_server`（工具前缀仍钉 `poptools_*`，见移交备忘⑦；McpTools 纯函数库可单测 + McpToolsDomain 18 件域工具，由 dsh mcp-manager 经 stdio 拉起，T-074）
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `poptools_calendar_hook` → `PopToolsCalendarHook.dll` 与 exe 同目录，T-054）
   - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`SNIPASTE_BUILD_TESTS` 默认 ON）
@@ -54,8 +54,8 @@
 - **常用命令**：
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
-  - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 PopTools.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；PopTools 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
-  - 测试：`ctest -C Release --test-dir build --output-on-failure`（85 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/悬浮球降帧判定/默认文件名/路径出口/预置 JSON 纯函数/托管任务升级等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
+  - 测试：`ctest -C Release --test-dir build --output-on-failure`（80 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/托管任务升级等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/GoodyBox.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
@@ -68,6 +68,11 @@
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-087 删悬浮球 + DSH 热键收简 Ctrl+G（用户裁定）
+- **执行智能体**：Agent_20261130202200
+- **结果**：✅ 球三件+DesktopStack Z 序协调器+心跳消费链（ExternalSyncWatcher 信号段）+设置卡+五个球用例（-193 行测试）全删；热键 Ctrl+Alt+G→Ctrl+G 固定常量（无自定义 UI，ini 遗留 hotkey* 键不读；全局探测无占用）；mcp.heartbeat 写入与 goody_vk 字段保留（协议身份）；编译 0 警告 ctest 绿（85→80 用例）；GoodyBox.exe 重链待旧进程托盘退出
+- **相关坑**：— ｜ 用户批注：「悬浮球没啥用，就是一个DSH入口」→ 删球留热键；心跳光效一并放弃（选项裁决）
 
 ### T-086 品牌改名 PopTools → GoodyBox（全套品牌 + 数据身份钉住）
 - **执行智能体**：Agent_20261130172614
@@ -133,8 +138,8 @@
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
-**Phase 1 真机回归（build/Release 已重建 ✅ 2026-11-30，仅剩真机验证）**
-- 改名收尾时全新重建已含 Phase 1/2（ctest 绿）——启动 build/Release/GoodyBox.exe（开发实例首跑需重填 API Key）验证：悬浮球/唤起/四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（85 槽单测已兜底代码层）
+**Phase 1 真机回归 + T-087 删球验证（build/Release 已重建 ✅ 2026-11-30，仅剩真机验证）**
+- 现行 build/Release 含 Phase 1/2 + T-087 删球（GoodyBox.exe 重链待旧进程托盘退出后补）——验证：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（80 槽单测已兜底代码层；API Key 已随安装版 ini 迁入，无需重填）
 
 **T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
@@ -299,6 +304,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 21:05 | Agent_20261130202200 | 头部 / 快照(描述/dsh 流程/ui 库/测试数/构建命令) / 历史任务(T-087) / 当前任务(回归块) / 台账 / src 全域删码（球三件+DesktopStack+心跳链+设置卡）/ tests（五用例删）/ README 六处 / DshSetupWizard 文案 | T-087 删悬浮球+热键收简 Ctrl+G（用户批注裁定；AskUserQuestion 两答：Ctrl+G/心跳放弃）；mcp goody_vk 字段保留值改常量 | 编译 0 警告 ctest 绿 80 用例；GoodyBox.exe 重链待进程退出 |
 | 2026-11-30 20:42 | Agent_20261130202200 | 移交备忘①⑦ / 头部 / 台账 / 本机（静默卸载 D:\PopTools + 删悬空自启键 + 拉起 dev 实例） | 用户批注裁定：卸载安装版、拉起项目——ini 原样复制保全 API Key（未读内容）；D:\PopTools 全清；GoodyBox.exe 运行验证 + dsh patch 自动指新根目录 exe | 快照/移交备忘同步安装版退场与 dshHome=~/.dsh 口径 |
 | 2026-11-30 20:30 | Agent_20261130202200 | 头部 / 快照(29行exe名/44 dist/64 当前状态/移交备忘①⑦) / 当前任务(Phase 1 回归块) / 台账 / README+src 注释(8 处 exe 名漏网) / 远程接线与推送 / build/ 全新重建 | T-086 收尾：origin→cyling250/goodybox 推 master+8 tags；旧仓已删（v0.6.0 Release 随之消失）；build/ 随根目录改名消失后全新重建，首次含 Phase 1/2 | 0 编译警告 ctest 绿；开发实例 ini 待重填 API Key；重出包待用户决策 |
 | 2026-11-30 18:40 | Agent_20261130172614 | 头部 / 快照(项目名称/packaging/build/命令/移交备忘⑦) / 历史任务(T-086) / 台账 / 全仓品牌 sweep（CMake/src/iss/scripts/tests/README，31 文件） / packaging 两文件 git mv / git remote 移除 | T-086 品牌改名 PopTools→GoodyBox：exe/iss/文案全套 + 数据身份 pin + 托管标记兼容 + prompt v3，提交 60b8e40 | 0 警告 ctest 85 槽全绿；实机 dsh 已装自启、patch 自动刷新 |

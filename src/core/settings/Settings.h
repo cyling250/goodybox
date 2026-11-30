@@ -88,19 +88,9 @@ public:
     bool monitorOcrSnapshot() const;
     void setMonitorOcrSnapshot(bool on);
 
-    // ---- DeepSeek Harness（内置大模型助手） ----
-    // 呼出热键（默认 Ctrl+Alt+G：VK_G=0x47, MOD_CONTROL|MOD_ALT=0x0003）
-    quint32 dshHotKeyVk() const;
-    quint32 dshHotKeyModifiers() const;
-    void setDshHotKey(quint32 vk, quint32 modifiers);
-    // 桌面悬浮球（T-050 阶段一）：显示开关与记忆位置。位置为 "x,y" 字符串
-    //（空 = 未记忆，取默认屏幕右上角；解析/钳制逻辑在 ui/dsh/DshBallLogic.h）
-    bool dshBallEnabled() const;
-    void setDshBallEnabled(bool on);
-    QString dshBallPos() const;
-    void setDshBallPos(const QString &xy);
-
     // ---- dsh 常驻服务（T-074：dsh 原样移植，旧 Goody 对话界面的替代） ----
+    // 呼出热键已随「删球留热键」裁决（用户 2026-11-30）固定为 Ctrl+G，
+    // 常量在 DshModule（无自定义 UI，ini 遗留 dsh/hotkey* 键不再读）
     // DeepSeek API Key：本机 ini [dsh] apiKey（DshRuntime 经启动环境注入
     // DEEPSEEK_API_KEY——dsh 官方 sidecar 供 Key 路径）；不入仓库
     // dsh 常驻窗几何（base64 序列化；空 = 未记忆，取默认尺寸）

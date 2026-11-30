@@ -306,66 +306,8 @@ void Settings::setMonitorOcrSnapshot(bool on)
 }
 
 // ---- DeepSeek Harness ----
-
-
-quint32 Settings::dshHotKeyVk() const
-{
-    const quint32 vk = m_s.value("dsh/hotkeyVk", m_s.value("assistant/hotkeyVk",
-        0x47 /* G */)).toUInt(); // 键名迁移 fallback（T-078 goody→dsh）
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x47;
-}
-
-quint32 Settings::dshHotKeyModifiers() const
-{
-    const quint32 mod = m_s.value("dsh/hotkeyMod", m_s.value("assistant/hotkeyMod",
-        0x0003 /* MOD_CONTROL|MOD_ALT */)).toUInt(); // 键名迁移 fallback
-    if (!validHotkeyModifiers(mod)) {
-        qWarning("Settings: 非法热键修饰键 dsh/hotkeyMod=0x%x，回退默认", mod);
-        return 0x0003;
-    }
-    return mod;
-}
-
-void Settings::setDshHotKey(quint32 vk, quint32 modifiers)
-{
-    m_s.setValue("dsh/hotkeyVk", vk);
-    m_s.setValue("dsh/hotkeyMod", modifiers);
-    syncChecked();
-}
-
-// T-050：桌面悬浮球开关（默认开）与记忆位置（"x,y"；空 = 未记忆，
-// 取屏幕右上角默认位；解析/钳制逻辑在 ui/dsh/DshBallLogic.h）
-bool Settings::dshBallEnabled() const
-{
-    return m_s.value("dsh/ballEnabled", m_s.value("assistant/ballEnabled", true))
-        .toBool(); // 键名迁移 fallback
-}
-
-void Settings::setDshBallEnabled(bool on)
-{
-    m_s.setValue("dsh/ballEnabled", on);
-    syncChecked();
-}
-
-QString Settings::dshBallPos() const
-{
-    // 兼容两种磁盘形态：应用写入的 QString("x,y")（IniFormat 落盘带引号）
-    // 与手改 ini 未加引号的 "x,y"——后者会被 IniFormat 按逗号裂成
-    // QStringList，直接 toString() 得空串（实测踩坑），此处合回 "x,y"
-    const QVariant v = m_s.value("dsh/ballPos",
-        m_s.value("assistant/ballPos", QString())); // 键名迁移 fallback
-    if (v.metaType().id() == QMetaType::QStringList) {
-        const QStringList parts = v.toStringList();
-        return parts.size() == 2 ? parts.join(QLatin1Char(',')) : QString();
-    }
-    return v.toString();
-}
-
-void Settings::setDshBallPos(const QString &xy)
-{
-    m_s.setValue("dsh/ballPos", xy);
-    syncChecked();
-}
+// 呼出热键已固定 Ctrl+G（常量在 DshModule）；悬浮球键（dsh/ballEnabled、
+// dsh/ballPos）已随「删球留热键」裁决退役，ini 遗留键不再读
 
 // T-074 M2.5：MCP 服务器进程改写 ini 后触发（ExternalSyncWatcher → dirty 文件）。
 // QSettings 的 sync 会把磁盘上的外部变更合并进本实例，随后各 getter 读到新值

@@ -45,8 +45,6 @@
 #include "core/translation/Translator.h"
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
-#include "ui/dsh/DshBallLogic.h"
-#include "ui/dsh/DshBallFx.h" // fxIdle 空闲判定纯函数用例（批 8 降帧）
 #include "ui/capture/OutputController.h" // 保存默认文件名纯逻辑用例
 
 #include <QCoreApplication>
@@ -993,12 +991,6 @@ private slots:
         s.setSelectionTranslateHotKey(0x58, 0x10 /* 未知位 */);
         QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0007));
 
-        s.setDshHotKey(0x47, 0x0003);
-        QCOMPARE(s.dshHotKeyModifiers(), quint32(0x0003));
-        s.setDshHotKey(0x47, 0x8 /* MOD_WIN 单独使用合法 */);
-        QCOMPARE(s.dshHotKeyModifiers(), quint32(0x8));
-        s.setDshHotKey(0x47, 0x4000 /* MOD_NOREPEAT 等未知位 */);
-        QCOMPARE(s.dshHotKeyModifiers(), quint32(0x0003));
     }
 
     // ---- ActivityStore：JSONL 落盘 / meta 首建 / 保留期清理 ----
@@ -1249,159 +1241,6 @@ private slots:
         QFile auditFile2(dayDir + QStringLiteral("/audit.jsonl"));
         QVERIFY(auditFile2.open(QIODevice::ReadOnly));
         QVERIFY(auditFile2.readAll().contains(QByteArray("\"ts\":1")));
-    }
-
-    // ---- Settings：悬浮球键默认值/往返 + 手改 ini 未引号列表容错（T-050） ----
-    void settings_ball_keys_and_unquoted_tolerance()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString ini = dir.filePath("settings_ball.ini");
-        {
-            Settings s(ini);
-            QVERIFY(s.dshBallEnabled()); // 默认开
-            QVERIFY(s.dshBallPos().isEmpty()); // 默认无记忆位
-            s.setDshBallEnabled(false);
-            s.setDshBallPos(dshball::ballPosToString(QPoint(123, -456)));
-        }
-        {
-            Settings s(ini);
-            QVERIFY(!s.dshBallEnabled());
-            QCOMPARE(dshball::ballPosFromString(s.dshBallPos()),
-                     QPoint(123, -456));
-        }
-        // 手改 ini 未加引号："ballPos=123,-456"（无引号）会被 IniFormat 按
-        // 逗号裂成 QStringList，直接 toString() 得空串（实测踩坑 P-0xx）——
-        // 读取端须把双元素列表合回 "x,y" 字符串
-        {
-            QFile f(ini);
-            QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
-            QByteArray content = f.readAll();
-            f.close();
-            content.replace("ballPos=\"123,-456\"", "ballPos=123,-456");
-            QVERIFY(content.contains("ballPos=123,-456")); // 替换确实命中引号形态
-            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
-            f.write(content);
-            f.close();
-        }
-        Settings s(ini);
-        QCOMPARE(dshball::ballPosFromString(s.dshBallPos()), QPoint(123, -456));
-        // 非双元素的手改坏列表 → 仍回落空串（不崩不误用）
-        {
-            QFile f(ini);
-            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
-            f.write("[assistant]\nballPos=1,2,3\n");
-            f.close();
-        }
-        Settings s3(ini);
-        QVERIFY(s3.dshBallPos().isEmpty());
-    }
-
-    // ---- DshBallLogic：点击/拖动判别状态机（T-050，注入位移） ----
-    void goody_ball_gesture_click_vs_drag()
-    {
-        using dshball::Gesture;
-        using dshball::GestureClassifier;
-
-        // 按下未动 → 单击
-        GestureClassifier g;
-        g.beginPress(QPoint(100, 100));
-        QVERIFY(!g.dragging());
-        QCOMPARE(g.endRelease(), Gesture::Click);
-
-        // 未按松开 / 重复松开 → None（无按下语义）
-        QCOMPARE(g.endRelease(), Gesture::None);
-        g.addMove(QPoint(200, 200)); // 空闲态移动安全无操作
-        QCOMPARE(g.endRelease(), Gesture::None);
-
-        // 微动（≤6px 曼哈顿距离）仍判单击
-        g.beginPress(QPoint(0, 0));
-        g.addMove(QPoint(2, 3)); // 5 ≤ 6
-        g.addMove(QPoint(1, 2)); // 相对按下点 3 ≤ 6
-        QVERIFY(!g.dragging());
-        QCOMPARE(g.endRelease(), Gesture::Click);
-
-        // 阈值边界：恰好 6px 单击，7px 拖动
-        g.beginPress(QPoint(0, 0));
-        g.addMove(QPoint(6, 0));
-        QCOMPARE(g.endRelease(), Gesture::Click);
-        g.beginPress(QPoint(0, 0));
-        g.addMove(QPoint(7, 0));
-        QVERIFY(g.dragging());
-        QCOMPARE(g.endRelease(), Gesture::Drag);
-
-        // 拖动跟手：totalDelta 随注入移动推进
-        g.beginPress(QPoint(0, 0));
-        g.addMove(QPoint(4, 4)); // 8 > 6：闩锁
-        g.addMove(QPoint(20, 15));
-        QCOMPARE(g.totalDelta(), QPoint(20, 15));
-        QCOMPARE(g.endRelease(), Gesture::Drag);
-
-        // 闩锁语义：拖动后回落到按下点附近仍判拖动（不因终点≈起点改判单击）
-        g.beginPress(QPoint(50, 50));
-        g.addMove(QPoint(60, 50));
-        QVERIFY(g.dragging());
-        g.addMove(QPoint(50, 50));
-        QVERIFY(g.dragging());
-        QCOMPARE(g.endRelease(), Gesture::Drag);
-    }
-
-    // ---- DshBallLogic：位置钳制（注入屏幕矩形，T-050） ----
-    void goody_ball_pos_clamp()
-    {
-        const QSize sz(52, 52);
-        const QList<QRect> screens{QRect(0, 0, 1920, 1040), QRect(1920, 0, 1920, 1080)};
-
-        // 屏内原样保留
-        QCOMPARE(dshball::clampBallPos(QPoint(100, 100), sz, screens), QPoint(100, 100));
-        // 第二屏归属（球中心在 1920..3840）且未越界 → 原样
-        QCOMPARE(dshball::clampBallPos(QPoint(2000, 500), sz, screens), QPoint(2000, 500));
-        // 第二屏右越界 → 钳回第二屏右缘内（不跳回第一屏）
-        QCOMPARE(dshball::clampBallPos(QPoint(3800, 500), sz, screens),
-                 QPoint(1920 + 1920 - 52, 500));
-        // 下越界 → 钳回第一屏底缘内
-        QCOMPARE(dshball::clampBallPos(QPoint(100, 2000), sz, screens),
-                 QPoint(100, 1040 - 52));
-        // 上/左负越界 → 钳回 ≥ 屏左上
-        QCOMPARE(dshball::clampBallPos(QPoint(-30, -8), sz, screens), QPoint(0, 0));
-        // 完全离屏 → 最近屏钳制
-        QCOMPARE(dshball::clampBallPos(QPoint(-500, -500), sz, screens), QPoint(0, 0));
-        // 负坐标屏（显示器在主屏左侧）同样成立
-        const QList<QRect> leftScreens{QRect(-1920, 0, 1920, 1040)};
-        QCOMPARE(dshball::clampBallPos(QPoint(-1900, 100), sz, leftScreens),
-                 QPoint(-1900, 100));
-        // 屏表为空（异常环境）原样返回
-        QCOMPARE(dshball::clampBallPos(QPoint(9, 9), sz, {}), QPoint(9, 9));
-
-        // 默认位：可用区右上角内缩 12px，整球落在可用区内（不遮任务栏）
-        const QRect avail(0, 0, 1920, 1040);
-        const QPoint def = dshball::defaultBallPos(avail, sz);
-        QCOMPARE(def, QPoint(1920 - 52 - 12, 12));
-        QVERIFY(avail.contains(QRect(def, sz)));
-    }
-
-    // ---- DshBallLogic：dsh/ballPos "x,y" 字符串往返（T-050） ----
-    void goody_ball_pos_string_roundtrip()
-    {
-        bool ok = false;
-        // 正/负坐标往返无损
-        const QPoint p1(123, -456);
-        QCOMPARE(dshball::ballPosFromString(dshball::ballPosToString(p1), &ok), p1);
-        QVERIFY(ok);
-        // 周边空格容忍（手改 ini 常见）
-        const QPoint p2 = dshball::ballPosFromString(QStringLiteral(" 10 , 20 "), &ok);
-        QVERIFY(ok);
-        QCOMPARE(p2, QPoint(10, 20));
-        // 坏值：空串/缺字段/非数字/多余字段 → isNull + ok=false（调用方回落默认位）
-        ok = true;
-        QVERIFY(dshball::ballPosFromString(QString(), &ok).isNull());
-        QVERIFY(!ok);
-        QVERIFY(dshball::ballPosFromString(QStringLiteral("12"), &ok).isNull());
-        QVERIFY(!ok);
-        QVERIFY(dshball::ballPosFromString(QStringLiteral("a,b"), &ok).isNull());
-        QVERIFY(!ok);
-        QVERIFY(dshball::ballPosFromString(QStringLiteral("1,2,3"), &ok).isNull());
-        QVERIFY(!ok);
     }
 
     // ---- SnapshotOcrPipeline::consumeBaselineAdded：基线消费
@@ -2550,38 +2389,6 @@ private slots:
         QVERIFY(now.startsWith(QStringLiteral("GoodyBox_")));
         QVERIFY(now.endsWith(QStringLiteral(".png")));
         QCOMPARE(now.length(), 28);
-    }
-
-    void dshball_fx_idle_predicate()
-    {
-        // ---- DshBallFx::fxIdle：空闲降帧三条件判定（批 8，纯函数） ----
-        // 完全空闲：无 working、无 hover、无磁吸目标 → 空闲（可降 5fps）
-        DshBallFxState fx;
-        QVERIFY(fxIdle(fx));
-
-        // working 态（呼吸/极光加速）→ 非空闲
-        fx.working = true;
-        QVERIFY(!fxIdle(fx));
-        fx.working = false;
-
-        // hover 态（悬停放大/波光）→ 非空闲
-        fx.hover = true;
-        QVERIFY(!fxIdle(fx));
-        fx.hover = false;
-
-        // 磁吸目标（接线侧写入非零偏移）→ 非空闲；x/y 任一非零即非空闲
-        fx.magnetTargetX = 1.5;
-        QVERIFY(!fxIdle(fx));
-        fx.magnetTargetX = 0.0;
-        fx.magnetTargetY = -2.0;
-        QVERIFY(!fxIdle(fx));
-        fx.magnetTargetY = 0.0;
-        QVERIFY(fxIdle(fx));
-
-        // 组合态：working 与磁吸同时存在仍非空闲（条件是 AND 不是 OR）
-        fx.working = true;
-        fx.magnetTargetX = 0.5;
-        QVERIFY(!fxIdle(fx));
     }
 };
 

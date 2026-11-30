@@ -478,7 +478,9 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                                             // 划词翻译热键（原误标 pin_vk；贴图热键 F3 是
                                             // PinModule 硬编码，Settings 里无此配置）
                                             {"selection_translate_vk", double(s.selectionTranslateHotKeyVk())},
-                                            {"goody_vk", double(s.dshHotKeyVk())}});
+                                            // goody_vk：dsh 唤起热键已固定 Ctrl+G（T-087 常量，
+                                            // Settings 无此配置；字段名沿用=协议身份）
+                                            {"goody_vk", 0x47 /* G */}});
                 *out = McpToolResult{QJsonObject{{"ok", true}, {"settings", out2}}, false};
                 return true;
             }));
@@ -704,7 +706,7 @@ bool runDomainTool(const QString &monitorBaseDir, const QString &dataRoot,
     return false; // 未命中 → 协议层回落核心工具（命中前不动 *out）
 }
 
-// 心跳触碰：tools/call 每次调用（ExternalSyncWatcher → 悬浮球呼吸）
+// 心跳触碰：tools/call 每次调用（协议身份保留；进程内呼吸消费随悬浮球退役）
 void touchMcpHeartbeat(const QString &dataRoot)
 {
     QFile f(dataRoot + QStringLiteral("/mcp.heartbeat"));

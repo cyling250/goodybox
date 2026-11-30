@@ -29,10 +29,9 @@ if(WIN32)
 endif()
 target_include_directories(poptools_ui_theming PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-# ---- 共享窗口技术（贴桌 Z 序协调器 + 桌面表面注入通道 T-059） ----
+# ---- 共享窗口技术（桌面表面注入通道 T-059；贴桌 Z 序协调器 DesktopStack
+# 已随悬浮球退役删除——其唯一消费者是球） ----
 add_library(poptools_ui_shared STATIC
-    shared/DesktopStack.cpp
-    shared/DesktopStack.h
     shared/DesktopSharedCanvas.cpp
     shared/DesktopSharedCanvas.h
     shared/DesktopSurfaceHost.cpp
@@ -123,14 +122,9 @@ target_link_libraries(poptools_ui_translate PUBLIC
 )
 target_include_directories(poptools_ui_translate PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-# ---- DeepSeek Harness 悬浮球（T-074：对话窗已切 dsh 常驻窗 poptools_ui_dsh，
-# 旧聊天窗全家退役；球保留为唯一唤起入口） ----
+# ---- DeepSeek Harness 安装向导（T-083；悬浮球三件已随「删球留热键」
+# 裁决退役，本库只剩向导，库名沿用） ----
 add_library(poptools_ui_dsh STATIC
-    dsh/DshFloatingBall.cpp
-    dsh/DshFloatingBall.h
-    dsh/DshBallLogic.h
-    dsh/DshBallFx.cpp
-    dsh/DshBallFx.h
     dsh/DshSetupWizard.cpp
     dsh/DshSetupWizard.h
 )

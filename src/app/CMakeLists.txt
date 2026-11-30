@@ -89,7 +89,7 @@ target_link_libraries(poptools_module_activitymonitor PUBLIC
     poptools_app_infra
 )
 
-# ---- 功能模块：DeepSeek Harness 后台服务（悬浮球+热键+桌面端唤起） ----
+# ---- 功能模块：DeepSeek Harness 后台服务（热键+桌面端唤起；悬浮球已退役） ----
 add_library(poptools_module_dsh STATIC
     modules/DshModule.cpp
     modules/DshModule.h

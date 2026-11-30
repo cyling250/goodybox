@@ -118,7 +118,6 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     const std::initializer_list<QWidget *> instantControls = {
         m_formatCombo, m_urlEdit, m_keyEdit, m_modelEdit, m_domainEdit, m_termsEdit,
         m_dirEdit, m_monEnabledSwitch, m_monOcrSwitch, m_monIdleSpin, m_monRetentionSpin,
-        m_gdyBallSwitch,
         m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch, m_calGlassSwitch,
         m_calGuideSwitch, m_calListSwitch, m_calFontSpin,
     };
@@ -190,9 +189,8 @@ void SettingsDialog::commitSettings()
     s.setMonitorOcrSnapshot(m_monOcrSwitch->isChecked());
     s.setMonitorIdleThresholdSec(m_monIdleSpin->value());
     s.setMonitorRetentionDays(m_monRetentionSpin->value());
-    // Goody 模型/权限/总结配置已随 dsh 常驻服务交由其自身设置管理（T-074），
-    // 此页只写悬浮球开关
-    s.setDshBallEnabled(m_gdyBallSwitch->isChecked());
+    // Goody 模型/权限/总结配置已随 dsh 常驻服务交由其自身设置管理（T-074）；
+    // 悬浮球开关已随球退役，本页无 dsh 写盘项
     s.endBatch(); // 批量写收口：一次整 INI sync（其后日历 JSON 与广播不变）
 
     // 桌面日历：load→改→save 只覆写本页暴露的 7 个字段；几何(x/y/width/height)
@@ -556,7 +554,7 @@ QWidget *SettingsDialog::buildMonitorPage()
 }
 
 // DeepSeek Harness页（T-074 改造）：对话/模型/权限/总结已整体交由 dsh 常驻服务
-//（其设置在 dsh 界面自身的管理页），此处只留悬浮球开关与打开入口
+//（其设置在 dsh 界面自身的管理页），此处只留打开入口（悬浮球开关随球退役）
 QWidget *SettingsDialog::buildGoodyPage()
 {
     auto *page = newPage(QStringLiteral("DeepSeek Harness"));
@@ -568,7 +566,7 @@ QWidget *SettingsDialog::buildGoodyPage()
     lay->addWidget(openGroup);
     auto *openCard = new SettingCard(
         QStringLiteral("打开 DeepSeek Harness"),
-        QStringLiteral("呼出方式：Ctrl+Alt+G、桌面悬浮球单击，或点右侧按钮。"
+        QStringLiteral("呼出方式：Ctrl+G，或点右侧按钮。"
                        "模型与权限等在管家的设置页内配置"), page);
     auto *openBtn = new QPushButton(QStringLiteral("打开"), openCard);
     connect(openBtn, &QPushButton::clicked, this, [this] {
@@ -577,17 +575,6 @@ QWidget *SettingsDialog::buildGoodyPage()
     });
     openCard->setTrailingWidget(openBtn);
     openGroup->addCard(openCard);
-
-    // ---- 桌面悬浮球（T-050） ----
-    auto *ballGroup = new SettingCardGroup(QStringLiteral("桌面悬浮球"), page);
-    lay->addWidget(ballGroup);
-    auto *ballCard = new SettingCard(
-        QStringLiteral("在桌面显示 DeepSeek Harness 悬浮球"),
-        QStringLiteral("单击打开对话，可拖动并记忆位置；DeepSeek Harness 工作时呼吸光效提示"), page);
-    m_gdyBallSwitch = new ToggleSwitch(ballCard);
-    m_gdyBallSwitch->setChecked(Settings::instance().dshBallEnabled());
-    ballCard->setTrailingWidget(m_gdyBallSwitch);
-    ballGroup->addCard(ballCard);
 
     lay->addWidget(makeHint(QStringLiteral(
         "后台服务随 GoodyBox 常驻运行：关闭管家窗口只是回到托盘，"

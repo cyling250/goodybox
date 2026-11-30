@@ -206,7 +206,7 @@ int main(int argc, char *argv[])
             const QString name = params.value(QStringLiteral("name")).toString();
             const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
             bool isError = false;
-            // 心跳：悬浮球呼吸绑定 agent 工具调用（与 dispatchTool 同口径）
+            // 心跳：协议身份写入，绑定 agent 工具调用（与 dispatchTool 同口径）
             poptools::touchMcpHeartbeat(poptools::Paths::dataRoot());
             const QJsonObject payload = dispatchTool(name, args, &isError);
             // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
