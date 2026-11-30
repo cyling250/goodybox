@@ -51,7 +51,7 @@ public:
     void setHiddenAll(bool hidden);
 
     // 新建托管盒的默认目录：%LOCALAPPDATA%\PopTools\box\boxes\<name>[-2]
-    static QString dataDir();   // %LOCALAPPDATA%\PopTools\box
+    static QString dataDir();   // %LOCALAPPDATA%\PopTools\box（唯一出口 Paths::boxDir）
     static QString storePath(); // ...\boxes.json
     static QString managedDirFor(const QString &name); // 重名自动 -2 顺延
     static void setDataDirOverride(const QString &dir); // 单测注入

@@ -12,8 +12,8 @@
 #include <QDateTime>
 #include <QThreadPool>
 
+#include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
-#include <QStandardPaths>
 
 // ============================================================
 // 贴图窗口（F3）：置顶悬浮显示截图，支持拖动 / 滚轮缩放 /
@@ -146,9 +146,7 @@ void PinWindow::saveHistoryCopy()
     const QImage img = m_pixmap.toImage();
     if (img.isNull())
         return;
-    const QString dataRoot =
-        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const QString monthDir = dataRoot + QStringLiteral("/captures/")
+    const QString monthDir = Paths::capturesDir() + QStringLiteral("/")
                              + QDateTime::currentDateTime().toString("yyyy-MM");
     const QString path = QDir(monthDir).filePath(
         QStringLiteral("Shot_%1.png")

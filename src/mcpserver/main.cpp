@@ -21,6 +21,7 @@
 #include "McpTools.h"
 
 #include "core/ocr/RapidOcrService.h"
+#include "core/paths/Paths.h"
 
 #include <QGuiApplication>
 #include <QEventLoop>
@@ -29,7 +30,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
-#include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
 
@@ -86,31 +86,29 @@ int main(int argc, char *argv[])
     auto dispatchTool = [&](const QString &name, const QJsonObject &args,
                             bool *isError) -> QJsonObject {
         using namespace poptools;
-        const QString dataRoot =
-            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        const QString dataRoot = Paths::dataRoot();
         *isError = false;
         // M2.5 域工具优先（日历/活动设置/收纳盒/翻译/系统/上下文管理）
         {
             poptools::McpToolResult domainResult;
-            if (runDomainTool(dataRoot + QStringLiteral("/monitor"), dataRoot, name, args,
+            if (runDomainTool(Paths::monitorDir(), dataRoot, name, args,
                               &domainResult))
                 return wrapPayload(domainResult, isError);
         }
         if (name == QLatin1String("poptools_activity_daily"))
-            return wrapPayload(
-                runActivityDaily(dataRoot + QStringLiteral("/monitor"), args), isError);
+            return wrapPayload(runActivityDaily(Paths::monitorDir(), args), isError);
         if (name == QLatin1String("poptools_write_daily_digest"))
             return wrapPayload(
-                runWriteDailyDigest(dataRoot + QStringLiteral("/dsh"), args), isError);
+                runWriteDailyDigest(Paths::digestDir(), args), isError);
         if (name == QLatin1String("poptools_read_daily_digest"))
             return wrapPayload(
-                runReadDailyDigest(dataRoot + QStringLiteral("/dsh"), args), isError);
+                runReadDailyDigest(Paths::digestDir(), args), isError);
         if (name == QLatin1String("poptools_write_monthly_digest"))
             return wrapPayload(
-                runWriteMonthlyDigest(dataRoot + QStringLiteral("/dsh"), args), isError);
+                runWriteMonthlyDigest(Paths::digestDir(), args), isError);
         if (name == QLatin1String("poptools_read_monthly_digest"))
             return wrapPayload(
-                runReadMonthlyDigest(dataRoot + QStringLiteral("/dsh"), args), isError);
+                runReadMonthlyDigest(Paths::digestDir(), args), isError);
         if (name == QLatin1String("poptools_capture_screenshot"))
             return wrapPayload(runCaptureScreenshot(args), isError);
 
@@ -208,10 +206,8 @@ int main(int argc, char *argv[])
             const QString name = params.value(QStringLiteral("name")).toString();
             const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
             bool isError = false;
-            // 心跳：悬浮球呼吸绑定 agent 工具调用（handleMessage 作用域无
-            // dataRoot，就地取 AppLocalDataLocation——与 dispatchTool 同口径）
-            poptools::touchMcpHeartbeat(QStandardPaths::writableLocation(
-                QStandardPaths::AppLocalDataLocation));
+            // 心跳：悬浮球呼吸绑定 agent 工具调用（与 dispatchTool 同口径）
+            poptools::touchMcpHeartbeat(poptools::Paths::dataRoot());
             const QJsonObject payload = dispatchTool(name, args, &isError);
             // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
             QJsonObject contentBlock;

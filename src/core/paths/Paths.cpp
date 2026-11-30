@@ -1,0 +1,61 @@
+#include "Paths.h"
+
+#include <QDir>
+#include <QStandardPaths>
+
+namespace poptools {
+
+namespace {
+QString g_dataRootOverride; // 单测重定向（非线程安全；数据路径仅主线程访问）
+}
+
+// 单层 env 口径共享基（calendar/box 历史同源）：%LOCALAPPDATA%，缺失回退家目录
+static QString envDataBase()
+{
+    QString base = qEnvironmentVariable("LOCALAPPDATA");
+    if (base.isEmpty())
+        base = QDir::homePath();
+    return base;
+}
+
+QString Paths::dataRoot()
+{
+    if (!g_dataRootOverride.isEmpty())
+        return g_dataRootOverride;
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+}
+
+QString Paths::monitorDir() { return dataRoot() + QStringLiteral("/monitor"); }
+
+QString Paths::capturesDir() { return dataRoot() + QStringLiteral("/captures"); }
+
+QString Paths::digestDir() { return dataRoot() + QStringLiteral("/dsh"); }
+
+QString Paths::dshSetupDir() { return dataRoot() + QStringLiteral("/dsh-setup"); }
+
+QString Paths::probeDir() { return dataRoot() + QStringLiteral("/probe"); }
+
+QString Paths::calendarDir()
+{
+    // absolutePath() 归一正斜杠——与 CalendarSettings::dataDir() 历史
+    // absolutePath 结果逐字符一致（收口不改值）
+    return QDir(envDataBase() + QStringLiteral("/PopTools/calendar")).absolutePath();
+}
+
+QString Paths::boxDir()
+{
+    // 与 BoxCatalog::dataDir() 历史拼法逐字符一致（收口不改值）
+    return QDir::fromNativeSeparators(envDataBase()) + QStringLiteral("/PopTools/box");
+}
+
+QString Paths::dshHome()
+{
+    return QDir::home().filePath(QStringLiteral(".dsh"));
+}
+
+void Paths::setDataRootOverride(const QString &dir)
+{
+    g_dataRootOverride = dir;
+}
+
+} // namespace poptools

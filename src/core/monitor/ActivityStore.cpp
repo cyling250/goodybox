@@ -8,7 +8,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QStandardPaths>
+#include "core/paths/Paths.h"
 #include <QThread>
 #include <QTimer>
 
@@ -135,13 +135,10 @@ private:
 // ============================================================
 // 主线程侧：缓冲 + 定时移交
 // ============================================================
-// baseDir 空则取 AppLocalDataLocation/monitor；定时器只建不启（start 统一拉起）
+// baseDir 空则取 Paths::monitorDir()；定时器只建不启（start 统一拉起）
 ActivityStore::ActivityStore(const QString &baseDir, QObject *parent)
     : QObject(parent)
-    , m_baseDir(baseDir.isEmpty()
-                    ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-                          + QStringLiteral("/monitor")
-                    : baseDir)
+    , m_baseDir(baseDir.isEmpty() ? Paths::monitorDir() : baseDir)
 {
     m_timer = new QTimer(this);
     m_timer->setInterval(kFlushIntervalMs);

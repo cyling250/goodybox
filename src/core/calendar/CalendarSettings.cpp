@@ -1,5 +1,7 @@
 #include "CalendarSettings.h"
 
+#include "core/paths/Paths.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -24,10 +26,7 @@ QString CalendarSettings::dataDir()
             QDir().mkpath(dir.absolutePath());
         return dir.absolutePath();
     }
-    QString base = qEnvironmentVariable("LOCALAPPDATA");
-    if (base.isEmpty())
-        base = QDir::homePath();
-    QDir dir(base + QStringLiteral("/PopTools/calendar"));
+    QDir dir(Paths::calendarDir()); // 口径唯一出口（收口不改值，单层 env 历史口径）
     if (!dir.exists())
         QDir().mkpath(dir.absolutePath());
     return dir.absolutePath();

@@ -10,7 +10,7 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QProcess>
-#include <QStandardPaths>
+#include "core/paths/Paths.h"
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
@@ -84,9 +84,7 @@ void DshDesktopSetupService::setTargetExe(const QString &exe)
 
 QString DshDesktopSetupService::setupDir() const
 {
-    // P-067：AppLocalDataLocation 是 org/app 双层（PopTools/PopTools）
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-           + QStringLiteral("/dsh-setup");
+    return Paths::dshSetupDir();
 }
 
 QString DshDesktopSetupService::partPath() const

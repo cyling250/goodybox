@@ -33,7 +33,7 @@ public:
 
     QRect rect() const { return QRect(x, y, width, height); }
 
-    static QString dataDir();      // %LOCALAPPDATA%\PopTools\calendar
+    static QString dataDir();      // %LOCALAPPDATA%\PopTools\calendar（唯一出口 Paths::calendarDir）
     static QString settingsPath(); // ...\settings.json
     static QString tasksPath();    // ...\tasks.json
     // 数据目录重定向（单测注入 QTemporaryDir 用；空串 = 恢复默认路径）

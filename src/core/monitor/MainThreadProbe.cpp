@@ -9,7 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStandardPaths>
+#include "core/paths/Paths.h"
 #include <QSysInfo>
 #include <QThread>
 
@@ -285,8 +285,7 @@ MainThreadProbe::MainThreadProbe()
         return c.QuadPart;
     }();
 
-    // 落盘线程：AppLocalDataLocation/probe/（P-067 勘误后为
-    // %LOCALAPPDATA%\PopTools\PopTools\probe\）
+    // 落盘线程：Paths::probeDir()（即 %LOCALAPPDATA%\PopTools\PopTools\probe\）
     ProbeWriterThread::Meta meta;
     meta.qpcFreq = m_qpcFreq;
     {
@@ -303,8 +302,7 @@ MainThreadProbe::MainThreadProbe()
         meta.exePath = QString::fromWCharArray(path, int(n));
     }
     meta.pid = GetCurrentProcessId();
-    meta.dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-               + QStringLiteral("/probe");
+    meta.dir = Paths::probeDir();
     meta.host = QSysInfo::prettyProductName();
 
     auto *writer = new ProbeWriterThread(this, std::move(meta));

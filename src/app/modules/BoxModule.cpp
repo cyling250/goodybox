@@ -1,6 +1,7 @@
 #include "BoxModule.h"
 
 #include "app/AppServices.h"
+#include "core/paths/Paths.h"
 #include "ui/box/BoxManagerDialog.h"
 #include "ui/box/BoxPanel.h"
 
@@ -8,7 +9,6 @@
 #include <QFileSystemWatcher>
 #include <QFileInfo>
 #include <QObject>
-#include <QStandardPaths>
 #include <QTimer>
 
 #include <algorithm>
@@ -43,8 +43,7 @@ void BoxModule::init(AppServices &services)
     // T-074 M2.5：MCP 服务器（dsh agent）改写 boxes.json 后 touch box.dirty →
     // 实时重载（收纳盒目录/新增/解绑立即上屏；AI 整理桌面免重启）
     {
-        const QString dataRoot =
-            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        const QString dataRoot = Paths::dataRoot();
         auto *watcher = new QFileSystemWatcher(this);
         if (QDir(dataRoot).exists())
             watcher->addPath(dataRoot);

@@ -69,6 +69,8 @@ add_library(poptools_core STATIC
     monitor/UiaTextReader.h
     ocr/RapidOcrService.cpp
     ocr/RapidOcrService.h
+    paths/Paths.cpp
+    paths/Paths.h
     settings/Settings.cpp
     settings/Settings.h
     update/UpdateChecker.cpp

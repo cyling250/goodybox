@@ -19,6 +19,7 @@
 #include "../AppServices.h"
 #include "core/calendar/CalendarSettings.h"
 #include "core/hotkey/GlobalHotKey.h"
+#include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 #include "ui/dsh/DshBallLogic.h"
 #include "ui/dsh/DshFloatingBall.h"
@@ -33,16 +34,8 @@ namespace poptools {
 
 namespace {
 
-// 数据目录口径唯一（QStandardPaths::AppLocalDataLocation 进程内恒定）
-QString dataRoot()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-}
-
-QString dshDir()
-{
-    return dataRoot() + QStringLiteral("/dsh");
-}
+// 数据目录口径唯一出口 core/paths/Paths.h（P1-1 收口，原本地 dataRoot/dshDir/
+// desktopHome 助手已收编）；QStandardPaths 仅剩 GenericDataLocation（安装位）
 
 // dsh 官方桌面端（T-078）：Electron 应用自带 host/更新/账号，主界面即它本体。
 // electron-builder NSIS 默认 per-user 安装位；未安装返回空（openChat 进安装向导）
@@ -52,15 +45,11 @@ QString dshDesktopExe()
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
 }
 
-// 桌面端 host 家（shared profile runner 无 DSH_HOME 注入时用默认 ~/.dsh）
-QString desktopHome()
-{
-    return QDir::home().filePath(QStringLiteral(".dsh"));
-}
-
+// 桌面端 host 家（shared profile runner 无 DSH_HOME 注入时用默认 ~/.dsh，
+// 即 Paths::dshHome()）
 QString desktopPatchPath()
 {
-    return desktopHome() + QStringLiteral("/profiles/desktop/cordis.patch.yml");
+    return Paths::dshHome() + QStringLiteral("/profiles/desktop/cordis.patch.yml");
 }
 
 // MCP patch 的 mcp-manager 条目文本（command 随当前 exe 形态生成）。
@@ -138,7 +127,7 @@ bool dshDesktopRunning()
 // 无 DSH_HOME 注入，家恒为默认 ~/.dsh（P-073 口径：只认产品实际家）
 QString workspaceRegistryPath()
 {
-    return QDir::home().filePath(QStringLiteral(".dsh/storages/workspace.json"));
+    return Paths::dshHome() + QStringLiteral("/storages/workspace.json");
 }
 
 // ---- 默认工作区预置（T-083 用户拍板：工作区目录放日历记录下） ----
@@ -149,7 +138,7 @@ QString workspaceRegistryPath()
 // 种过一次即留标记，用户日后手动删除不复活。
 void ensureDefaultWorkspaceRegistered()
 {
-    const QString marker = dataRoot() + QStringLiteral("/dsh/dsh-workspace.seeded");
+    const QString marker = Paths::digestDir() + QStringLiteral("/dsh-workspace.seeded");
     if (QFileInfo::exists(marker))
         return;
     const QString wsDir = CalendarSettings::dataDir() + QStringLiteral("/dsh-workspace");
@@ -223,10 +212,10 @@ void ensureDefaultWorkspaceRegistered()
 //（同工作区预置的理由）
 void ensureDailyDigestScheduleRegistered()
 {
-    const QString marker = dataRoot() + QStringLiteral("/dsh/dsh-schedule.seeded");
+    const QString marker = Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
     if (QFileInfo::exists(marker) || dshDesktopRunning())
         return;
-    const QString path = QDir::home().filePath(QStringLiteral(".dsh/storages/schedule.json"));
+    const QString path = Paths::dshHome() + QStringLiteral("/storages/schedule.json");
     const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     QJsonObject rootObj;
     QFile f(path);
@@ -327,7 +316,7 @@ void DshModule::init(AppServices &services)
         const QDate date(y, m, d);
         if (!date.isValid())
             return QString();
-        const QString p = dshDir() + QStringLiteral("/daily/")
+        const QString p = Paths::digestDir() + QStringLiteral("/daily/")
                           + date.toString(QStringLiteral("yyyy-MM-dd"))
                           + QStringLiteral(".md");
         return QFile::exists(p) ? p : QString();
@@ -336,7 +325,7 @@ void DshModule::init(AppServices &services)
         const QDate date(y, m, 1); // 日取 1 仅校验年月合法
         if (!date.isValid())
             return QString();
-        const QString p = dshDir() + QStringLiteral("/monthly/")
+        const QString p = Paths::digestDir() + QStringLiteral("/monthly/")
                           + date.toString(QStringLiteral("yyyy-MM"))
                           + QStringLiteral(".md");
         return QFile::exists(p) ? p : QString();
@@ -361,7 +350,7 @@ void DshModule::shutdown()
 
 void DshModule::ensureDesktopIntegration()
 {
-    const QString root = dataRoot();
+    const QString root = Paths::dataRoot();
 
     // 1) 旧 goody 数据目录迁移（T-078 改名：日报/月报随目录更名，幂等）
     const QDir rootDir(root); // 读判定用
@@ -418,7 +407,7 @@ void DshModule::ensureDesktopIntegration()
     //    文件含「由 PopTools 维护」= 我们写的，模板升级时刷新；无标记 =
     //    用户文件，存在不覆盖。旧 sidecar 家迁移链保留
     const QString oldAgents = root + QStringLiteral("/dsh-home/AGENTS.md");
-    const QString newAgents = desktopHome() + QStringLiteral("/AGENTS.md");
+    const QString newAgents = Paths::dshHome() + QStringLiteral("/AGENTS.md");
     bool agentsManaged = false;
     {
         QFile cur(newAgents);
@@ -437,7 +426,7 @@ void DshModule::ensureDesktopIntegration()
         }
         if (text.trimmed().isEmpty())
             text = kAgentsBaseline;
-        QDir().mkpath(desktopHome());
+        QDir().mkpath(Paths::dshHome());
         QFile dst(newAgents);
         if (dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             dst.write(text.toUtf8());
@@ -458,7 +447,7 @@ void DshModule::ensureDesktopIntegration()
 // 该链路不变（mcp_server 数据目录与 PopTools 同源）
 void DshModule::ensureHeartbeatWatcher()
 {
-    const QString root = dataRoot();
+    const QString root = Paths::dataRoot();
     auto *hbWatcher = new QFileSystemWatcher(this);
     if (QDir(root).exists())
         hbWatcher->addPath(root);
@@ -487,7 +476,7 @@ void DshModule::ensureHeartbeatWatcher()
     // 接线 → refreshSummaries(true) 全量重建）
     auto *digestWatcher = new QFileSystemWatcher(this);
     for (const QString &sub : {QStringLiteral("daily"), QStringLiteral("monthly")}) {
-        const QString dir = root + QStringLiteral("/dsh/") + sub;
+        const QString dir = Paths::digestDir() + QStringLiteral("/") + sub;
         QDir().mkpath(dir);
         digestWatcher->addPath(dir);
     }

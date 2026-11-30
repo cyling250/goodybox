@@ -35,6 +35,7 @@
 #include "core/monitor/TextMirrorMonitor.h"
 #include "core/monitor/UiaTextReader.h"
 #include "core/ocr/RapidOcrService.h"
+#include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 #include "core/update/UpdateChecker.h"
 #include "core/update/DshDesktopSetupService.h"
@@ -57,6 +58,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 using namespace poptools;
@@ -561,6 +563,40 @@ private slots:
                  QStringLiteral("C:/Users/u/AppData/Local/Programs/DeepSeek Harness/DeepSeek Harness.exe"));
         QCOMPARE(dshDesktopExePath(QString()),
                  QStringLiteral("/Programs/DeepSeek Harness/DeepSeek Harness.exe"));
+    }
+
+    // ---- Paths 单一出口（P1-1）：收口不改值——各出口与历史口径逐一相等；
+    //      override 注入只影响 dataRoot 系，calendar/box/dshHome 不受牵连 ----
+    void paths_outlets_match_legacy()
+    {
+        const QString legacyRoot =
+            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        QCOMPARE(Paths::dataRoot(), legacyRoot);
+        QCOMPARE(Paths::monitorDir(), legacyRoot + QStringLiteral("/monitor"));
+        QCOMPARE(Paths::capturesDir(), legacyRoot + QStringLiteral("/captures"));
+        QCOMPARE(Paths::digestDir(), legacyRoot + QStringLiteral("/dsh"));
+        QCOMPARE(Paths::dshSetupDir(), legacyRoot + QStringLiteral("/dsh-setup"));
+        QCOMPARE(Paths::probeDir(), legacyRoot + QStringLiteral("/probe"));
+
+        QString base = qEnvironmentVariable("LOCALAPPDATA");
+        if (base.isEmpty())
+            base = QDir::homePath();
+        QCOMPARE(Paths::calendarDir(),
+                 QDir(base + QStringLiteral("/PopTools/calendar")).absolutePath());
+        QCOMPARE(Paths::boxDir(),
+                 QDir::fromNativeSeparators(base) + QStringLiteral("/PopTools/box"));
+        QCOMPARE(Paths::dshHome(), QDir::home().filePath(QStringLiteral(".dsh")));
+
+        // 注入口：dataRoot 系跟随；单层 env 口径与 dsh 家不被牵连
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        Paths::setDataRootOverride(tmp.path());
+        QCOMPARE(Paths::dataRoot(), tmp.path());
+        QCOMPARE(Paths::monitorDir(), tmp.path() + QStringLiteral("/monitor"));
+        QCOMPARE(Paths::calendarDir(),
+                 QDir(base + QStringLiteral("/PopTools/calendar")).absolutePath());
+        Paths::setDataRootOverride(QString());
+        QCOMPARE(Paths::dataRoot(), legacyRoot);
     }
 
     // ---- CaptureHistoryJob 保留期判定（抽取的纯函数 captureFileExpired；

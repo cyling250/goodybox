@@ -14,7 +14,7 @@ namespace poptools {
 // 直读（单文件 MB 级以内，无需线程池）；OCR 为异步服务调用，由协议层
 // 特化处理（本文件只留声明式的参数/schema）。
 //
-// 目录约定（与主程序 QStandardPaths::AppLocalDataLocation 同口径：
+// 目录约定（唯一出口 core/paths/Paths.h，两进程同口径：
 // %LOCALAPPDATA%/PopTools/PopTools）：
 //   monitor/<日期>/{timeline,keys,textlog,ocrtext,clipboard}.jsonl
 //   dsh/daily/<日期>.md、dsh/monthly/<yyyy-MM>.md（日历摘要链路约定路径）

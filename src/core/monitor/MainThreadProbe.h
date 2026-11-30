@@ -30,7 +30,7 @@ namespace poptools {
 // 周期统计」换出给 worker 线程落盘（磁盘 IO 不进主线程，红线 1），
 // 正常路径零磁盘写入。
 //
-// 日志：AppLocalDataLocation/probe/probe-YYYYMMDD.jsonl（异常与统计）+
+// 日志：Paths::probeDir()/probe-YYYYMMDD.jsonl（异常与统计）+
 // probe-meta.json（QPC/GetTickCount/墙钟三个时钟各记一份起点，供与外部
 // 被动监听脚本 temp_scripts/mouse_stall_monitor/ 的系统侧日志对时——
 // 双方都用 QPC，可精确对齐）。根因定案后本探针整体删除。

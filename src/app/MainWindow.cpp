@@ -10,11 +10,11 @@
 #include <QScreen>
 #include <QTimer>
 #include <QUrl>
-#include <QStandardPaths>
 
 #include "AppServices.h"
 #include "core/monitor/MainThreadProbe.h"
 #include "core/ocr/RapidOcrService.h"
+#include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 #include "core/update/UpdateChecker.h"
 #include "core/update/UpdateDownloader.h"
@@ -81,8 +81,7 @@ MainWindow::MainWindow(QObject *parent)
     // ---- 跨进程生效协议（T-074 M2.5）：poptools_mcp_server（dsh 拉起的独立
     // 进程）代表 agent 改写数据文件后 touch dirty 标记，此处统一收口——
     // settings → sync + 广播；calendar → 宿主重载；box → 广播（重应用）----
-    const QString dataRoot =
-        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const QString dataRoot = Paths::dataRoot();
     auto *syncWatcher = new ExternalSyncWatcher(dataRoot, this);
     connect(syncWatcher, &ExternalSyncWatcher::settingsDirty, this, [this] {
         Settings::instance().syncExternal();

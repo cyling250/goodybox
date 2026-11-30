@@ -3,6 +3,7 @@
 #include "ToggleSwitch.h"
 #include "app/AppServices.h"
 #include "core/calendar/CalendarSettings.h"
+#include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 #include "core/translation/ApiTester.h"
 #include "ui/ThemeColors.h"
@@ -544,12 +545,12 @@ QWidget *SettingsDialog::buildMonitorPage()
     retCard->setTrailingWidget(m_monRetentionSpin);
     paramGroup->addCard(retCard);
 
-    // P-067：AppLocalDataLocation 是 org/app 双层嵌套（org=PopTools，app=PopTools），
-    // 实际目录为 %LOCALAPPDATA%\PopTools\PopTools\monitor\<日期>（与 ActivityStore.h
-    // 头注释的落盘布局一致；ActivityStore 未暴露目录接口，文案按实际路径写）
+    // 日志位置文案随 Paths::monitorDir() 动态生成（P1-1 收口，不再硬编码路径；
+    // 正斜杠形式，记事本/资源管理器均可识别）
     lay->addWidget(makeHint(QStringLiteral(
-        "日志位置：%LOCALAPPDATA%\\PopTools\\PopTools\\monitor\\<日期>\\（JSONL 文本，可用记事本打开）。\n"
-        "托盘菜单可一键启停。")));
+        "日志位置：%1/<日期>/（JSONL 文本，可用记事本打开）。\n"
+        "托盘菜单可一键启停。")
+        .arg(Paths::monitorDir())));
     lay->addStretch();
     return page;
 }

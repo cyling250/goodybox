@@ -1,5 +1,7 @@
 #include "BoxCatalog.h"
 
+#include "core/paths/Paths.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -58,8 +60,7 @@ QString BoxCatalog::dataDir()
 {
     if (!s_dirOverride.isEmpty())
         return s_dirOverride;
-    return QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"))
-        + QStringLiteral("/PopTools/box");
+    return Paths::boxDir(); // 口径唯一出口（收口不改值，单层 env 历史口径）
 }
 
 QString BoxCatalog::storePath()
