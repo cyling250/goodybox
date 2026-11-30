@@ -1,5 +1,5 @@
 // ============================================================
-// poptools_mcp_server：PopTools MCP 能力桥服务器（T-074 M2）。
+// goodybox_mcp_server：PopTools MCP 能力桥服务器（T-074 M2）。
 //
 // 形态：MCP stdio 服务器（newline-delimited JSON-RPC 2.0）——由 dsh 的
 // mcp-manager 作为子进程拉起（profiles/web/cordis.patch.yml 配置 command），

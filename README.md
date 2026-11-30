@@ -31,7 +31,7 @@ GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热�
 | **桌面日历** | 贴壁纸常驻月历（壁纸之上、桌面图标之下，照搬 DesktopCal 3.33 同路线：Win32 注入 DLL 子类化 Explorer + 共享内存位图）；毛玻璃壁纸模糊底 + 深色玻璃；农历/节气/节日/ISO 周数/今日高亮；**双击日期**开当日日程编辑器（一行一条）；功能入口收编进设置页桌面日历页（内容搜索/选择日期/导出导入/调整位置和大小/隐藏清单与内容/启停）；Explorer 重启 2s 内自愈；右键、框选、图标拖动完全不受影响 | 设置 → 桌面日历 |
 | **桌面收纳盒** | 文件夹门户式桌面面板：一盒绑定一个真实文件夹的桌面视图（贴壁纸层级，与桌面日历同一注入通道），条目实时同步、双击打开文件；格子布局行数随条目自动增高、超容量翻页，盒是视图不搬文件，多盒并存 | 设置 → 通用（管理 / 显隐） |
 | **截图历史** | 贴图张贴时自动存一份到本地截图库（`%LOCALAPPDATA%\PopTools\captures\年-月\`），后台服务逐张本地 OCR 写 `.label.json` 侧车标注（文本 + 时间戳，零 token），供 dsh agent 经 MCP 工具检索解读；保留 30 天，启动时 + 每日自动清理过期 PNG | 自动（后台服务） |
-| **MCP 服务器** | 独立进程 `poptools_mcp_server`（MCP stdio），由 dsh 桌面端经 mcp-manager 拉起，把桌面能力以工具面暴露给 agent：活动日志读取、日/月报落盘与读取、整屏截图、图片离线 OCR | 自动（dsh 拉起） |
+| **MCP 服务器** | 独立进程 `goodybox_mcp_server`（MCP stdio），由 dsh 桌面端经 mcp-manager 拉起，把桌面能力以工具面暴露给 agent：活动日志读取、日/月报落盘与读取、整屏截图、图片离线 OCR | 自动（dsh 拉起） |
 | **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `GoodyBox-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
 | **系统托盘常驻** | 后台运行，托盘菜单（设置 / 关于 / 退出），开机自启可选 | - |
 
@@ -93,7 +93,7 @@ ctest -C Release --test-dir build --output-on-failure
 │   │   ├── theming/            #   FluentTheme：全 UI 配色唯一来源（明暗双套 token + QSS）
 │   │   └── translate/          #   划词翻译卡片
 │   ├── hook/                   # 桌面日历 Explorer 注入 DLL（纯 Win32，构建为 PopToolsCalendarHook.dll）
-│   ├── mcpserver/              # poptools_mcp_server：MCP stdio 能力桥（活动数据/摘要/截图/OCR 工具）
+│   ├── mcpserver/              # goodybox_mcp_server：MCP stdio 能力桥（活动数据/摘要/截图/OCR 工具）
 │   └── resources/              # 资源（qrc / 图标 / 日历皮肤贴图）
 ├── tests/                      # 域逻辑单元测试（QtTest，ctest 运行）
 ├── scripts/                    # 辅助脚本（纳管）：Qt / RapidOCR / zxing 等套件获取
@@ -260,7 +260,7 @@ ui/          界面层（静态库，依赖 core）
   ├─ shared       桌面表面共享底座（贴壁纸面板宿主/共享画布/Z 序）
   ├─ theming      FluentTheme：全 UI 配色唯一来源
   └─ translate    划词翻译卡片
-mcpserver/   MCP 能力桥（poptools_mcp_server：活动数据/摘要/截图/OCR 工具，dsh 桌面端经 stdio 拉起）
+mcpserver/   MCP 能力桥（goodybox_mcp_server：活动数据/摘要/截图/OCR 工具，dsh 桌面端经 stdio 拉起）
 ```
 
 ## License

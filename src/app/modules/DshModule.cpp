@@ -99,7 +99,7 @@ void DshModule::shutdown()
 }
 
 // MCP 心跳 → 悬浮球呼吸（T-074 M2.5）：dsh agent 每次调用 GoodyBox 工具，
-// poptools_mcp_server 触碰 mcp.heartbeat；10s 无心跳回静默。桌面端形态下
+// goodybox_mcp_server 触碰 mcp.heartbeat；10s 无心跳回静默。桌面端形态下
 // 该链路不变（mcp_server 数据目录与 GoodyBox 同源）
 void DshModule::ensureHeartbeatWatcher()
 {
