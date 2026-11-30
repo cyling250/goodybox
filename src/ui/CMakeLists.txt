@@ -131,6 +131,8 @@ add_library(poptools_ui_dsh STATIC
     dsh/DshBallLogic.h
     dsh/DshBallFx.cpp
     dsh/DshBallFx.h
+    dsh/DshSetupWizard.cpp
+    dsh/DshSetupWizard.h
 )
 target_link_libraries(poptools_ui_dsh PUBLIC
     poptools_core

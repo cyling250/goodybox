@@ -11,8 +11,8 @@
 #define MyAppAssocName "PopTools 截图"
 #define SourceDir "..\build\Release"
 ; T-074 M3 的 dsh 运行时联网下载步骤已随 v0.6.0 摘除：T-078 起对话主界面
-; 切换为官方 DeepSeek Harness 桌面端，node/dsh npm 运行时退役；安装器编排
-; 官方桌面端下载静默装待 T-078 M2 落码
+; 切换为官方 DeepSeek Harness 桌面端，node/dsh npm 运行时退役；桌面端改由
+; PopTools 应用内安装向导按需下载静默装（T-083），本安装器不联网
 #define WebView2BootstrapperUrl "https://go.microsoft.com/fwlink/?linkid=2124701"
 
 [Setup]
@@ -58,8 +58,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 
 ; ============================================================
-; T-074 M3：安装过程联网装配 WebView2。dsh 运行时联网下载已随 v0.6.0 摘除
-;（T-078 起官方 DeepSeek Harness 桌面端替代，安装器编排待 T-078 M2 落码）。
+; T-074 M3：安装过程联网装配 WebView2。官方 DeepSeek Harness 桌面端不在
+; 安装器编排：由 PopTools 应用内安装向导按需下载静默装（T-083）。
 ; ============================================================
 [Code]
 

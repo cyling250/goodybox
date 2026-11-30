@@ -37,6 +37,7 @@
 #include "core/ocr/RapidOcrService.h"
 #include "core/settings/Settings.h"
 #include "core/update/UpdateChecker.h"
+#include "core/update/DshDesktopSetupService.h"
 #include "app/CaptureHistoryJob.h"
 #include "core/translation/Languages.h"
 #include "core/translation/Translator.h"
@@ -486,6 +487,80 @@ private slots:
         later.append(QJsonObject{{"name", QStringLiteral("poptools-setup-0.7.0.exe")},
                                  {"browser_download_url", QStringLiteral("https://host/setup.exe")}});
         QCOMPARE(installerUrlFromAssets(later), QStringLiteral("https://host/setup.exe"));
+    }
+
+    // ---- DshDesktopSetupService 官方 feed 解析/续传判定/摘要比对（T-083 纯函数） ----
+    void dsh_desktop_setup_parsing()
+    {
+        // 真实 stable feed 结构（折叠标量 >-；2026-11-30 实取 0.2.2-rc.5）
+        const QString feed = QStringLiteral(
+            "# dsh-feed-origin: stable\n"
+            "version: 0.2.2-rc.5\n"
+            "files:\n"
+            "  - url: >-\n"
+            "      https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.2.2-rc.5-win-x64.exe\n"
+            "    size: 299594368\n"
+            "    sha512: >-\n"
+            "      fuoQRNZstCSpgmXpmrUrEtx4+dQ0VJg0zkBtMBFqP8E772upeG6Wx3aR+3D2mD57QGCqa+S7u8h5l1x1l6SxIg==\n"
+            "path: >-\n"
+            "  https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.2.2-rc.5-win-x64.exe\n"
+            "sha512: >-\n"
+            "  fuoQRNZstCSpgmXpmrUrEtx4+dQ0VJg0zkBtMBFqP8E772upeG6Wx3aR+3D2mD57QGCqa+S7u8h5l1x1l6SxIg==\n"
+            "stagingPercentage: 100\n"
+            "releaseDate: '2026-11-18T10:15:27.912Z'\n");
+        const DshDesktopRelease rel = parseStableFeedYaml(feed);
+        QVERIFY(rel.isValid());
+        QCOMPARE(rel.version, QStringLiteral("0.2.2-rc.5"));
+        QCOMPARE(rel.url,
+                 QStringLiteral("https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.2.2-rc.5-win-x64.exe"));
+        QCOMPARE(rel.size, qint64(299594368));
+        QCOMPARE(rel.sha512Base64,
+                 QStringLiteral("fuoQRNZstCSpgmXpmrUrEtx4+dQ0VJg0zkBtMBFqP8E772upeG6Wx3aR+3D2mD57QGCqa+S7u8h5l1x1l6SxIg=="));
+
+        // 顶层 path/sha512 兜底（files 块缺失的极简形态，单行标量）
+        const DshDesktopRelease minimal = parseStableFeedYaml(QStringLiteral(
+            "version: 1.2.3\n"
+            "path: https://host/dsh.exe\n"
+            "sha512: AA==\n"
+            "size: 42\n"));
+        QVERIFY(minimal.isValid());
+        QCOMPARE(minimal.url, QStringLiteral("https://host/dsh.exe"));
+        QCOMPARE(minimal.sha512Base64, QStringLiteral("AA=="));
+        QCOMPARE(minimal.size, qint64(42));
+
+        // 垃圾文本 → 无效（start() 走重试/失败出口，不下载）
+        QVERIFY(!parseStableFeedYaml(QStringLiteral("")).isValid());
+        QVERIFY(!parseStableFeedYaml(QStringLiteral("<html>404</html>")).isValid());
+        QVERIFY(!parseStableFeedYaml(QStringLiteral("version: 1.0\n")).isValid());
+
+        // 断点续传响应分类：206 续写 / 200 整包重来 / 其余断点失效
+        QVERIFY(resumeVerdict(206) == ResumeVerdict::Append);
+        QVERIFY(resumeVerdict(200) == ResumeVerdict::FullBodyRestart);
+        QVERIFY(resumeVerdict(416) == ResumeVerdict::RangeInvalidRestart);
+        QVERIFY(resumeVerdict(0) == ResumeVerdict::RangeInvalidRestart);
+
+        // SHA-512 摘要比对（"abc" 的标准摘要）；长度不等/错值不通过
+        const QByteArray abc = QByteArrayLiteral("abc");
+        QVERIFY(verifySha512Base64(
+            QCryptographicHash::hash(abc, QCryptographicHash::Sha512),
+            QStringLiteral("3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/"
+                           "BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==")));
+        QVERIFY(!verifySha512Base64(
+            QCryptographicHash::hash(abc, QCryptographicHash::Sha512),
+            QStringLiteral("AAAA")));
+        QVERIFY(!verifySha512Base64(
+            QCryptographicHash::hash(abc, QCryptographicHash::Sha512),
+            QStringLiteral("not base64 !!!")));
+        QVERIFY(!verifySha512Base64(
+            QCryptographicHash::hash(abc, QCryptographicHash::Md5),
+            QStringLiteral("3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/"
+                           "BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==")));
+
+        // 安装位路径（per-user %LOCALAPPDATA%\Programs\DeepSeek Harness\）
+        QCOMPARE(dshDesktopExePath(QStringLiteral("C:/Users/u/AppData/Local")),
+                 QStringLiteral("C:/Users/u/AppData/Local/Programs/DeepSeek Harness/DeepSeek Harness.exe"));
+        QCOMPARE(dshDesktopExePath(QString()),
+                 QStringLiteral("/Programs/DeepSeek Harness/DeepSeek Harness.exe"));
     }
 
     // ---- CaptureHistoryJob 保留期判定（抽取的纯函数 captureFileExpired；

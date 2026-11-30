@@ -75,6 +75,8 @@ add_library(poptools_core STATIC
     update/UpdateChecker.h
     update/UpdateDownloader.cpp
     update/UpdateDownloader.h
+    update/DshDesktopSetupService.cpp
+    update/DshDesktopSetupService.h
     translation/Translator.cpp
     translation/Translator.h
     translation/SelectionTranslator.cpp

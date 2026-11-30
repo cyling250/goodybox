@@ -1,22 +1,33 @@
 #include "DshModule.h"
 
 #include <QCoreApplication>
-#include <QDate>
+#include <QDateTime>
 #include <QDir>
 #include <QFileSystemWatcher>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QUuid>
 #include <QStandardPaths>
 #include <QTimer>
 
 #include "../AppServices.h"
+#include "core/calendar/CalendarSettings.h"
 #include "core/hotkey/GlobalHotKey.h"
 #include "core/settings/Settings.h"
 #include "ui/dsh/DshBallLogic.h"
 #include "ui/dsh/DshFloatingBall.h"
+#include "ui/dsh/DshSetupWizard.h"
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <tlhelp32.h>
+#endif
 
 namespace poptools {
 
@@ -34,11 +45,11 @@ QString dshDir()
 }
 
 // dsh 官方桌面端（T-078）：Electron 应用自带 host/更新/账号，主界面即它本体。
-// electron-builder NSIS 默认 per-user 安装位；未安装返回空（openChat 提示）
+// electron-builder NSIS 默认 per-user 安装位；未安装返回空（openChat 进安装向导）
 QString dshDesktopExe()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/Programs/DeepSeek Harness/DeepSeek Harness.exe");
+    return dshDesktopExePath(
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
 }
 
 // 桌面端 host 家（shared profile runner 无 DSH_HOME 注入时用默认 ~/.dsh）
@@ -64,6 +75,227 @@ QString mcpPatchEntry(const QString &exePath)
                           "        startupTimeoutMs: 60000\n"
                           "        toolLoading: eager\n")
         .arg(exePath);
+}
+
+// 内置管家人格基线（T-083：T-074 原文随 dsh-home 清理丢失，按其精神重写）。
+// 落在官方用户全局链根 ~/.dsh/AGENTS.md（agent-instructions 对 ~/.dsh 与
+// ~/.agents 两个全局根等价去重），任何工作区开会话都会注入；存在不覆盖
+// 内置管家人格基线（T-083）。落在官方用户全局链根 ~/.dsh/AGENTS.md；
+// 含「由 PopTools 维护」标记 = 托管文件，模板升级时随版本刷新；用户手工
+// 改过（无标记）则存在不覆盖
+const QString kAgentsBaseline = QStringLiteral(
+    "# DeepSeek Harness 管家基线（由 PopTools 维护：托管文件随 PopTools 升级"
+    "刷新；要手工修改请先删除本行标记）\n"
+    "\n"
+    "你是 DeepSeek Harness 管家，运行在用户的 Windows 桌面上，经 PopTools 的\n"
+    "MCP 工具集（poptools）感知与操作本机。\n"
+    "\n"
+    "## 能力与数据约定\n"
+    "- 活动数据：活动监控开启时，键入文本、窗口时间线、剪贴板流按天存本地，\n"
+    "  用 poptools_activity_daily 按需查询；密码与高熵敏感串已打码。\n"
+    "- 日报/月报：归纳「本日工作记录/月报」时，先取活动数据，再经\n"
+    "  poptools_write_daily_digest / poptools_write_monthly_digest 写入约定\n"
+    "  路径——日：dsh/daily/YYYY-MM-DD.md，月：dsh/monthly/YYYY-MM.md\n"
+    "  （桌面日历按此约定显示「有记录」标识与摘要入口）。\n"
+    "- 其余桌面工具：日历日程、桌面收纳盒、截图历史（近 30 天 OCR 标注）、\n"
+    "  翻译、PopTools 设置读写，均有同名域工具，优先用工具取证再回答。\n"
+    "\n"
+    "## 纪律\n"
+    "- 日报/月报每天（月）只有一个文件：再次归纳必须更新原文件（保留原有\n"
+    "  条目、增量修订），禁止改名或另存副本；文件不存在才新建。\n"
+    "- 所有数据只存本机；引用活动数据时做本地汇总，不向外发送原文。\n"
+    "- 工具失败如实说明，不编造数据；日报只写有证据的条目。\n"
+    "- 用简体中文，简洁直接，先结论后细节。\n");
+
+// 桌面端是否在跑：进程名快照（tlhelp32，毫秒级一次性，init/唤起路径各一次；
+// 与 UIA/Win32 窗口树枚举不同类，不构成主线程红线问题）
+bool dshDesktopRunning()
+{
+#ifdef Q_OS_WIN
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return false;
+    PROCESSENTRY32W entry;
+    entry.dwSize = sizeof(entry);
+    bool running = false;
+    if (Process32FirstW(snap, &entry)) {
+        do {
+            if (QString::fromWCharArray(entry.szExeFile).compare(
+                    QStringLiteral("DeepSeek Harness.exe"), Qt::CaseInsensitive) == 0) {
+                running = true;
+                break;
+            }
+        } while (Process32NextW(snap, &entry));
+    }
+    CloseHandle(snap);
+    return running;
+#else
+    return false;
+#endif
+}
+
+// 官方工作区注册表（storage domain workspace v2）。PopTools 直接启动桌面端、
+// 无 DSH_HOME 注入，家恒为默认 ~/.dsh（P-073 口径：只认产品实际家）
+QString workspaceRegistryPath()
+{
+    return QDir::home().filePath(QStringLiteral(".dsh/storages/workspace.json"));
+}
+
+// ---- 默认工作区预置（T-083 用户拍板：工作区目录放日历记录下） ----
+// 官方桌面端在注册表为空时弹「选择工作区」（首用自动建默认的逻辑会被
+// 旧会话残留挡住，见 navigation.ts restoreSelection）；注册表里有工作区
+// 则启动即自动连上开空白会话。此处预置一条，注册表已有任何工作区则不动。
+// 桌面端运行中跳过（其内存注册表随后落盘会覆盖本次改写），下次再种；
+// 种过一次即留标记，用户日后手动删除不复活。
+void ensureDefaultWorkspaceRegistered()
+{
+    const QString marker = dataRoot() + QStringLiteral("/dsh/dsh-workspace.seeded");
+    if (QFileInfo::exists(marker))
+        return;
+    const QString wsDir = CalendarSettings::dataDir() + QStringLiteral("/dsh-workspace");
+    QDir().mkpath(wsDir);
+    const QString canon = QDir(wsDir).canonicalPath();
+    if (canon.isEmpty() || dshDesktopRunning())
+        return;
+
+    const QString registryPath = workspaceRegistryPath();
+    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    QJsonObject rootObj;
+    QFile f(registryPath);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        rootObj = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        const QJsonObject global = rootObj.value(QLatin1String("global")).toObject();
+        const QJsonObject workspaces =
+            rootObj.value(QLatin1String("tables")).toObject()
+                .value(QLatin1String("workspaces")).toObject();
+        // 只种空注册表：用户已建过（或有记录）一律不动；坏档交给官方自愈
+        if (!global.value(QLatin1String("initialized")).toBool()
+            || !global.value(QLatin1String("workspaceIds")).toArray().isEmpty()
+            || !workspaces.isEmpty())
+            return;
+    } else {
+        // 首次运行前预创建：与官方自举产物同构（unit 头 + 空全局 + 空表）
+        rootObj = QJsonObject{
+            {QLatin1String("unit"),
+             QJsonObject{{QLatin1String("name"), QStringLiteral("workspace")},
+                          {QLatin1String("version"), 2}}},
+            {QLatin1String("global"),
+             QJsonObject{{QLatin1String("initialized"), true},
+                          {QLatin1String("workspaceIds"), QJsonArray{}},
+                          {QLatin1String("archivedSessionIds"), QJsonArray{}},
+                          {QLatin1String("pinnedSessionIds"), QJsonArray{}}}},
+            {QLatin1String("tables"),
+             QJsonObject{{QLatin1String("workspaces"), QJsonObject{}}}}};
+    }
+
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QJsonObject global = rootObj.value(QLatin1String("global")).toObject();
+    QJsonArray ids = global.value(QLatin1String("workspaceIds")).toArray();
+    ids.append(id);
+    global.insert(QLatin1String("workspaceIds"), ids);
+    QJsonObject tables = rootObj.value(QLatin1String("tables")).toObject();
+    QJsonObject workspaces = tables.value(QLatin1String("workspaces")).toObject();
+    // workspaceRecord（spec.ts）：path 为 fs.realpath 规范路径，时间戳 ISO-8601
+    workspaces.insert(id, QJsonObject{
+                              {QLatin1String("path"), QDir::toNativeSeparators(canon)},
+                              {QLatin1String("title"), QStringLiteral("PopTools 默认工作区")},
+                              {QLatin1String("sessionIds"), QJsonArray{}},
+                              {QLatin1String("createdAt"), now},
+                              {QLatin1String("updatedAt"), now}});
+    tables.insert(QLatin1String("workspaces"), workspaces);
+    rootObj.insert(QLatin1String("global"), global);
+    rootObj.insert(QLatin1String("tables"), tables);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
+        QFile markerFile(marker);
+        if (markerFile.open(QIODevice::WriteOnly))
+            markerFile.close();
+        qInfo("DshModule: 默认工作区已预置 %s", qUtf8Printable(canon));
+    }
+}
+
+// ---- 日报定时归纳预置（T-083 用户拍板：cron 定时刷新 + 单文件日报） ----
+// 官方调度子系统（schedule domain v2，storages/schedule.json）：cron 五字段
+// + 显式时区，到期投递为会话内普通消息，agent 经 MCP 工具写日报（用户可在
+// 桌面端「自动化任务」页查看/改期/暂停）。仅在任务表为空时预置一条——
+// 用户已有任务、或删过本任务（标记在）则跟随用户；桌面端运行中跳过
+//（同工作区预置的理由）
+void ensureDailyDigestScheduleRegistered()
+{
+    const QString marker = dataRoot() + QStringLiteral("/dsh/dsh-schedule.seeded");
+    if (QFileInfo::exists(marker) || dshDesktopRunning())
+        return;
+    const QString path = QDir::home().filePath(QStringLiteral(".dsh/storages/schedule.json"));
+    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    QJsonObject rootObj;
+    QFile f(path);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        rootObj = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        // 单位头不在（坏档/异构）→ 不动，交官方自愈
+        if (!rootObj.value(QLatin1String("unit")).toObject()
+                 .value(QLatin1String("name")).toString().isEmpty())
+            return;
+    } else {
+        rootObj = QJsonObject{
+            {QLatin1String("unit"),
+             QJsonObject{{QLatin1String("name"), QStringLiteral("schedule")},
+                          {QLatin1String("version"), 2}}},
+            {QLatin1String("global"), QJsonValue()},
+            {QLatin1String("tables"),
+             QJsonObject{{QLatin1String("tasks"), QJsonObject{}}}}};
+    }
+    QJsonObject tables = rootObj.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    if (!tasks.isEmpty())
+        return; // 用户已有定时任务：跟随用户
+
+    // scheduledAt = 下一次触发点（cron 整点 9–21，本机即 Asia/Shanghai）：
+    // 当前整点 +1h，越出窗口则次日 9 点
+    QDateTime next = QDateTime::currentDateTime();
+    next.setTime(QTime(next.time().hour(), 0, 0, 0));
+    next = next.addSecs(3600);
+    if (next.time().hour() < 9 || next.time().hour() > 21) {
+        next = next.addDays(1);
+        next.setTime(QTime(9, 0, 0, 0));
+    }
+    const QString prompt = QStringLiteral(
+        "这是 PopTools 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+        "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+        "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+        "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+        "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+        "增量修订），不存在才新建；禁止改名或另存副本。完成后用一句话说明\n"
+        "本次增量即可，不要提问。");
+    tasks.insert(QStringLiteral("poptools-daily-digest"), QJsonObject{
+        {QLatin1String("record"),
+         QJsonObject{{QLatin1String("id"), QStringLiteral("poptools-daily-digest")},
+                      {QLatin1String("kind"), QStringLiteral("cron")},
+                      {QLatin1String("title"), QStringLiteral("PopTools 日报定时归纳")},
+                      {QLatin1String("prompt"), prompt},
+                      {QLatin1String("expression"), QStringLiteral("0 9-21 * * *")},
+                      {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
+                      {QLatin1String("scheduledAt"),
+                       next.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'hh:mm:ss.zzzZ"))}}},
+        {QLatin1String("target"), QJsonObject{{QLatin1String("kind"), QStringLiteral("new_once")}}},
+        {QLatin1String("status"), QStringLiteral("active")},
+        {QLatin1String("involvedSessionIds"), QJsonArray{}},
+        {QLatin1String("createdAt"), now},
+        {QLatin1String("updatedAt"), now},
+        {QLatin1String("deliveryHistory"),
+         QJsonObject{{QLatin1String("records"), QJsonArray{}},
+                      {QLatin1String("earlierRecordsUnavailable"), false},
+                      {QLatin1String("earlierRecordsPruned"), false}}}});
+    tables.insert(QLatin1String("tasks"), tasks);
+    rootObj.insert(QLatin1String("tables"), tables);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
+        QFile markerFile(marker);
+        if (markerFile.open(QIODevice::WriteOnly))
+            markerFile.close();
+        qInfo("DshModule: 日报定时归纳任务已预置（cron 0 9-21 * * *）");
+    }
 }
 
 } // namespace
@@ -182,24 +414,43 @@ void DshModule::ensureDesktopIntegration()
         }
     }
 
-    // 3) AGENTS.md 人格基线迁移（旧 sidecar 家 → 桌面端家；目标存在不覆盖）
+    // 3) AGENTS.md 人格基线（官方用户全局链根 ~/.dsh/AGENTS.md）。托管检测：
+    //    文件含「由 PopTools 维护」= 我们写的，模板升级时刷新；无标记 =
+    //    用户文件，存在不覆盖。旧 sidecar 家迁移链保留
     const QString oldAgents = root + QStringLiteral("/dsh-home/AGENTS.md");
     const QString newAgents = desktopHome() + QStringLiteral("/AGENTS.md");
-    if (QFileInfo::exists(oldAgents) && !QFileInfo::exists(newAgents)) {
+    bool agentsManaged = false;
+    {
+        QFile cur(newAgents);
+        if (cur.open(QIODevice::ReadOnly | QIODevice::Text))
+            agentsManaged = QString::fromUtf8(cur.readAll())
+                                .contains(QStringLiteral("由 PopTools 维护"));
+    }
+    if (!QFileInfo::exists(newAgents) || agentsManaged) {
+        QString text;
         QFile src(oldAgents);
         if (src.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            QString text = QString::fromUtf8(src.readAll());
+            text = QString::fromUtf8(src.readAll());
             text.replace(QStringLiteral("Goody 管家"), QStringLiteral("DeepSeek Harness"));
             text.replace(QStringLiteral("小管家 Goody"),
                          QStringLiteral("小管家（DeepSeek Harness）"));
-            QDir().mkpath(desktopHome());
-            QFile dst(newAgents);
-            if (dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                dst.write(text.toUtf8());
-                qInfo("DshModule: AGENTS.md 人格基线已迁移到桌面端家");
-            }
+        }
+        if (text.trimmed().isEmpty())
+            text = kAgentsBaseline;
+        QDir().mkpath(desktopHome());
+        QFile dst(newAgents);
+        if (dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            dst.write(text.toUtf8());
+            qInfo("DshModule: AGENTS.md 人格基线已写入 %s", qUtf8Printable(newAgents));
         }
     }
+
+    // 4) 默认工作区预置（T-083）：空注册表会让桌面端卡在「选择工作区」页；
+    //    预置一条开箱即聊（目录放日历记录下，见 ensureDefaultWorkspaceRegistered）
+    ensureDefaultWorkspaceRegistered();
+
+    // 5) 日报定时归纳预置（T-083）：cron 定时刷新 + 日报单文件语义
+    ensureDailyDigestScheduleRegistered();
 }
 
 // MCP 心跳 → 悬浮球呼吸（T-074 M2.5）：dsh agent 每次调用 PopTools 工具，
@@ -229,6 +480,26 @@ void DshModule::ensureHeartbeatWatcher()
                 }
                 revert->start();
             });
+
+    // 日报/月报落盘 → 摘要缓存刷新（T-083 修复「有记录」不出现）：dsh agent
+    // 在独立进程写 dsh/daily|monthly，无跨进程通知；QFileSystemWatcher 非递归，
+    // 直接监听叶子目录，防抖 500ms 后广播 dshSummariesChanged（CalendarModule
+    // 接线 → refreshSummaries(true) 全量重建）
+    auto *digestWatcher = new QFileSystemWatcher(this);
+    for (const QString &sub : {QStringLiteral("daily"), QStringLiteral("monthly")}) {
+        const QString dir = root + QStringLiteral("/dsh/") + sub;
+        QDir().mkpath(dir);
+        digestWatcher->addPath(dir);
+    }
+    auto *digestDebounce = new QTimer(this);
+    digestDebounce->setSingleShot(true);
+    digestDebounce->setInterval(500);
+    connect(digestWatcher, &QFileSystemWatcher::directoryChanged, this,
+            [digestDebounce] { digestDebounce->start(); });
+    connect(digestDebounce, &QTimer::timeout, this, [this] {
+        if (m_services)
+            emit m_services->dshSummariesChanged();
+    });
 }
 
 // ---- 桌面悬浮球 ----
@@ -268,20 +539,18 @@ void DshModule::applyBallSettings()
 
 // 唯一唤起点：官方桌面端启动/前置（T-078 M1）。桌面端自带 single-instance
 // 锁（第二实例把 second-instance 信号发给首实例后退出，首实例聚焦主窗），
-// 已在跑时再启动一次即等价于「前置」
+// 已在跑时再启动一次即等价于「前置」。未安装 → 安装向导（T-083：查源→
+// 下载→校验→静默装→自动启动，全自动免确认）
 void DshModule::openChat()
 {
     const QString exe = dshDesktopExe();
-    if (exe.isEmpty() || !QFileInfo::exists(exe)) {
-        QMessageBox::information(
-            nullptr, QStringLiteral("DeepSeek Harness"),
-            QStringLiteral("未检测到 DeepSeek Harness 桌面端。\n\n"
-                           "重新安装或更新 PopTools 时会自动下载安装。"));
+    if (!exe.isEmpty() && QFileInfo::exists(exe)) {
+        if (!QProcess::startDetached(exe, {}))
+            QMessageBox::warning(nullptr, QStringLiteral("DeepSeek Harness"),
+                                 QStringLiteral("桌面端启动失败，请手动运行：\n%1").arg(exe));
         return;
     }
-    if (!QProcess::startDetached(exe, {}))
-        QMessageBox::warning(nullptr, QStringLiteral("DeepSeek Harness"),
-                             QStringLiteral("桌面端启动失败，请手动运行：\n%1").arg(exe));
+    DshSetupWizard::ensureShown(exe);
 }
 
 } // namespace poptools
