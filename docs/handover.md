@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 14:06（T-082 结算：/optimize 全域优化 10 批提交 f5c47de，测试 54→79 槽，合并 v0.6.0 后重建 0 警告 ctest 全绿；界面改动与两条异步路径待真机验证；同日早些时候拉取 v0.6.0 并以远端为基底重做归档压实 489→282 行） · Agent_20261128115200
+> 最后更新：2026-11-30 17:30（T-084 结算：架构改造计划评审修订入库 5bcdf7e，T-083 免验收提交 ff6f490，Phase 1 全落地——P1-1 路径单一出口 31ff32c、P1-2/P1-3 DshProvision 拆分+预置纯函数 8700898、P1-4 文档同步；build-check 旁路全量 0 警告 ctest 84 槽全绿；build/Release 待 dsh 关闭后重建） · Agent_20261130172614
 
 ## 项目快照
 
@@ -21,18 +21,18 @@
   - 热键：Win32 `RegisterHotKey`（user32），经 `core/hotkey/GlobalHotKey` 封装（nativeEventFilter）
   - 设置持久化：QSettings 写 exe 同目录 `PopTools.ini`，单例 `core/settings/Settings`
 - **架构概览**（分层 + 功能模块化：core 与 ui 各为静态库（ui 内按功能分库），依赖方向 ui → core；app 可执行承载组合根与功能模块）：
-  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / dsh 后台服务 DshModule / 桌面日历 CalendarModule / 收纳盒 BoxModule 七个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**
+  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / dsh 后台服务 DshModule / 桌面日历 CalendarModule / 收纳盒 BoxModule 七个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径），dsh 集成预置（patch/人格/工作区/调度）自包含 `app/modules/dsh/DshProvision`（P1-2：模板唯一归属 + 预置 JSON 纯函数可单测）
   - `app/MainWindow`（QObject，非窗体）＝应用控制器：系统托盘 + 模块装配
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
   - 翻译流程：`Translator`（大模型 API，提示词=基础指令+领域/术语表；CaptureWindow 内嵌一例服务截图翻译，SelectionTranslateModule 内一例服务划词卡片，各自单消费者）→ OcrPanel（截图翻译）或 `TranslateCard`（划词翻译卡片，全局仅一张）；`SelectionTranslator` 负责模拟 Ctrl+C 抓取选中文本；目标语言在两处入口共享并持久化（`translate/targetLang`），切换即记忆；源语言不记忆，每次新任务重置为自动检测；语言显示名↔代码映射统一在 `core/translation/Languages.h`
-  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——DshFloatingBall 贴底悬浮球（拖动记忆/单击与 Ctrl+Alt+G 唤起官方桌面端/workingChanged 呼吸光效；系统关闭动画时静态模式+空闲降帧）+ MCP sidecar（poptools_mcp_server 25 件工具：活动数据/日报月报/日历日程/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置/patch/AGENTS.md/数据迁移三链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）
+  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——DshFloatingBall 贴底悬浮球（拖动记忆/单击与 Ctrl+Alt+G 唤起官方桌面端/workingChanged 呼吸光效；系统关闭动画时静态模式+空闲降帧）+ MCP sidecar（poptools_mcp_server 25 件工具：活动数据/日报月报/日历日程/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置 + 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/调度五链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）
   - 标注数据模型与渲染在 `core/annotation`（AnnotationCanvas / AnnotationItem / AnnotationPainter），UI 工具在 `ui/capture/tools`（ToolBase + ToolFactory + 各工具类）
 - **目录含义**：
   - `src/main.cpp` — 程序入口
   - `src/app/` — 应用外壳（组合根）：MainWindow（托盘 + 模块装配）+ `IFeatureModule`/`FeatureRegistry`/`AppServices` 基础设施；CMake 目标：`poptools_app_infra`（基础设施，可执行与测试共链）+ `poptools_module_<id>`（每功能模块一个静态库，含其界面库）+ 聚合 `poptools_modules`（T-036 起「拔插=删一个目标」字面成立）
   - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / dsh 后台服务 / calendar 桌面日历 / box 收纳盒），各自自包含
-  - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
+  - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
   - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（悬浮球三件：DshFloatingBall/DshBallFx/DshBallLogic，T-076/T-078）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/五窗，T-054）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_shared`（DesktopStack 贴桌 Z 序协调器、DesktopSurfaceHost 贴壁纸表面宿主），聚合为 INTERFACE 目标 `poptools_ui`
   - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `poptools_mcp_server`（McpTools 纯函数库可单测 + McpToolsDomain 18 件域工具，由 dsh mcp-manager 经 stdio 拉起，T-074）
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `poptools_calendar_hook` → `PopToolsCalendarHook.dll` 与 exe 同目录，T-054）
@@ -54,20 +54,30 @@
 - **常用命令**：
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
-  - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 PopTools.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；PopTools 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080）
-  - 测试：`ctest -C Release --test-dir build --output-on-failure`（79 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/悬浮球降帧判定/默认文件名等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 PopTools.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；PopTools 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
+  - 测试：`ctest -C Release --test-dir build --output-on-failure`（84 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/MCP 入参校验/悬浮球降帧判定/默认文件名/路径出口/预置 JSON 纯函数等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/PopTools.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\PopTools.iss`（ISCC 6.7.3；输出 `dist/PopTools-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；本机 Git Bash 无全局 python/cmake/uv，需用绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：**v0.6.0 已发布**（2026-11-29，Release id 462333183，安装包 55.3MB，releases/latest 已验证）；T-078 M2 安装器编排官方桌面端待做；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
+- **当前状态**：**v0.6.0 已发布**（2026-11-29，Release id 462333183，安装包 55.3MB，releases/latest 已验证）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1 已落地**（T-084，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898；**build/Release 尚为 T-083 版，未含 Phase 1**——dsh 占锁期以 build-check 旁路验证，待 dsh 关闭重建；Phase 2 月报滚动更新待开工）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
 
 ## 历史任务
 
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-084 架构改造计划评审 + Phase 1 落地（P1-1~P1-4）
+- **执行智能体**：Agent_20261130172614
+- **结果**：✅ 计划三路代码取证评审、七条意见并入并经用户采纳（5bcdf7e）；Phase 1 全落地——P1-1 路径单一出口 31ff32c（20 文件收口、收口不改值）、P1-2 DshProvision 拆分 + P1-3 预置 JSON 纯函数三用例 8700898、P1-4 README/handover 同步；build-check 旁路 0 警告 ctest 84 槽全绿
+- **相关坑**：P-081 ｜ 计划全文：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md)（Phase 2/3 待开工条件见其内）
+
+### T-083 dsh 桌面端安装向导 + 三预置（含日报 cron）
+- **执行智能体**：Agent_20261128115200（落码）／ Agent_20261130172614（提交结算）
+- **结果**：✅ 提交 ff6f490——DshDesktopSetupService（官方 feed 解析/断点续传/SHA-512 校验静默装）+ DshSetupWizard + openChat 接线替换旧提示框；DshModule 增工作区注册/日报 cron/人格基线三预置与摘要落盘监听；构建 0 警告 ctest 绿；用户免真机验收放行（2026-11-30 批注）
+- **相关坑**：P-081 ｜ 需求单：[requirements/20261130-dsh-desktop-setup-wizard.md](../../requirements/20261130-dsh-desktop-setup-wizard.md)
 
 ### T-082 /optimize 全域优化（10 批）
 - **执行智能体**：Agent_20261128115200
@@ -107,8 +117,14 @@
 **在途一：T-074 DeepSeek Harness 全量照搬（M0-M3 全部落码，待用户真机验收）**
 - 验收手册 docs/20261122-t074-m3-acceptance.md 七项，待用户按步验收后结算（窗口形态以 T-078 后为准：唤起官方桌面端）；进度块全文 → [handover/archive/current-t074-progress-20261121-22.md](handover/archive/current-t074-progress-20261121-22.md) ｜ 相关坑：P-072/P-073/P-074/P-075
 
-**在途二：T-078 M2 安装器编排（待开工）**
-- iss [Code] 联网下载官方桌面端（286MB）静默装——旧 dsh 运行时下载已随 T-080 摘除；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
+**在途二：~~T-078 M2 安装器编排~~ 已由 T-083 应用内安装向导替代（2026-11-30 结算，不再做）**
+- iss 注释「本安装器不联网，桌面端改由 PopTools 应用内安装向导按需下载静默装」落字；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
+
+**待开工：Phase 2 月报滚动更新（P2-1~P2-3，体量 S）**
+- 日报 cron prompt 模板 v2 追加月报滚动规则 + 托管任务**版本化逐字比对**升级机制 + AGENTS.md 基线同步；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 2。Phase 3 bundle 化动工条件：P1 已落地 ✅ + core 真机稳定一周 + 用户批准
+
+**Phase 1 真机回归（下次关 dsh 后顺手做）**
+- build/Release 现为 T-083 版（未含 P1-1/P1-2）——关闭 dsh 桌面端 → `cmake --build build --config Release` → 重启 PopTools，验证悬浮球/唤起/四预置幂等不受拆分影响（84 槽单测已兜底代码层）
 
 **T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
@@ -155,6 +171,12 @@
 
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
+
+### P-081 官方桌面端运行中锁 mcp_server exe：P-075 的清 sidecar 解法不可用
+- **关联任务**：T-084 ｜ 记录智能体：Agent_20261130172614
+- **现象**：Phase 1 增量构建 LNK1104（build/Release/poptools_mcp_server.exe 被占）；tasklist 见 DeepSeek Harness.exe ×5 常驻——用户正开着官方桌面端
+- **原因**：dsh 桌面端 mcp-manager eager respawn 持有 server exe（P-075 同机理）；但 P-075 的「连 sidecar 一起杀」此刻等于杀用户正在用的桌面端，不可取
+- **解决**：旁路构建目录 build-check 全量验证＋ctest，不碰 build/Release；真要重建 build/Release 须等 dsh 关闭。教训：**验证产物与运行产物分离，别为构建动用户会话**
 
 ### P-080 强杀宿主后 explorer 孤儿钩子 DLL 延迟 fail-fast → 桌面闪退
 - **关联任务**：T-080、T-079 ｜ 记录智能体：Agent_20261129201800
@@ -261,6 +283,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 17:30 | Agent_20261130172614 | 头部 / 项目快照 / 历史任务(T-083/T-084) / 当前任务 / 踩坑记录(P-081) / 台账 / README / docs(design 计划七条修订) / requirements / .gitignore / src+tests(P1-1/P1-2/P1-3) | 计划评审（三路取证、七条意见、用户采纳）；T-083 免验收提交 ff6f490；Phase 1 全落地 31ff32c/8700898 + P1-4 文档同步 | build-check 旁路 0 警告 ctest 84 槽全绿；build/Release 待 dsh 关闭后重建 |
 | 2026-11-30 14:06 | Agent_20261128115200 | 头部 / 项目快照 / 历史任务(T-082) / 当前任务 / 台账 / 归档 ledger-arch(11-20 两行) / docs(optimization ledger) | T-082 结算：/optimize 10 批提交 f5c47de；在途块移出，遗留项（真机验证、待用户决策 10 项、后置批）留当前任务 | 合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
 | 2026-11-30 | Agent_20261128115200 | 全文（合并 v0.6.0 后重做压实）/ 头部 / 项目快照 / 当前任务 / 踩坑记录 / 台账 / 归档×4（header-updates-002、tasks-078、pits-062-071 新建，ledger-arch 追加）/ 细档 t078 / src+tests+README（/optimize 批 1-9，未提交） | 拉取 4d36426（T-079 + v0.6.0）并与本地 /optimize 改动合并：代码零重叠；handover.md 与 ledger-arch.md 以远端为基底重做归档压实（T-074 进度块 / T-078 条目 / P-062~P-071 / 头部栈 / ≤11-19 台账行原文剪切，ledger-arch 取并集）；快照按 v0.6.0 与 T-078 后现状刷新 | /optimize 批 1-9 代码改动仍未提交（src/tests/README 等 41 文件）；合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
 | 2026-11-29 20:42 | Agent_20261129201800 | 头部 / 历史任务(T-080 相关坑) / 踩坑记录 / 台账 / 头部栈压实归档 | 「桌面闪退」取证：explorer 20:28:51 c0000409（强杀宿主后孤儿钩子 DLL 触发）；关联同日 19:23:10 dll_unloaded c0000005；P-080 入账，根修列 T-081 候修 | 当前 explorer(20160)+PopTools(25620) 新构建双稳定，新 DLL 已注入 |

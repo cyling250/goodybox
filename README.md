@@ -231,13 +231,13 @@ build/Release/PopTools.exe
 
 ## 项目架构
 
-采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `poptools` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / DeepSeek Harness / 桌面日历 / 收纳盒是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / dsh 注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。
+采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `poptools` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / DeepSeek Harness / 桌面日历 / 收纳盒是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / dsh 注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。数据目录一律经 `core/paths/Paths` 单一出口取根（主程序与 MCP server 两进程同口径，禁各模块自拼）；dsh 模块的桌面集成预置（patch/人格/工作区/调度）自包含在 `modules/dsh/DshProvision`（模板唯一归属、预置 JSON 纯函数可单测），DshModule 本体只留唤起/悬浮球/心跳/摘要监听。
 
 ```
 app/         应用层（可执行入口）
   ├─ MainWindow  组合根：托盘（设置/关于/退出）+ 服务装配 + 模块注册
   └─ modules     功能模块（capture / pin / selectionTranslate / activitymonitor /
-                 dsh / calendar / box，可拔插）
+                 dsh（含 dsh/DshProvision 集成预置）/ calendar / box，可拔插）
 core/        核心域（静态库，与 UI 解耦）
   ├─ annotation   标注模型与渲染
   ├─ box          收纳盒域：盒定义仓库 / 格子布局 / 图标服务
@@ -246,6 +246,7 @@ core/        核心域（静态库，与 UI 解耦）
   ├─ hotkey       全局热键
   ├─ monitor      活动监控域：键盘钩子/文本镜像/OCR 快照管线/JSONL 存储
   ├─ ocr          OCR 服务
+  ├─ paths        数据目录单一出口（dataRoot/monitor/captures/digest/calendar/box/dshHome 等）
   ├─ settings     设置持久化
   ├─ translation  翻译与划词翻译
   └─ update       自动更新：Release 检查 + 安装包下载静默安装
