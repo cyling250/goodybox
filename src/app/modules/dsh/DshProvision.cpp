@@ -13,7 +13,10 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTime>
+#include <QStringList>
 #include <QUuid>
+
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -58,6 +61,8 @@ QString agentsBaselineText()
         "## 纪律\n"
         "- 日报/月报每天（月）只有一个文件：再次归纳必须更新原文件（保留原有\n"
         "  条目、增量修订），禁止改名或另存副本；文件不存在才新建。\n"
+        "- 月报随日报任务滚动更新：月末窗口（≥28 日）或月报落后超 7 天时，\n"
+        "  把本月日报要点增量并入当月月报，同样单文件增量。\n"
         "- 所有数据只存本机；引用活动数据时做本地汇总，不向外发送原文。\n"
         "- 工具失败如实说明，不编造数据；日报只写有证据的条目。\n"
         "- 用简体中文，简洁直接，先结论后细节。\n")
@@ -65,18 +70,35 @@ QString agentsBaselineText()
     return kText;
 }
 
-// 日报 cron prompt（P2-1 月报滚动规则将追加于此）
-const QString &schedulePromptText()
+// 日报 cron prompt 版本序列（P2-2 版本化逐字比对的比对基准；末项 = 最新版，
+// 新种子与升级目标都用它。新增版本时在尾部追加，旧版永不在原位改写）
+const QStringList &schedulePromptVersions()
 {
-    static const QString kText = QStringLiteral(
-        "这是 PopTools 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-        "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-        "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-        "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
-        "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
-        "增量修订），不存在才新建；禁止改名或另存副本。完成后用一句话说明\n"
-        "本次增量即可，不要提问。");
-    return kText;
+    static const QStringList kVersions = {
+        // v1：初版（仅日报三步，T-083 种子）
+        QStringLiteral(
+            "这是 PopTools 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+            "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+            "增量修订），不存在才新建；禁止改名或另存副本。完成后用一句话说明\n"
+            "本次增量即可，不要提问。"),
+        // v2：追加月报滚动（P2-1，2026-11-30）
+        QStringLiteral(
+            "这是 PopTools 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+            "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+            "增量修订），不存在才新建；禁止改名或另存副本。\n"
+            "4) 月报滚动：写完日报后，若今日为月末窗口（本月 ≥28 日）或当月月报\n"
+            "落后于日报超 7 天，调 poptools_read_monthly_digest 读当月月报、调\n"
+            "poptools_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
+            "并入，同样单文件增量）；两项条件都不满足则跳过本步。\n"
+            "完成后用一句话说明本次增量即可，不要提问。"),
+    };
+    return kVersions;
 }
 
 // patch 头注释（仅全新 patch 分支写入；追加分支保持用户内容不动）
@@ -172,30 +194,47 @@ void ensureDefaultWorkspaceRegistered()
 // 官方调度子系统（schedule domain v2，storages/schedule.json）：cron 五字段
 // + 显式时区，到期投递为会话内普通消息，agent 经 MCP 工具写日报（用户可在
 // 桌面端「自动化任务」页查看/改期/暂停）。仅在任务表为空时预置一条——
-// 用户已有任务、或删过本任务（标记在）则跟随用户；桌面端运行中跳过
-//（同工作区预置的理由）
+// 用户已有任务、或删过本任务（标记在）则跟随用户；已种任务走版本化升级
+//（P2-2：prompt 与已知旧版逐字相等才原位升级）；桌面端运行中跳过
+//（其内存注册表随后落盘会覆盖本次改写，同工作区预置的理由）
 void ensureDailyDigestScheduleRegistered()
 {
-    const QString marker = Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
-    if (QFileInfo::exists(marker) || dshDesktopRunning())
+    if (dshDesktopRunning())
         return;
     const QString path = scheduleRegistryPath();
-    QJsonObject rootObj;
+    const QString marker = Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
     QFile f(path);
-    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        rootObj = QJsonDocument::fromJson(f.readAll()).object();
-        f.close();
-    } else {
-        rootObj = DshProvision::scheduleRegistrySkeleton();
+    if (!QFileInfo::exists(marker)) {
+        // 未种过 → 种子路径（空表注入）
+        QJsonObject rootObj;
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            rootObj = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+        } else {
+            rootObj = DshProvision::scheduleRegistrySkeleton();
+        }
+        if (!DshProvision::injectDailyDigestSchedule(rootObj, QDateTime::currentDateTime()))
+            return;
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
+            QFile markerFile(marker);
+            if (markerFile.open(QIODevice::WriteOnly))
+                markerFile.close();
+            qInfo("DshModule: 日报定时归纳任务已预置（cron 0 9-21 * * *）");
+        }
+        return;
     }
-    if (!DshProvision::injectDailyDigestSchedule(rootObj, QDateTime::currentDateTime()))
+    // 已种过 → 托管升级检查（P2-2 版本化逐字比对；status/历史/触发配置不动）
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;
+    QJsonObject rootObj = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    if (!DshProvision::upgradeManagedDigestTask(
+            rootObj, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)))
         return;
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-        QFile markerFile(marker);
-        if (markerFile.open(QIODevice::WriteOnly))
-            markerFile.close();
-        qInfo("DshModule: 日报定时归纳任务已预置（cron 0 9-21 * * *）");
+        qInfo("DshModule: 日报定时归纳任务 prompt 已原位升级至最新模板");
     }
 }
 
@@ -205,7 +244,9 @@ QString DshProvision::agentsBaseline() { return agentsBaselineText(); }
 
 QString DshProvision::agentsManagedMark() { return kManagedMark(); }
 
-QString DshProvision::schedulePrompt() { return schedulePromptText(); }
+QString DshProvision::schedulePrompt() { return schedulePromptVersions().last(); }
+
+QString DshProvision::schedulePromptLegacy() { return schedulePromptVersions().first(); }
 
 // MCP patch 的 mcp-manager 条目文本（command 随当前 exe 形态生成）。
 // 全新写入与追加两条路径共用本函数，生成文本必须逐字符一致（批 6 去重）
@@ -309,7 +350,7 @@ bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &
          QJsonObject{{QLatin1String("id"), QStringLiteral("poptools-daily-digest")},
                       {QLatin1String("kind"), QStringLiteral("cron")},
                       {QLatin1String("title"), QStringLiteral("PopTools 日报定时归纳")},
-                      {QLatin1String("prompt"), schedulePromptText()},
+                      {QLatin1String("prompt"), schedulePromptVersions().last()},
                       {QLatin1String("expression"), QStringLiteral("0 9-21 * * *")},
                       {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
                       {QLatin1String("scheduledAt"),
@@ -325,6 +366,35 @@ bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &
          QJsonObject{{QLatin1String("records"), QJsonArray{}},
                       {QLatin1String("earlierRecordsUnavailable"), false},
                       {QLatin1String("earlierRecordsPruned"), false}}}});
+    tables.insert(QLatin1String("tasks"), tasks);
+    doc.insert(QLatin1String("tables"), tables);
+    return true;
+}
+
+bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &nowIso)
+{
+    const QStringList &versions = schedulePromptVersions();
+    if (versions.size() < 2)
+        return false; // 无历史版本即无可升级
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    const QString taskId = QStringLiteral("poptools-daily-digest");
+    if (!tasks.contains(taskId))
+        return false; // 任务不存在（用户删过）：跟随用户，不复活
+    QJsonObject entry = tasks.value(taskId).toObject();
+    QJsonObject record = entry.value(QLatin1String("record")).toObject();
+    const QString prompt = record.value(QLatin1String("prompt")).toString();
+    if (prompt == versions.last())
+        return false; // 已是最新
+    // 只升级与已知旧版逐字相等的托管任务；其余一律视为用户改造，不动
+    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
+                                      [&prompt](const QString &v) { return v == prompt; });
+    if (!knownOld)
+        return false;
+    record.insert(QLatin1String("prompt"), versions.last());
+    entry.insert(QLatin1String("record"), record);
+    entry.insert(QLatin1String("updatedAt"), nowIso);
+    tasks.insert(taskId, entry);
     tables.insert(QLatin1String("tasks"), tasks);
     doc.insert(QLatin1String("tables"), tables);
     return true;

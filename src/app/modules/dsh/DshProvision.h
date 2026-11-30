@@ -49,11 +49,19 @@ public:
     // 本机时区即 Asia/Shanghai 口径），由 now 确定性推导，测试可断言精确值
     static bool injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &now);
 
+    // 托管任务升级（P2-2 版本化逐字比对）：schedule.json 里 poptools 任务
+    // 的 prompt 与已知旧版模板**逐字相等** → 原位升级到最新版（status/
+    // deliveryHistory/触发配置不动，entry.updatedAt 刷新）；等于最新版或
+    // 不属于任何已知模板（用户改造）、或任务不存在（用户删过）→ 不动。
+    // 不以文本内标记为可覆盖依据（用户可保留标记句改写其余内容）
+    static bool upgradeManagedDigestTask(QJsonObject &doc, const QString &nowIso);
+
     // ---- 模板常量出口（D4：全部模板收进本类，禁再散布）----
 
     static QString agentsBaseline();     // ~/.dsh/AGENTS.md 人格基线全文
     static QString agentsManagedMark();  // 托管标记检测串（与基线首行同源）
-    static QString schedulePrompt();     // 日报 cron prompt（含「PopTools 预置」）
+    static QString schedulePrompt();     // 日报 cron prompt 最新版（含月报滚动）
+    static QString schedulePromptLegacy(); // 已知旧版 prompt（升级比对基准）
     static QString mcpPatchEntry(const QString &exePath); // patch 条目文本
 };
 

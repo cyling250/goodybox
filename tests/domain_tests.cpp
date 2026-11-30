@@ -719,6 +719,81 @@ private slots:
         QVERIFY(!bad.contains(QLatin1String("tables")));
     }
 
+    // ---- P2-2 托管任务升级：版本化逐字比对（旧版→原位升级；用户改造/最新版/已删→不动） ----
+    void dsh_provision_schedule_upgrade()
+    {
+        // 构造含 v1 prompt 的已种任务（模拟 T-083 旧版种子 + 用户暂停过）
+        QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+        QVERIFY(DshProvision::injectDailyDigestSchedule(
+            doc, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+        QJsonObject entry = doc.value(QLatin1String("tables"))
+                                .toObject()
+                                .value(QLatin1String("tasks"))
+                                .toObject()
+                                .value(QStringLiteral("poptools-daily-digest"))
+                                .toObject();
+        QJsonObject v1Record = entry.value(QLatin1String("record")).toObject();
+        v1Record.insert(QLatin1String("prompt"), DshProvision::schedulePromptLegacy());
+        entry.insert(QLatin1String("record"), v1Record);
+        entry.insert(QLatin1String("status"), QStringLiteral("paused")); // 用户暂停过
+        QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+        QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+        tasks.insert(QStringLiteral("poptools-daily-digest"), entry);
+        tables.insert(QLatin1String("tasks"), tasks);
+        doc.insert(QLatin1String("tables"), tables);
+
+        // v1 prompt → 原位升级；status/触发配置/历史不动
+        QVERIFY(DshProvision::upgradeManagedDigestTask(
+            doc, QStringLiteral("2026-11-30T09:00:00.000Z")));
+        entry = doc.value(QLatin1String("tables"))
+                    .toObject()
+                    .value(QLatin1String("tasks"))
+                    .toObject()
+                    .value(QStringLiteral("poptools-daily-digest"))
+                    .toObject();
+        QCOMPARE(entry.value(QLatin1String("record"))
+                     .toObject()
+                     .value(QLatin1String("prompt"))
+                     .toString(),
+                 DshProvision::schedulePrompt());
+        QCOMPARE(entry.value(QLatin1String("status")).toString(), QStringLiteral("paused"));
+        QCOMPARE(entry.value(QLatin1String("updatedAt")).toString(),
+                 QStringLiteral("2026-11-30T09:00:00.000Z"));
+
+        // 已是最新 → 不动
+        QVERIFY(!DshProvision::upgradeManagedDigestTask(
+            doc, QStringLiteral("2026-11-30T10:00:00.000Z")));
+
+        // 用户改造（保留预置字样但改写其余）→ 不动
+        QJsonObject userDoc = DshProvision::scheduleRegistrySkeleton();
+        QVERIFY(DshProvision::injectDailyDigestSchedule(
+            userDoc, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+        QJsonObject userEntry = userDoc.value(QLatin1String("tables"))
+                                    .toObject()
+                                    .value(QLatin1String("tasks"))
+                                    .toObject()
+                                    .value(QStringLiteral("poptools-daily-digest"))
+                                    .toObject();
+        QJsonObject userRecord = userEntry.value(QLatin1String("record")).toObject();
+        userRecord.insert(QLatin1String("prompt"),
+                          DshProvision::schedulePrompt() + QStringLiteral("\n追加我自己的要求。"));
+        userEntry.insert(QLatin1String("record"), userRecord);
+        QJsonObject userTables = userDoc.value(QLatin1String("tables")).toObject();
+        QJsonObject userTasks = userTables.value(QLatin1String("tasks")).toObject();
+        userTasks.insert(QStringLiteral("poptools-daily-digest"), userEntry);
+        userTables.insert(QLatin1String("tasks"), userTasks);
+        userDoc.insert(QLatin1String("tables"), userTables);
+        QVERIFY(!DshProvision::upgradeManagedDigestTask(
+            userDoc, QStringLiteral("2026-11-30T10:00:00.000Z")));
+
+        // 任务被用户删除 → 不复活
+        QJsonObject noTask{{QLatin1String("unit"),
+                            QJsonObject{{QLatin1String("name"), QStringLiteral("schedule")},
+                                        {QLatin1String("version"), 2}}}};
+        QVERIFY(!DshProvision::upgradeManagedDigestTask(
+            noTask, QStringLiteral("2026-11-30T10:00:00.000Z")));
+    }
+
     void dsh_provision_templates()
     {
         // D4：模板唯一归属 DshProvision——托管标记单一来源、prompt 含
