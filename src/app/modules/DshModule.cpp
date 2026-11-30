@@ -14,6 +14,7 @@
 #include "../AppServices.h"
 #include "core/hotkey/GlobalHotKey.h"
 #include "core/paths/Paths.h"
+#include "core/settings/Settings.h"
 #include "dsh/DshProvision.h"
 #include "ui/dsh/DshSetupWizard.h"
 
@@ -59,6 +60,13 @@ void DshModule::init(AppServices &services)
 
     services.dshOpenChat = [this] { openChat(); };
 
+    // T-089：设置页「待办自动管理」开关切换 → 即时同步托管 schedule（桌面端
+    // 运行中会静默跳过，下次 GoodyBox 启动补同步——既有预置纪律）
+    services.dshSyncTodoAutoManage = [] {
+        DshProvision::ensureScheduledTasksOnDisk(
+            Settings::instance().dshTodoAutoManage());
+    };
+
     // T-067：工作摘要查询槽（桌面日历消费）——路径即存在性，内容由消费方读。
     // 文件约定路径 dsh/daily|monthly/，M2 起 dsh 定时任务经 MCP 桥写入续命
     services.dshDailyDigestPath = [](int y, int m, int d) {
@@ -89,8 +97,10 @@ void DshModule::init(AppServices &services)
 // 退出前收口：能力槽撤销防悬垂
 void DshModule::shutdown()
 {
-    if (m_services)
+    if (m_services) {
         m_services->dshOpenChat = nullptr;
+        m_services->dshSyncTodoAutoManage = nullptr; // T-089
+    }
 }
 
 // 日报/月报落盘 → 摘要缓存刷新（T-083 修复「有记录」不出现）：dsh agent

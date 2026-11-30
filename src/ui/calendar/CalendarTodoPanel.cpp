@@ -308,14 +308,21 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         const CalendarTaskItem &it = m_items.at(i);
         const QRect r = rowRect(i);
         const int cy = r.center().y();
+        // 三色语义（T-089：白等待/绿完成/红超时；CalendarPaintUtils 唯一口径）
+        const TodoVisualState st =
+            todoVisualState(it, m_date, QDate::currentDate(), QTime::currentTime());
+        const QColor stateColor = todoStateColor(st);
 
-        // 复选框（点击切换完成）
+        // 复选框（点击切换完成）：框线/勾随状态色
         const QRect box(r.left() + 16, cy - 8, 16, 16);
-        g.setPen(QPen(it.done ? overlay::warmAccent() : QColor(t.textPrimary).darker(130), 2));
+        g.setPen(QPen(st == TodoVisualState::Waiting
+                          ? QColor(t.textPrimary).darker(130)
+                          : stateColor,
+                      2));
         g.setBrush(Qt::NoBrush);
         g.drawRoundedRect(box, 4, 4);
         if (it.done) {
-            QPen tick(overlay::warmAccent(), 2);
+            QPen tick(stateColor, 2);
             tick.setCapStyle(Qt::RoundCap);
             g.setPen(tick);
             g.drawPolyline(QVector<QPoint>{ QPoint(box.left() + 3, box.top() + 8),
@@ -356,7 +363,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         g.drawLine(xr.left() + 5, xr.top() + 5, xr.right() - 5, xr.bottom() - 5);
         g.drawLine(xr.right() - 5, xr.top() + 5, xr.left() + 5, xr.bottom() - 5);
 
-        // 文本（完成 = 灰 + 删除线，与桌面格子口径一致）
+        // 文本（三色语义：完成绿+删除线 / 超时红 / 等待白，与桌面格子同口径）
         QFont textFont = rowFont;
         if (it.done)
             textFont.setStrikeOut(true);
@@ -366,7 +373,9 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         const int maxW = qMax(40, remindRect.left() - 8 - 42);
         if (tf.horizontalAdvance(text) > maxW)
             text = tf.elidedText(text, Qt::ElideRight, maxW);
-        g.setPen(it.done ? QColor(150, 150, 150, 255) : QColor(t.textPrimary));
+        g.setPen(it.done ? stateColor : (st == TodoVisualState::Overdue
+                                            ? stateColor
+                                            : QColor(t.textPrimary)));
         g.drawText(QPoint(42, cy + (rf.ascent() - rf.descent()) / 2), text);
     }
     g.restore();

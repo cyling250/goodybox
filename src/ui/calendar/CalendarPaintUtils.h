@@ -1,15 +1,18 @@
 #pragma once
 
+#include <QColor>
 #include <QPainterPath>
 #include <QRectF>
 
 #include <algorithm> // std::min
 
+#include "core/calendar/TodoScheduler.h" // TodoVisualState（T-089 三色语义）
+
 namespace poptools {
 
 // ============================================================
 // ui/calendar 模块内共用的绘制小工具（S-03 收敛圆角矩形路径的三份同构副本：
-// CalendarRenderer 的匿名 roundedPath / CalendarEventEditor 的 editorRoundPath /
+// CalendarRenderer 的匿名 roundedPath / 旧编辑器的 editorRoundPath /
 // 已删除的 CalendarRenderer::roundRectPath 死代码，原各持一份逐字相同实现）。
 // 跨模块（ui/shared、ui/box）的进一步收敛沿用 box-r1 C-03 登记，不在本批。
 // ============================================================
@@ -29,6 +32,22 @@ inline QPainterPath roundedPath(const QRectF &r, qreal radius)
     path.arcTo(QRectF(r.left(), r.bottom() - d, d, d), 270, -90);
     path.closeSubpath();
     return path;
+}
+
+// ---- 代办三色语义（T-089，2026-11-30 用户裁决：白=等待做 / 绿=做完了 /
+// 红=超时了）：桌面格子（CalendarRenderer）与代办面板（CalendarTodoPanel）
+// 唯一口径，改色只动这里。深色玻璃底上的取值沿用既有白字基色 ----
+inline QColor todoStateColor(TodoVisualState state)
+{
+    switch (state) {
+        case TodoVisualState::Done:
+            return QColor(134, 226, 162); // 绿：做完了
+        case TodoVisualState::Overdue:
+            return QColor(255, 107, 107); // 红：超时了
+        case TodoVisualState::Waiting:
+            break;
+    }
+    return QColor(236, 236, 236); // 白：等待做（原格子白字基色）
 }
 
 } // namespace poptools

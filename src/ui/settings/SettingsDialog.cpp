@@ -577,6 +577,26 @@ QWidget *SettingsDialog::buildGoodyPage()
     openCard->setTrailingWidget(openBtn);
     openGroup->addCard(openCard);
 
+    // ---- 自动化任务（T-089）：待办自动管理。自有持久化路径不经
+    // commitSettings（与开机启动按钮同款）——切换即写 ini 并同步 dsh
+    // 托管 schedule（开=注入每小时任务、关=移除；桌面端在跑时推迟下次启动）
+    auto *autoGroup = new SettingCardGroup(QStringLiteral("自动化任务"), page);
+    lay->addWidget(autoGroup);
+    auto *todoCard = new SettingCard(
+        QStringLiteral("待办自动管理"),
+        QStringLiteral("AI 每小时从活动与记录中推断待办线索，自动增删改查桌面日历代办"
+                       "（关闭即移除管家里的对应定时任务；代办颜色：白=等待、"
+                       "绿=完成、红=超时）"), page);
+    m_dshTodoSwitch = new ToggleSwitch(todoCard);
+    m_dshTodoSwitch->setChecked(Settings::instance().dshTodoAutoManage());
+    connect(m_dshTodoSwitch, &QAbstractButton::toggled, this, [this](bool on) {
+        Settings::instance().setDshTodoAutoManage(on);
+        if (m_services && m_services->dshSyncTodoAutoManage)
+            m_services->dshSyncTodoAutoManage();
+    });
+    todoCard->setTrailingWidget(m_dshTodoSwitch);
+    autoGroup->addCard(todoCard);
+
     lay->addWidget(makeHint(QStringLiteral(
         "后台服务随 GoodyBox 常驻运行：关闭管家窗口只是回到托盘，"
         "定时任务与在途回答不会中断。")));

@@ -212,7 +212,12 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                     g->save();
                     g->setClipRect(QRect(cell.left(), cell.top(), cell.width(), cell.height() - 2));
                     // 27 = 日期行占位高（顶 3px + 日期字高），日程首行从其下开始
-                    //（2026-11-22：格内摘要链接撤除，不再让行——入口在日程编辑器）
+                    //（2026-11-22：格内摘要链接撤除，不再让行——入口在代办面板）
+                    // T-089：三色语义（白等待/绿完成/红超时，CalendarPaintUtils
+                    // 唯一口径）；判定时刻取渲染当时（格子随钟点重绘走既有
+                    // tickClock 跨日链路，当日时点漂移由悬停/翻页等既有渲染触发
+                    // 顺带刷新，不做分钟级重绘——避免 60 格常驻重算）
+                    const QTime nowT = QTime::currentTime();
                     qreal ey = cell.top() + 27;
                     for (int i = 0; i < tasks.size(); ++i) {
                         if (ey + lineH > cell.bottom())
@@ -222,10 +227,11 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                             t.time.isEmpty()
                                 ? QStringLiteral("%1. %2").arg(i + 1).arg(t.text)
                                 : QStringLiteral("%1. %2 %3").arg(i + 1).arg(t.time, t.text);
+                        const TodoVisualState st = todoVisualState(t, date, today, nowT);
                         const QFont f = t.done ? struckFont(eventFont) : eventFont;
-                        drawShadowText(g, txt, f,
-                                       t.done ? QColor(150, 150, 150, 255)
-                                              : QColor(236, 236, 236, 255),
+                        QColor c = todoStateColor(st);
+                        c.setAlpha(255);
+                        drawShadowText(g, txt, f, c,
                                        QPointF(cell.left() + 8, ey), cell.width() - 14);
                         ey += lineH;
                     }

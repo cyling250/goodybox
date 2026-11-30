@@ -2,6 +2,7 @@
 
 #include "core/calendar/CalendarSettings.h"
 #include "core/paths/Paths.h"
+#include "core/settings/Settings.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -69,8 +70,12 @@ QString agentsBaselineText()
         "## 纪律\n"
         "- 日报/月报每天（月）只有一个文件：再次归纳必须更新原文件（保留原有\n"
         "  条目、增量修订），禁止改名或另存副本；文件不存在才新建。\n"
-        "- 月报随日报任务滚动更新：月末窗口（≥28 日）或月报落后超 7 天时，\n"
-        "  把本月日报要点增量并入当月月报，同样单文件增量。\n"
+        "- 月报只记录本日之前的内容，绝不把本日写进当月月报（本日的记录由\n"
+        "  每小时归纳任务负责）。月报探查任务每天 4:00 补收缺漏；你在一天中\n"
+        "  第一次被唤起时若发现当月月报缺了本日之前的日报要点，也顺手补上。\n"
+        "- 待办（桌面日历代办）经 poptools_todo_* 工具增删改查；待办自动管理\n"
+        "  任务每小时运行（可在 GoodyBox 设置页开关），代写代办宁少勿滥、\n"
+        "  只动有证据的条目，日期自行推断。\n"
         "- 所有数据只存本机；引用活动数据时做本地汇总，不向外发送原文。\n"
         "- 工具失败如实说明，不编造数据；日报只写有证据的条目。\n"
         "- 用简体中文，简洁直接，先结论后细节。\n")
@@ -118,8 +123,69 @@ const QStringList &schedulePromptVersions()
             "poptools_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
             "并入，同样单文件增量）；两项条件都不满足则跳过本步。\n"
             "完成后用一句话说明本次增量即可，不要提问。"),
+        // v4：T-089（2026-11-30 用户裁决）全天每小时 + 只做本日记录——
+        // 月报职责移交月报探查任务（本任务不再碰月报）；本小时无数据空转跳过
+        QStringLiteral(
+            "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报——\n"
+            "   本任务每小时执行一次，每次都是对本日记录的增量更新（保留原有\n"
+            "   条目，把最新的键入与活动补充进去）。\n"
+            "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+            "增量修订），不存在才新建；禁止改名或另存副本。本小时没有新活动\n"
+            "数据时只回一句「本小时无新增活动」，不要改写文件。\n"
+            "完成后用一句话说明本次增量即可，不要提问。"),
     };
     return kVersions;
+}
+
+// 月报探查任务 prompt（T-089，2026-11-30 用户裁决：月报只在每天 4:00 做、
+// 只记录本日之前；每小时任务不再碰月报）
+const QString &monthlyProbePromptText()
+{
+    static const QString kText = QStringLiteral(
+        "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
+        "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+        "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+        "   本日之前每个有日报的日子的要点；\n"
+        "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest，\n"
+        "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
+        "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
+        "记录由每小时归纳任务负责。\n"
+        "完成后用一句话说明结果即可，不要提问。");
+    return kText;
+}
+
+// 待办自动管理任务 prompt（T-089，2026-11-30 用户裁决：每小时从记录推断
+// 代办线索并增删改查；开关在 GoodyBox 设置页，默认开）
+const QString &todoAutoManagePromptText()
+{
+    static const QString kText = QStringLiteral(
+        "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
+        "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+        "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+        "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
+        "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+        "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
+        "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
+        "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+        "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
+        "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
+        "5 条；本小时没有可动的就只回一句「无代办变化」，不要提问。");
+    return kText;
+}
+
+// ---- 托管任务身份常量（T-089）----
+constexpr const char *kDigestTaskId = "poptools-daily-digest";
+constexpr const char *kMonthlyProbeTaskId = "poptools-monthly-probe";
+constexpr const char *kTodoAutoManageTaskId = "poptools-todo-automanage";
+// 日报任务 v4 起全天每小时（旧窗口 0 9-21 * * * 的升级目标）
+constexpr const char *kDigestExpression = "0 * * * *";
+
+QString scheduleRegistryPath()
+{
+    return Paths::dshHome() + QStringLiteral("/storages/schedule.json");
 }
 
 // patch 头注释（仅全新 patch 分支写入；追加分支保持用户内容不动）
@@ -166,11 +232,6 @@ QString workspaceRegistryPath()
     return Paths::dshHome() + QStringLiteral("/storages/workspace.json");
 }
 
-QString scheduleRegistryPath()
-{
-    return Paths::dshHome() + QStringLiteral("/storages/schedule.json");
-}
-
 // ---- 默认工作区预置（T-083 用户拍板：工作区目录放日历记录下） ----
 // 官方桌面端在注册表为空时弹「选择工作区」（首用自动建默认的逻辑会被
 // 旧会话残留挡住，见 navigation.ts restoreSelection）；注册表里有工作区
@@ -211,61 +272,211 @@ void ensureDefaultWorkspaceRegistered()
     }
 }
 
-// ---- 日报定时归纳预置（T-083 用户拍板：cron 定时刷新 + 单文件日报） ----
+// 单条托管任务的完整注入（record/target/status/history 全套，T-089 三件套
+// 共用）：next 由调用方按各任务 cron 语义确定性推导（测试可断言精确值）
+void injectManagedTask(QJsonObject &doc, const char *taskId, const QString &title,
+                       const QString &prompt, const QString &expression,
+                       const QDateTime &next, const QString &nowIso)
+{
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    tasks.insert(QString::fromLatin1(taskId), QJsonObject{
+        {QLatin1String("record"),
+         QJsonObject{{QLatin1String("id"), QString::fromLatin1(taskId)},
+                      {QLatin1String("kind"), QStringLiteral("cron")},
+                      {QLatin1String("title"), title},
+                      {QLatin1String("prompt"), prompt},
+                      {QLatin1String("expression"), expression},
+                      {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
+                      {QLatin1String("scheduledAt"),
+                       next.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'hh:mm:ss.zzzZ"))}}},
+        {QLatin1String("target"), QJsonObject{{QLatin1String("kind"), QStringLiteral("new_once")}}},
+        {QLatin1String("status"), QStringLiteral("active")},
+        {QLatin1String("involvedSessionIds"), QJsonArray{}},
+        {QLatin1String("createdAt"), nowIso},
+        {QLatin1String("updatedAt"), nowIso},
+        {QLatin1String("deliveryHistory"),
+         QJsonObject{{QLatin1String("records"), QJsonArray{}},
+                      {QLatin1String("earlierRecordsUnavailable"), false},
+                      {QLatin1String("earlierRecordsPruned"), false}}}});
+    tables.insert(QLatin1String("tasks"), tasks);
+    doc.insert(QLatin1String("tables"), tables);
+}
+
+// 下一整点（全天每小时任务的 scheduledAt 推导）
+QDateTime nextHourBoundary(const QDateTime &now)
+{
+    QDateTime next = now;
+    next.setTime(QTime(now.time().hour(), 0, 0, 0));
+    return next.addSecs(3600);
+}
+
+// 下一个 04:00（本机时区口径=Asia/Shanghai；已过今天 4 点则明天 4 点）
+QDateTime nextDailyFour(const QDateTime &now)
+{
+    QDateTime next = now;
+    next.setTime(QTime(4, 0, 0, 0));
+    if (!next.isValid() || next <= now)
+        next = next.addDays(1);
+    return next;
+}
+
+bool taskExists(const QJsonObject &doc, const char *taskId)
+{
+    return doc.value(QLatin1String("tables"))
+        .toObject()
+        .value(QLatin1String("tasks"))
+        .toObject()
+        .contains(QString::fromLatin1(taskId));
+}
+
+void removeTask(QJsonObject &doc, const char *taskId)
+{
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    tasks.remove(QString::fromLatin1(taskId));
+    tables.insert(QLatin1String("tasks"), tasks);
+    doc.insert(QLatin1String("tables"), tables);
+}
+
+bool validScheduleDoc(const QJsonObject &doc)
+{
+    return !doc.value(QLatin1String("unit"))
+                .toObject()
+                .value(QLatin1String("name"))
+                .toString()
+                .isEmpty();
+}
+
+// ---- 托管定时任务预置/同步（T-083 种日报 + T-089 三件套） ----
 // 官方调度子系统（schedule domain v2，storages/schedule.json）：cron 五字段
-// + 显式时区，到期投递为会话内普通消息，agent 经 MCP 工具写日报（用户可在
-// 桌面端「自动化任务」页查看/改期/暂停）。仅在任务表为空时预置一条——
-// 用户已有任务、或删过本任务（标记在）则跟随用户；已种任务走版本化升级
-//（P2-2：prompt 与已知旧版逐字相等才原位升级）；桌面端运行中跳过
+// + 显式时区，到期投递为会话内普通消息（用户可在桌面端「自动化任务」页
+// 查看/改期/暂停）。种子只落空表（用户已有任务跟随用户）；已种任务走版本化
+// 升级与增量同步（P2-2 逐字比对；标记文件防复活）；桌面端运行中跳过
 //（其内存注册表随后落盘会覆盖本次改写，同工作区预置的理由）
-void ensureDailyDigestScheduleRegistered()
+// 实现体在匿名命名空间外（MSVC：成员函数禁止定义于无名命名空间）
+
+} // namespace
+
+bool DshProvision::injectDefaultSchedules(QJsonObject &doc, bool todoAutoManage,
+                                          const QDateTime &now)
+{
+    if (!validScheduleDoc(doc))
+        return false;
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    if (!tables.value(QLatin1String("tasks")).toObject().isEmpty())
+        return false; // 用户已有定时任务：跟随用户（种子只落空表）
+    const QString nowIso = now.toUTC().toString(Qt::ISODateWithMs);
+    injectManagedTask(doc, kDigestTaskId, QStringLiteral("GoodyBox 日报定时归纳"),
+                      schedulePromptVersions().last(), QLatin1String(kDigestExpression),
+                      nextHourBoundary(now), nowIso);
+    injectManagedTask(doc, kMonthlyProbeTaskId, QStringLiteral("GoodyBox 月报探查"),
+                      monthlyProbePromptText(), QStringLiteral("0 4 * * *"),
+                      nextDailyFour(now), nowIso);
+    if (todoAutoManage)
+        injectManagedTask(doc, kTodoAutoManageTaskId,
+                          QStringLiteral("GoodyBox 待办自动管理"),
+                          todoAutoManagePromptText(), QLatin1String(kDigestExpression),
+                          nextHourBoundary(now), nowIso);
+    return true;
+}
+
+bool DshProvision::syncScheduledTasks(QJsonObject &doc, bool todoAutoManage,
+                                      bool monthlySeeded, const QString &nowIso)
+{
+    if (!validScheduleDoc(doc))
+        return false;
+    bool changed = upgradeManagedDigestTask(doc, nowIso); // 幂等版本化升级
+    // 月报探查：首次注入；已种过且任务不在 = 用户删过 → 不复活
+    if (!taskExists(doc, kMonthlyProbeTaskId) && !monthlySeeded) {
+        injectManagedTask(doc, kMonthlyProbeTaskId, QStringLiteral("GoodyBox 月报探查"),
+                          monthlyProbePromptText(), QStringLiteral("0 4 * * *"),
+                          nextDailyFour(QDateTime::currentDateTime()),
+                          QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+        changed = true;
+    }
+    // 待办自动管理：开关为唯一权威（开=在、关=无；桌面端内删除以开关为准）
+    const bool todoExists = taskExists(doc, kTodoAutoManageTaskId);
+    if (todoAutoManage && !todoExists) {
+        injectManagedTask(doc, kTodoAutoManageTaskId,
+                          QStringLiteral("GoodyBox 待办自动管理"),
+                          todoAutoManagePromptText(), QLatin1String(kDigestExpression),
+                          nextHourBoundary(QDateTime::currentDateTime()),
+                          QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+        changed = true;
+    } else if (!todoAutoManage && todoExists) {
+        removeTask(doc, kTodoAutoManageTaskId);
+        changed = true;
+    }
+    return changed;
+}
+
+void DshProvision::ensureScheduledTasksOnDisk(bool todoAutoManage)
 {
     if (dshDesktopRunning())
-        return;
+        return; // 桌面端运行中：其内存注册表随后落盘会覆盖本次改写，下次再补
     const QString path = scheduleRegistryPath();
-    const QString marker = Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
+    const QString seededMarker =
+        Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
+    const QString monthlyMarker =
+        Paths::digestDir() + QStringLiteral("/dsh-schedule.monthly.seeded");
     QFile f(path);
-    if (!QFileInfo::exists(marker)) {
-        // 未种过 → 种子路径（空表注入）
-        QJsonObject rootObj;
-        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            rootObj = QJsonDocument::fromJson(f.readAll()).object();
-            f.close();
-        } else {
-            rootObj = DshProvision::scheduleRegistrySkeleton();
-        }
-        if (!DshProvision::injectDailyDigestSchedule(rootObj, QDateTime::currentDateTime()))
-            return;
-        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-            QFile markerFile(marker);
+    QJsonObject rootObj;
+    bool haveDoc = false;
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        rootObj = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        haveDoc = !rootObj.isEmpty();
+    }
+    if (!haveDoc)
+        rootObj = DshProvision::scheduleRegistrySkeleton();
+
+    bool changed = false;
+    bool monthlyInjected = false;
+    if (!QFileInfo::exists(seededMarker)) {
+        // 未种过 → 种子路径（空表注入三件套）
+        changed = injectDefaultSchedules(rootObj, todoAutoManage,
+                                         QDateTime::currentDateTime());
+        if (changed) {
+            monthlyInjected = true;
+            QFile markerFile(seededMarker);
             if (markerFile.open(QIODevice::WriteOnly))
                 markerFile.close();
-            qInfo("DshModule: 日报定时归纳任务已预置（cron 0 9-21 * * *）");
+            qInfo("DshModule: 托管定时任务已预置（记录/月报探查%s）",
+                  todoAutoManage ? "/待办自动管理" : "");
         }
-        return;
+    } else {
+        // 已种过 → 增量同步（日报版本化升级 + 月报首注 + 待办开关增删）
+        changed = syncScheduledTasks(rootObj, todoAutoManage,
+                                     QFileInfo::exists(monthlyMarker),
+                                     QDateTime::currentDateTimeUtc()
+                                         .toString(Qt::ISODateWithMs));
+        if (changed && !QFileInfo::exists(monthlyMarker)
+            && taskExists(rootObj, kMonthlyProbeTaskId))
+            monthlyInjected = true;
     }
-    // 已种过 → 托管升级检查（P2-2 版本化逐字比对；status/历史/触发配置不动）
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
-        return;
-    QJsonObject rootObj = QJsonDocument::fromJson(f.readAll()).object();
-    f.close();
-    if (!DshProvision::upgradeManagedDigestTask(
-            rootObj, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)))
+    if (!changed)
         return;
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-        qInfo("DshModule: 日报定时归纳任务 prompt 已原位升级至最新模板");
+        if (monthlyInjected) {
+            QFile m(monthlyMarker);
+            if (m.open(QIODevice::WriteOnly))
+                m.close();
+        }
+        qInfo("DshModule: 托管定时任务 schedule.json 已同步");
     }
 }
-
-} // namespace
 
 QString DshProvision::agentsBaseline() { return agentsBaselineText(); }
 
 QString DshProvision::agentsManagedMark() { return kManagedMark(); }
 
 QString DshProvision::schedulePrompt() { return schedulePromptVersions().last(); }
+
+QString DshProvision::monthlyProbePrompt() { return monthlyProbePromptText(); }
+
+QString DshProvision::todoAutoManagePrompt() { return todoAutoManagePromptText(); }
 
 QString DshProvision::schedulePromptLegacy() { return schedulePromptVersions().first(); }
 
@@ -357,22 +568,17 @@ bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &
     if (!tasks.isEmpty())
         return false; // 用户已有定时任务：跟随用户
 
-    // scheduledAt = 下一次触发点（cron 整点 9–21，本机即 Asia/Shanghai）：
-    // 当前整点 +1h，越出窗口则次日 9 点
+    // scheduledAt = 下一整点（T-089 起全天每小时 0 * * * *，无窗口钳制）
     QDateTime next = now;
     next.setTime(QTime(now.time().hour(), 0, 0, 0));
     next = next.addSecs(3600);
-    if (next.time().hour() < 9 || next.time().hour() > 21) {
-        next = next.addDays(1);
-        next.setTime(QTime(9, 0, 0, 0));
-    }
-    tasks.insert(QStringLiteral("poptools-daily-digest"), QJsonObject{
+    tasks.insert(QString::fromLatin1(kDigestTaskId), QJsonObject{
         {QLatin1String("record"),
-         QJsonObject{{QLatin1String("id"), QStringLiteral("poptools-daily-digest")},
+         QJsonObject{{QLatin1String("id"), QString::fromLatin1(kDigestTaskId)},
                       {QLatin1String("kind"), QStringLiteral("cron")},
                       {QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳")},
                       {QLatin1String("prompt"), schedulePromptVersions().last()},
-                      {QLatin1String("expression"), QStringLiteral("0 9-21 * * *")},
+                      {QLatin1String("expression"), QLatin1String(kDigestExpression)},
                       {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
                       {QLatin1String("scheduledAt"),
                        next.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'hh:mm:ss.zzzZ"))}}},
@@ -399,21 +605,36 @@ bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &now
         return false; // 无历史版本即无可升级
     QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
     QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-    const QString taskId = QStringLiteral("poptools-daily-digest");
+    const QString taskId = QString::fromLatin1(kDigestTaskId);
     if (!tasks.contains(taskId))
         return false; // 任务不存在（用户删过）：跟随用户，不复活
     QJsonObject entry = tasks.value(taskId).toObject();
     QJsonObject record = entry.value(QLatin1String("record")).toObject();
     const QString prompt = record.value(QLatin1String("prompt")).toString();
-    if (prompt == versions.last())
-        return false; // 已是最新
     // 只升级与已知旧版逐字相等的托管任务；其余一律视为用户改造，不动
     const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
                                       [&prompt](const QString &v) { return v == prompt; });
-    if (!knownOld)
+    bool changed = false;
+    if (knownOld) {
+        // prompt + 触发表达式一并升级（T-089：全天窗口是产品行为变更，
+        // 托管任务的 expression 属托管字段——只改过 expression 未动 prompt
+        // 的用户随升级回到全天，改过 prompt 的不受影响）
+        record.insert(QLatin1String("prompt"), versions.last());
+        record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳"));
+        record.insert(QLatin1String("expression"), QLatin1String(kDigestExpression));
+        changed = true;
+    } else if (prompt == versions.last()) {
+        // prompt 已最新：只补表达式产品升级（旧种子 0 9-21 → 全天）
+        if (record.value(QLatin1String("expression")).toString()
+            != QLatin1String(kDigestExpression)) {
+            record.insert(QLatin1String("expression"), QLatin1String(kDigestExpression));
+            changed = true;
+        }
+    } else {
+        return false; // 用户改造：不动
+    }
+    if (!changed)
         return false;
-    record.insert(QLatin1String("prompt"), versions.last());
-    record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳"));
     entry.insert(QLatin1String("record"), record);
     entry.insert(QLatin1String("updatedAt"), nowIso);
     tasks.insert(taskId, entry);
@@ -512,8 +733,9 @@ void DshProvision::ensureDesktopIntegration()
     //    预置一条开箱即聊（目录放日历记录下）
     ensureDefaultWorkspaceRegistered();
 
-    // 5) 日报定时归纳预置（T-083）：cron 定时刷新 + 日报单文件语义
-    ensureDailyDigestScheduleRegistered();
+    // 5) 托管定时任务预置/同步（T-083 种日报 → T-089 三件套：记录/月报探查/
+    //    待办自动管理，开关经 Settings 即时同步）
+    ensureScheduledTasksOnDisk(Settings::instance().dshTodoAutoManage());
 }
 
 } // namespace poptools

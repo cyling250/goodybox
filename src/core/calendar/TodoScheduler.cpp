@@ -55,4 +55,19 @@ QVector<TodoDue> TodoScheduler::dueTodos(const CalendarTaskStore &store,
     return out;
 }
 
+TodoVisualState todoVisualState(const CalendarTaskItem &item, const QDate &date,
+                                const QDate &today, const QTime &now)
+{
+    if (item.done)
+        return TodoVisualState::Done; // 完成态优先（含往日：往日已完成=绿）
+    if (date < today)
+        return TodoVisualState::Overdue; // 往日未完成
+    if (date == today) {
+        const QTime t = QTime::fromString(item.time, QStringLiteral("HH:mm"));
+        if (t.isValid() && t < now)
+            return TodoVisualState::Overdue; // 今天带时间已过点未完成
+    }
+    return TodoVisualState::Waiting; // 未来 / 今天无时间 / 今天未到时
+}
+
 } // namespace poptools

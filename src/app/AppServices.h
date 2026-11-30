@@ -69,6 +69,9 @@ public:
     std::function<QString(int year, int month)> dshMonthlyDigestPath;
     // T-069b 菜单精简：唤起 DeepSeek Harness（设置页「打开」入口）
     std::function<void()> dshOpenChat;
+    // T-089：设置页「待办自动管理」开关切换后同步托管 schedule.json（开=注入
+    // 任务、关=移除；桌面端运行中静默跳过，下次 GoodyBox 启动补同步）
+    std::function<void()> dshSyncTodoAutoManage;
 
     // ---- 贡献点：收纳盒（BoxModule 发布；设置页消费，T-069b 菜单精简） ----
     std::function<void()> boxOpenManager;        // 打开收纳盒管理对话框

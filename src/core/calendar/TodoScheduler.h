@@ -44,4 +44,19 @@ public:
                                      const QDateTime &now, int globalDefaultMinutes);
 };
 
+// ---- 视觉状态（T-089，2026-11-30 用户裁决：白=等待做 / 绿=做完了 /
+// 红=超时了；完成态优先于超时态——往日已完成=绿，往日未完成=红）----
+enum class TodoVisualState
+{
+    Waiting, // 白：等待做（含未来与今天未到时的）
+    Done,    // 绿：做完了
+    Overdue, // 红：超时了（往日未完成；今天带时间已过点未完成）
+};
+
+// 状态判定纯函数（桌面格子与代办面板渲染共用，可单测）：
+//   done → Done；date < today 或（date == today 且带时间已过 now）→ Overdue；
+//   其余（未来 / 今天无时间 / 今天未到时）→ Waiting
+TodoVisualState todoVisualState(const CalendarTaskItem &item, const QDate &date,
+                                const QDate &today, const QTime &now);
+
 } // namespace poptools

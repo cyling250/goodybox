@@ -46,23 +46,46 @@ public:
     // schedule.json v2 自举骨架
     static QJsonObject scheduleRegistrySkeleton();
     // 空任务表注入日报 cron 任务：返回是否注入。unit 头缺失（坏档/异构）
-    // 或已有任何任务一律不动；scheduledAt = 下一次触发点（cron 0 9-21 * * *,
-    // 本机时区即 Asia/Shanghai 口径），由 now 确定性推导，测试可断言精确值
+    // 或已有任何任务一律不动；scheduledAt = 下一整点（T-089 起全天每小时
+    // 0 * * * *，本机时区即 Asia/Shanghai 口径），由 now 确定性推导，测试
+    // 可断言精确值
     static bool injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &now);
 
-    // 托管任务升级（P2-2 版本化逐字比对）：schedule.json 里 poptools 任务
-    // 的 prompt 与已知旧版模板**逐字相等** → 原位升级到最新版（status/
-    // deliveryHistory/触发配置不动，entry.updatedAt 刷新）；等于最新版或
-    // 不属于任何已知模板（用户改造）、或任务不存在（用户删过）→ 不动。
-    // 不以文本内标记为可覆盖依据（用户可保留标记句改写其余内容）
+    // 托管任务升级（P2-2 版本化逐字比对）：schedule.json 里 poptools 日报
+    // 任务的 prompt 与已知旧版模板**逐字相等** → 原位升级到最新版；prompt
+    // 已是最新但触发表达式是旧窗口（0 9-21）→ 只补表达式产品升级（T-089
+    // 全天每小时）。status/deliveryHistory 不动，entry.updatedAt 刷新；
+    // prompt 不属于任何已知模板（用户改造）或任务不存在（用户删过）→
+    // 不动。不以文本内标记为可覆盖依据（用户可保留标记句改写其余内容）
     static bool upgradeManagedDigestTask(QJsonObject &doc, const QString &nowIso);
+
+    // ---- T-089：三条托管任务（记录/月报探查/待办自动管理）----
+    // 空任务表一次性种子：注入日报 + 月报探查（+ 待办自动管理，开关开时）。
+    // 语义同 injectDailyDigestSchedule（unit 头缺失或表非空 → 不动）
+    static bool injectDefaultSchedules(QJsonObject &doc, bool todoAutoManage,
+                                       const QDateTime &now);
+    // 已种用户的增量同步（幂等，可反复执行）：
+    //   * 日报任务 → upgradeManagedDigestTask（版本化）
+    //   * 月报探查 → 无且 !monthlySeeded（首次）则注入；已种过且任务不在
+    //     = 用户删过 → 不复活
+    //   * 待办自动管理 → 开关为唯一权威：开且无则注入（开关开=用户要它，
+    //     桌面端内删除以开关为准）；关且有则移除
+    // 返回是否发生变更（落盘判断）；unit 头缺失（坏档）→ 不动
+    static bool syncScheduledTasks(QJsonObject &doc, bool todoAutoManage,
+                                   bool monthlySeeded, const QString &nowIso);
+    // 文件级入口（ensure 流程与设置开关槽共用）：桌面端运行中静默跳过
+    //（其内存注册表随后落盘会覆盖外部改写，下次再补）；种子/同步标记
+    //（dsh-schedule.seeded / dsh-schedule.monthly.seeded）落 digestDir
+    static void ensureScheduledTasksOnDisk(bool todoAutoManage);
 
     // ---- 模板常量出口（D4：全部模板收进本类，禁再散布）----
 
     static QString agentsBaseline();     // ~/.dsh/AGENTS.md 人格基线全文
     static QString agentsManagedMark();  // 托管标记检测串（与基线首行同源）
-    static QString schedulePrompt();     // 日报 cron prompt 最新版（含月报滚动）
+    static QString schedulePrompt();     // 日报 cron prompt 最新版（T-089 只做本日记录）
     static QString schedulePromptLegacy(); // 已知旧版 prompt（升级比对基准）
+    static QString monthlyProbePrompt(); // 月报探查任务 prompt（T-089）
+    static QString todoAutoManagePrompt(); // 待办自动管理任务 prompt（T-089）
     static QString mcpPatchEntry(const QString &exePath); // patch 条目文本
 };
 

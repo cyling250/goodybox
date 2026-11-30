@@ -94,6 +94,11 @@ public:
     // DeepSeek API Key：本机 ini [dsh] apiKey（DshRuntime 经启动环境注入
     // DEEPSEEK_API_KEY——dsh 官方 sidecar 供 Key 路径）；不入仓库
     // dsh 常驻窗几何（base64 序列化；空 = 未记忆，取默认尺寸）
+    // 待办自动管理（T-089，默认开）：控制 dsh 每小时「待办自动管理」任务
+    // 的存在性——开=注入 schedule、关=移除（切换经 dshSyncTodoAutoManage
+    // 槽同步 schedule.json；桌面端运行中推迟到下次 GoodyBox 启动补同步）
+    bool dshTodoAutoManage() const;
+    void setDshTodoAutoManage(bool on);
 
     // ---- 更新自查 ----
     // 用户选择"跳过此版本"的 Release 版本号（如 "v0.5.0"）；启动自动检查时

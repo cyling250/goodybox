@@ -665,17 +665,18 @@ private slots:
                 .value(QLatin1String("record"))
                 .toObject();
         QCOMPARE(record.value(QLatin1String("kind")).toString(), QStringLiteral("cron"));
+        // T-089：全天每小时窗口
         QCOMPARE(record.value(QLatin1String("expression")).toString(),
-                 QStringLiteral("0 9-21 * * *"));
+                 QStringLiteral("0 * * * *"));
         QCOMPARE(record.value(QLatin1String("timeZone")).toString(),
                  QStringLiteral("Asia/Shanghai"));
         QCOMPARE(record.value(QLatin1String("prompt")).toString(),
                  DshProvision::schedulePrompt());
-        // 8:30 → 截断到整点 8:00 再 +1h = 9:00（窗口内）
+        // 8:30 → 截断到整点 8:00 再 +1h = 9:00
         QCOMPARE(record.value(QLatin1String("scheduledAt")).toString(),
                  QStringLiteral("2026-11-30T09:00:00.000Z"));
 
-        // 窗口边界：20:30 → 21:30（21 点仍在窗口内）
+        // 全天窗口：20:30 → 21:00（不再有 9-21 钳制）
         QJsonObject docEdge = DshProvision::scheduleRegistrySkeleton();
         QVERIFY(DshProvision::injectDailyDigestSchedule(
             docEdge, QDateTime(QDate(2026, 11, 30), QTime(20, 30, 0), Qt::UTC)));
@@ -691,7 +692,7 @@ private slots:
                      .toString(),
                  QStringLiteral("2026-11-30T21:00:00.000Z"));
 
-        // 越出窗口：21:30 → 次日 9 点
+        // 深夜同样 +1h：21:30 → 22:00（T-089 前为次日 9 点）
         QJsonObject docLate = DshProvision::scheduleRegistrySkeleton();
         QVERIFY(DshProvision::injectDailyDigestSchedule(
             docLate, QDateTime(QDate(2026, 11, 30), QTime(21, 30, 0), Qt::UTC)));
@@ -705,7 +706,7 @@ private slots:
                      .toObject()
                      .value(QLatin1String("scheduledAt"))
                      .toString(),
-                 QStringLiteral("2026-12-01T09:00:00.000Z"));
+                 QStringLiteral("2026-11-30T22:00:00.000Z"));
 
         // 已有不覆盖：任务表非空 → 拒绝
         QVERIFY(!DshProvision::injectDailyDigestSchedule(
@@ -733,6 +734,8 @@ private slots:
                                 .toObject();
         QJsonObject v1Record = entry.value(QLatin1String("record")).toObject();
         v1Record.insert(QLatin1String("prompt"), DshProvision::schedulePromptLegacy());
+        // 旧窗口表达式（T-089 前的种子）：升级应连带刷到全天
+        v1Record.insert(QLatin1String("expression"), QStringLiteral("0 9-21 * * *"));
         entry.insert(QLatin1String("record"), v1Record);
         entry.insert(QLatin1String("status"), QStringLiteral("paused")); // 用户暂停过
         QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
@@ -755,13 +758,53 @@ private slots:
                      .value(QLatin1String("prompt"))
                      .toString(),
                  DshProvision::schedulePrompt());
+        // 表达式随 prompt 一并升级到全天窗口（T-089）
+        QCOMPARE(entry.value(QLatin1String("record"))
+                     .toObject()
+                     .value(QLatin1String("expression"))
+                     .toString(),
+                 QStringLiteral("0 * * * *"));
         QCOMPARE(entry.value(QLatin1String("status")).toString(), QStringLiteral("paused"));
         QCOMPARE(entry.value(QLatin1String("updatedAt")).toString(),
                  QStringLiteral("2026-11-30T09:00:00.000Z"));
 
-        // 已是最新 → 不动
+        // 已是最新（prompt 最新 + 表达式已全天）→ 不动
         QVERIFY(!DshProvision::upgradeManagedDigestTask(
             doc, QStringLiteral("2026-11-30T10:00:00.000Z")));
+
+        // prompt 已最新但表达式还是旧窗口 → 只补表达式产品升级
+        {
+            QJsonObject exprDoc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDailyDigestSchedule(
+                exprDoc, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            QJsonObject exprEntry = exprDoc.value(QLatin1String("tables"))
+                                        .toObject()
+                                        .value(QLatin1String("tasks"))
+                                        .toObject()
+                                        .value(QStringLiteral("poptools-daily-digest"))
+                                        .toObject();
+            QJsonObject exprRecord = exprEntry.value(QLatin1String("record")).toObject();
+            exprRecord.insert(QLatin1String("expression"), QStringLiteral("0 9-21 * * *"));
+            exprEntry.insert(QLatin1String("record"), exprRecord);
+            QJsonObject exprTables = exprDoc.value(QLatin1String("tables")).toObject();
+            QJsonObject exprTasks = exprTables.value(QLatin1String("tasks")).toObject();
+            exprTasks.insert(QStringLiteral("poptools-daily-digest"), exprEntry);
+            exprTables.insert(QLatin1String("tasks"), exprTasks);
+            exprDoc.insert(QLatin1String("tables"), exprTables);
+            QVERIFY(DshProvision::upgradeManagedDigestTask(
+                exprDoc, QStringLiteral("2026-11-30T10:00:00.000Z")));
+            QCOMPARE(exprDoc.value(QLatin1String("tables"))
+                         .toObject()
+                         .value(QLatin1String("tasks"))
+                         .toObject()
+                         .value(QStringLiteral("poptools-daily-digest"))
+                         .toObject()
+                         .value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("expression"))
+                         .toString(),
+                     QStringLiteral("0 * * * *"));
+        }
 
         // 用户改造（保留预置字样但改写其余）→ 不动
         QJsonObject userDoc = DshProvision::scheduleRegistrySkeleton();
@@ -808,6 +851,172 @@ private slots:
         QVERIFY(entry.contains(QStringLiteral("- id: mcp-manager")));
         QVERIFY(entry.contains(QStringLiteral("transport: stdio")));
         QVERIFY(entry.contains(QStringLiteral("C:/x/poptools_mcp_server.exe")));
+        // T-089：月报探查/待办自动管理 prompt 模板口径
+        QVERIFY(DshProvision::monthlyProbePrompt().contains(
+            QStringLiteral("poptools_read_monthly_digest")));
+        QVERIFY(DshProvision::monthlyProbePrompt().contains(QStringLiteral("本日之前")));
+        QVERIFY(DshProvision::todoAutoManagePrompt().contains(
+            QStringLiteral("poptools_todo_add")));
+        QVERIFY(DshProvision::todoAutoManagePrompt().contains(
+            QStringLiteral("poptools_todo_complete")));
+    }
+
+    // ---- T-089：三条托管任务的种子注入与开关同步 ----
+    void dsh_provision_schedule_sync_tasks()
+    {
+        // 种子：空表 + 开关开 → 三件套；开关关 → 两件（无待办任务）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, true, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            const QJsonObject tasks = doc.value(QLatin1String("tables"))
+                                          .toObject()
+                                          .value(QLatin1String("tasks"))
+                                          .toObject();
+            QCOMPARE(tasks.count(), 3);
+            QVERIFY(tasks.contains(QStringLiteral("poptools-daily-digest")));
+            QVERIFY(tasks.contains(QStringLiteral("poptools-monthly-probe")));
+            QVERIFY(tasks.contains(QStringLiteral("poptools-todo-automanage")));
+            // 月报任务固定每天 4:00
+            QCOMPARE(tasks.value(QStringLiteral("poptools-monthly-probe"))
+                         .toObject()
+                         .value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("expression"))
+                         .toString(),
+                     QStringLiteral("0 4 * * *"));
+        }
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, false, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            QCOMPARE(doc.value(QLatin1String("tables"))
+                         .toObject()
+                         .value(QLatin1String("tasks"))
+                         .toObject()
+                         .count(),
+                     2);
+            // 表非空（种子已落）→ 再注入拒绝
+            QVERIFY(!DshProvision::injectDefaultSchedules(
+                doc, true, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+        }
+        // 同步：月报首注（未种过）→ 注入；已种过且任务不在 → 不复活
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, false, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            // 模拟用户删掉月报任务（种子标记未落）
+            {
+                QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+                QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+                tasks.remove(QStringLiteral("poptools-monthly-probe"));
+                tables.insert(QLatin1String("tasks"), tasks);
+                doc.insert(QLatin1String("tables"), tables);
+            }
+            QVERIFY(DshProvision::syncScheduledTasks(
+                doc, false, false, QStringLiteral("2026-11-30T09:00:00.000Z")));
+            QVERIFY(doc.value(QLatin1String("tables"))
+                        .toObject()
+                        .value(QLatin1String("tasks"))
+                        .toObject()
+                        .contains(QStringLiteral("poptools-monthly-probe")));
+            // 已种过（monthlySeeded=true）且任务不在 → 不复活、无变更
+            {
+                QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+                QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+                tasks.remove(QStringLiteral("poptools-monthly-probe"));
+                tables.insert(QLatin1String("tasks"), tasks);
+                doc.insert(QLatin1String("tables"), tables);
+            }
+            QVERIFY(!DshProvision::syncScheduledTasks(
+                doc, false, true, QStringLiteral("2026-11-30T11:00:00.000Z")));
+            QVERIFY(!doc.value(QLatin1String("tables"))
+                         .toObject()
+                         .value(QLatin1String("tasks"))
+                         .toObject()
+                         .contains(QStringLiteral("poptools-monthly-probe")));
+        }
+        // 同步：待办任务按开关增删（开关为唯一权威）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, false, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            const QString nowIso = QStringLiteral("2026-11-30T09:00:00.000Z");
+            // 开 → 注入
+            QVERIFY(DshProvision::syncScheduledTasks(
+                doc, true, true, nowIso));
+            QVERIFY(doc.value(QLatin1String("tables"))
+                        .toObject()
+                        .value(QLatin1String("tasks"))
+                        .toObject()
+                        .contains(QStringLiteral("poptools-todo-automanage")));
+            // 已在且开关开 → 无变更
+            QVERIFY(!DshProvision::syncScheduledTasks(
+                doc, true, true, nowIso));
+            // 关 → 移除
+            QVERIFY(DshProvision::syncScheduledTasks(
+                doc, false, true, nowIso));
+            QVERIFY(!doc.value(QLatin1String("tables"))
+                         .toObject()
+                         .value(QLatin1String("tasks"))
+                         .toObject()
+                         .contains(QStringLiteral("poptools-todo-automanage")));
+            // 用户其它任务不受开关影响
+            QVERIFY(doc.value(QLatin1String("tables"))
+                        .toObject()
+                        .value(QLatin1String("tasks"))
+                        .toObject()
+                        .contains(QStringLiteral("poptools-daily-digest")));
+            // 坏档不碰
+            QJsonObject bad{{QLatin1String("global"), QJsonObject{}}};
+            QVERIFY(!DshProvision::syncScheduledTasks(bad, true, false, nowIso));
+        }
+    }
+
+    // ---- T-089：代办三色状态判定（白等待/绿完成/红超时；完成态优先） ----
+    void todo_visual_state_matrix()
+    {
+        const QDate today(2026, 11, 30);
+        const QTime now(15, 0, 0);
+        CalendarTaskItem plain; // 无时间未完成
+        plain.text = QStringLiteral("全天代办");
+
+        // done 恒绿（含往日、含带时间）
+        CalendarTaskItem doneItem;
+        doneItem.text = QStringLiteral("x");
+        doneItem.done = true;
+        QCOMPARE(todoVisualState(doneItem, today, today, now), TodoVisualState::Done);
+        QCOMPARE(todoVisualState(doneItem, today.addDays(-3), today, now),
+                 TodoVisualState::Done);
+
+        // 往日未完成 → 红
+        CalendarTaskItem past;
+        past.text = QStringLiteral("x");
+        QCOMPARE(todoVisualState(past, today.addDays(-1), today, now),
+                 TodoVisualState::Overdue);
+        QCOMPARE(todoVisualState(past, today.addDays(-30), today, now),
+                 TodoVisualState::Overdue);
+
+        // 今天带时间：未到点 = 白，过点 = 红
+        CalendarTaskItem timed;
+        timed.text = QStringLiteral("x");
+        timed.time = QStringLiteral("14:00");
+        QCOMPARE(todoVisualState(timed, today, today, QTime(13, 59, 0)),
+                 TodoVisualState::Waiting);
+        QCOMPARE(todoVisualState(timed, today, today, QTime(14, 0, 0)),
+                 TodoVisualState::Waiting); // 恰到点不算超时（严格小于）
+        QCOMPARE(todoVisualState(timed, today, today, QTime(14, 0, 1)),
+                 TodoVisualState::Overdue);
+        // 今天无时间 = 全天等待
+        QCOMPARE(todoVisualState(plain, today, today, now), TodoVisualState::Waiting);
+        // 未来日期 = 白（done 已验绿）
+        QCOMPARE(todoVisualState(plain, today.addDays(2), today, now),
+                 TodoVisualState::Waiting);
+        // 坏时间串当无时间处理
+        CalendarTaskItem badTime;
+        badTime.text = QStringLiteral("x");
+        badTime.time = QStringLiteral("25:99");
+        QCOMPARE(todoVisualState(badTime, today, today, now), TodoVisualState::Waiting);
     }
 
     // ---- CaptureHistoryJob 保留期判定（抽取的纯函数 captureFileExpired；

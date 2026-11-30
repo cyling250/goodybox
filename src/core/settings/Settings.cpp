@@ -309,6 +309,18 @@ void Settings::setMonitorOcrSnapshot(bool on)
 // 呼出热键已固定 Ctrl+G（常量在 DshModule）；悬浮球键（dsh/ballEnabled、
 // dsh/ballPos）已随「删球留热键」裁决退役，ini 遗留键不再读
 
+bool Settings::dshTodoAutoManage() const
+{
+    // 默认开（T-089 用户裁决）：AI 每小时自动维护代办
+    return m_s.value("dsh/todoAutoManage", true).toBool();
+}
+
+void Settings::setDshTodoAutoManage(bool on)
+{
+    m_s.setValue("dsh/todoAutoManage", on);
+    syncChecked();
+}
+
 // T-074 M2.5：MCP 服务器进程改写 ini 后触发（ExternalSyncWatcher → dirty 文件）。
 // QSettings 的 sync 会把磁盘上的外部变更合并进本实例，随后各 getter 读到新值
 void Settings::syncExternal()
