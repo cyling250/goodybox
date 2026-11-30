@@ -52,7 +52,7 @@ void logLine(HANDLE file, const wchar_t *fmt, ...)
     WriteFile(file, buf, DWORD((len + 2) * sizeof(wchar_t)), &written, nullptr);
 }
 
-// ---------- 路径：exe 旁 crash/PopTools-<时间戳>.{log,dmp} ----------
+// ---------- 路径：exe 旁 crash/GoodyBox-<时间戳>.{log,dmp} ----------
 
 void preparePaths()
 {
@@ -71,10 +71,10 @@ void preparePaths()
     SYSTEMTIME st;
     GetLocalTime(&st);
     swprintf_s(g_dumpPath,
-               L"%s\\PopTools-%04d%02d%02d-%02d%02d%02d.dmp", dir,
+               L"%s\\GoodyBox-%04d%02d%02d-%02d%02d%02d.dmp", dir,
                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     swprintf_s(g_logPath,
-               L"%s\\PopTools-%04d%02d%02d-%02d%02d%02d.log", dir,
+               L"%s\\GoodyBox-%04d%02d%02d-%02d%02d%02d.log", dir,
                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 }
 
@@ -224,7 +224,7 @@ void report(const wchar_t *headline, EXCEPTION_POINTERS *ep)
                    ? CreateFileW(g_logPath, GENERIC_WRITE, 0, nullptr,
                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
                    : INVALID_HANDLE_VALUE;
-    logLine(f, L"== PopTools 崩溃日志 ==");
+    logLine(f, L"== GoodyBox 崩溃日志 ==");
     logLine(f, L"原因: %s", headline);
     if (ep && ep->ExceptionRecord) {
         const EXCEPTION_RECORD *rec = ep->ExceptionRecord;

@@ -191,7 +191,7 @@ bool GlobalHotKey::registerKey(quint32 vk, int id, quint32 modifiers)
         if (it.key() == id || !it->registered)
             continue;
         if (it->vk == vk && it->modifiers == modifiers) {
-            m_lastError = QStringLiteral("与 PopTools 内其他快捷键冲突");
+            m_lastError = QStringLiteral("与 GoodyBox 内其他快捷键冲突");
             m_keys[id] = {vk, modifiers, false};
             return false;
         }

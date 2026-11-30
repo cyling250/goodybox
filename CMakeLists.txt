@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(PopTools VERSION 0.6.0 LANGUAGES CXX)
+project(GoodyBox VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,7 @@ endif()
 
 # Release 构建生成 PDB（T-051 崩溃自诊的符号化需要；/Zi 不改变代码生成，
 # /OPT:REF /OPT:ICF 维持 Release 尺寸纪律）
-option(POPTOOLS_RELEASE_PDB "Release 构建生成 PDB（崩溃栈符号化）" ON)
+option(POPTOOLS_RELEASE_PDB "Release 构建生成 PDB（崩溃栈符号化）" ON) # 旧名兼容：构建参数身份保留
 if(MSVC AND POPTOOLS_RELEASE_PDB)
     string(APPEND CMAKE_CXX_FLAGS_RELEASE " /Zi")
     string(APPEND CMAKE_EXE_LINKER_FLAGS_RELEASE " /DEBUG /OPT:REF /OPT:ICF")
@@ -45,7 +45,7 @@ add_subdirectory(src/app)
 
 # ---- 桌面日历 Explorer 注入 DLL（照搬 E:\rlqd DesktopHook 机制，纯 Win32）----
 # WH_CALLWNDPROC 钩子注入 explorer，子类化 SHELLDLL_DefView/SysListView32，
-# WM_ERASEBKGND 中 AlphaBlend 共享内存位图；输出与 PopTools.exe 同目录
+# WM_ERASEBKGND 中 AlphaBlend 共享内存位图；输出与 GoodyBox.exe 同目录
 #（应用侧经 QLibrary 从 exe 目录加载并 StartDock）
 add_library(poptools_calendar_hook SHARED src/hook/calendar_hook.cpp)
 set_target_properties(poptools_calendar_hook PROPERTIES
@@ -63,7 +63,7 @@ if(POPTOOLS_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-qt_add_executable(PopTools WIN32
+qt_add_executable(GoodyBox WIN32
     src/main.cpp
     src/app/MainWindow.cpp
     src/app/MainWindow.h
@@ -75,15 +75,15 @@ qt_add_executable(PopTools WIN32
     src/resources/resources.qrc
 )
 
-target_link_libraries(PopTools PRIVATE
+target_link_libraries(GoodyBox PRIVATE
     poptools_modules      # 功能模块聚合（截图 / 贴图 / 划词翻译；拔插改此处一行）
     poptools_ui_settings  # 设置界面（外壳自有，不属于任何模块）
     poptools_app_infra    # 组合根基础设施（AppServices / FeatureRegistry）
 )
 
 # 应用版本号宏（关于对话框/更新检查用）：与 project VERSION 单一来源，随构建注入
-target_compile_definitions(PopTools PRIVATE
-    POPTOOLS_VERSION=\"${PROJECT_VERSION}\"
+target_compile_definitions(GoodyBox PRIVATE
+    GOODYBOX_VERSION=\"${PROJECT_VERSION}\"
 )
 
 # Qt 运行库：构建（make）完成后由本地 Qt 套件自带的 windeployqt 自动部署到
@@ -93,21 +93,21 @@ if(NOT EXISTS "${QT_BIN_DIR}/windeployqt.exe")
     message(FATAL_ERROR "windeployqt.exe not found at ${QT_BIN_DIR}. "
         "请先运行 script/install_qt.py 下载 Qt 到 tools/qt（或设置 QT_ROOT 指向 Qt 套件目录）")
 endif()
-add_custom_command(TARGET PopTools POST_BUILD
+add_custom_command(TARGET GoodyBox POST_BUILD
     # -no-translations：本机 Qt 套件不含 translations/ 目录（未下载），且应用不加载
     # QTranslator/.qm，跳过翻译部署以消除 windeployqt 的 "(developer build?)" 警告。
     # 不用 windeployqt 的 --compiler-runtime：其探测逻辑识别不了本机 VS 2026 的
     # Redist 目录，加了也不会拷贝（已实测），VC 运行库改由下方显式部署
     COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release
-        -no-translations "$<TARGET_FILE:PopTools>"
+        -no-translations "$<TARGET_FILE:GoodyBox>"
     COMMENT "Deploying Qt runtime via windeployqt"
     # 纯 Widgets 应用不会加载 D3D 着色器编译器（dxcompiler/dxil/D3Dcompiler
     # 仅供 RHI/Qt Quick 的 D3D 后端使用，Qt6Gui/qwindows 均无静态导入），
     # windeployqt 默认会部署三件约 20MB，紧随其后剔除以免混入安装包
     COMMAND ${CMAKE_COMMAND} -E rm -f
-        "$<TARGET_FILE_DIR:PopTools>/dxcompiler.dll"
-        "$<TARGET_FILE_DIR:PopTools>/dxil.dll"
-        "$<TARGET_FILE_DIR:PopTools>/D3Dcompiler_47.dll"
+        "$<TARGET_FILE_DIR:GoodyBox>/dxcompiler.dll"
+        "$<TARGET_FILE_DIR:GoodyBox>/dxil.dll"
+        "$<TARGET_FILE_DIR:GoodyBox>/D3Dcompiler_47.dll"
 )
 
 # VC 运行库（msvcp140/vcruntime140 等）：从当前编译器路径回溯 VS 安装根，
@@ -127,9 +127,9 @@ if(_vc_crt_dirs)
     message(STATUS "VC CRT redist: ${_vc_crt_dir}")
     file(GLOB _vc_crt_dlls "${_vc_crt_dir}/*.dll")
     foreach(_dll IN LISTS _vc_crt_dlls)
-        add_custom_command(TARGET PopTools POST_BUILD
+        add_custom_command(TARGET GoodyBox POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${_dll}" "$<TARGET_FILE_DIR:PopTools>"
+                "${_dll}" "$<TARGET_FILE_DIR:GoodyBox>"
         )
     endforeach()
 else()
@@ -144,12 +144,12 @@ endif()
 # 工作目录启动）；并清理旧引擎 paddleocr/ 残留，防其混入安装包
 set(RAPIDOCR_DIR "${CMAKE_SOURCE_DIR}/tools/rapidocr")
 if(EXISTS "${RAPIDOCR_DIR}/RapidOCR-json.exe")
-    add_custom_command(TARGET PopTools POST_BUILD
+    add_custom_command(TARGET GoodyBox POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E rm -rf
-            "$<TARGET_FILE_DIR:PopTools>/paddleocr"
+            "$<TARGET_FILE_DIR:GoodyBox>/paddleocr"
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${RAPIDOCR_DIR}"
-            "$<TARGET_FILE_DIR:PopTools>/rapidocr"
+            "$<TARGET_FILE_DIR:GoodyBox>/rapidocr"
         COMMENT "Deploying RapidOCR-json engine"
     )
 endif()
@@ -165,24 +165,24 @@ add_library(poptools_mcpserver STATIC
 target_link_libraries(poptools_mcpserver PUBLIC poptools_core Qt6::Core Qt6::Gui)
 target_include_directories(poptools_mcpserver PUBLIC "${CMAKE_SOURCE_DIR}/src")
 
-add_executable(poptools_mcp_server
+add_executable(goodybox_mcp_server
     src/mcpserver/main.cpp
 )
-target_link_libraries(poptools_mcp_server PRIVATE
+target_link_libraries(goodybox_mcp_server PRIVATE
     poptools_mcpserver
     poptools_core # RapidOcrService（OCR 工具异步引擎子进程）
     Qt6::Core
     Qt6::Gui
 )
 if(EXISTS "${QT_BIN_DIR}/windeployqt.exe")
-    add_custom_command(TARGET poptools_mcp_server POST_BUILD
+    add_custom_command(TARGET goodybox_mcp_server POST_BUILD
         COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release -no-translations
-            "$<TARGET_FILE:poptools_mcp_server>"
-        COMMENT "Deploying Qt runtime for poptools_mcp_server"
+            "$<TARGET_FILE:goodybox_mcp_server>"
+        COMMENT "Deploying Qt runtime for goodybox_mcp_server"
     )
 endif()
 
 # （T-078 M1）dsh_poc 与 WebView2Loader 部署随 DshWindow/WebView2Host 嵌入壳
-# 退役——主界面切换 dsh 官方 Electron 桌面端，PopTools 退居后台服务。
+# 退役——主界面切换 dsh 官方 Electron 桌面端，GoodyBox 退居后台服务。
 # 安装规则（可选）
-install(TARGETS PopTools RUNTIME DESTINATION .)
+install(TARGETS GoodyBox RUNTIME DESTINATION .)

@@ -7,7 +7,7 @@
 namespace poptools {
 
 // ============================================================
-// McpTools：PopTools MCP 服务器的工具实现（T-074 M2 能力桥）。
+// McpTools：GoodyBox MCP 服务器的工具实现（T-074 M2 能力桥）。
 //
 // 每个工具 = 纯函数（参数 JSON → 结果 JSON），协议层（main.cpp）负责
 // MCP 框架（initialize/tools list/call、content 包装）。文件工具同步

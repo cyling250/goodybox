@@ -32,6 +32,14 @@ namespace {
 
 const QString &kManagedMark()
 {
+    static const QString kMark = QStringLiteral("由 GoodyBox 维护");
+    return kMark;
+}
+
+// 旧品牌托管标记（PopTools 时代写入的 AGENTS.md）：改名后检测须兼容——
+// 旧标记文件同样视为托管，否则会被误判成用户文件而永远不刷新
+const QString &kManagedMarkLegacy()
+{
     static const QString kMark = QStringLiteral("由 PopTools 维护");
     return kMark;
 }
@@ -42,10 +50,10 @@ const QString &kManagedMark()
 QString agentsBaselineText()
 {
     static const QString kText = QStringLiteral(
-        "# DeepSeek Harness 管家基线（%1：托管文件随 PopTools 升级"
+        "# DeepSeek Harness 管家基线（%1：托管文件随 GoodyBox 升级"
         "刷新；要手工修改请先删除本行标记）\n"
         "\n"
-        "你是 DeepSeek Harness 管家，运行在用户的 Windows 桌面上，经 PopTools 的\n"
+        "你是 DeepSeek Harness 管家，运行在用户的 Windows 桌面上，经 GoodyBox 的\n"
         "MCP 工具集（poptools）感知与操作本机。\n"
         "\n"
         "## 能力与数据约定\n"
@@ -56,7 +64,7 @@ QString agentsBaselineText()
         "  路径——日：dsh/daily/YYYY-MM-DD.md，月：dsh/monthly/YYYY-MM.md\n"
         "  （桌面日历按此约定显示「有记录」标识与摘要入口）。\n"
         "- 其余桌面工具：日历日程、桌面收纳盒、截图历史（近 30 天 OCR 标注）、\n"
-        "  翻译、PopTools 设置读写，均有同名域工具，优先用工具取证再回答。\n"
+        "  翻译、GoodyBox 设置读写，均有同名域工具，优先用工具取证再回答。\n"
         "\n"
         "## 纪律\n"
         "- 日报/月报每天（月）只有一个文件：再次归纳必须更新原文件（保留原有\n"
@@ -97,14 +105,27 @@ const QStringList &schedulePromptVersions()
             "poptools_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
             "并入，同样单文件增量）；两项条件都不满足则跳过本步。\n"
             "完成后用一句话说明本次增量即可，不要提问。"),
+        // v3：品牌改名 GoodyBox（2026-11-30）；prompt 版本化比对基准逐字节保留
+        QStringLiteral(
+            "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+            "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+            "增量修订），不存在才新建；禁止改名或另存副本。\n"
+            "4) 月报滚动：写完日报后，若今日为月末窗口（本月 ≥28 日）或当月月报\n"
+            "落后于日报超 7 天，调 poptools_read_monthly_digest 读当月月报、调\n"
+            "poptools_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
+            "并入，同样单文件增量）；两项条件都不满足则跳过本步。\n"
+            "完成后用一句话说明本次增量即可，不要提问。"),
     };
     return kVersions;
 }
 
 // patch 头注释（仅全新 patch 分支写入；追加分支保持用户内容不动）
 const QString kPatchHeader = QStringLiteral(
-    "# PopTools 桌面能力桥（T-074 M2 能力桥）：把桌面能力以 stdio MCP"
-    "\n# 服务器挂进 dsh（由 PopTools 后台服务维护，随主程序更新）。\n");
+    "# GoodyBox 桌面能力桥（T-074 M2 能力桥）：把桌面能力以 stdio MCP"
+    "\n# 服务器挂进 dsh（由 GoodyBox 后台服务维护，随主程序更新）。\n");
 
 // 桌面端是否在跑：进程名快照（tlhelp32，毫秒级一次性，预置路径各一次；
 // 与 UIA/Win32 窗口树枚举不同类，不构成主线程红线问题）
@@ -304,7 +325,7 @@ bool DshProvision::injectDefaultWorkspace(QJsonObject &registry,
                                           {QLatin1String("path"),
                                            QDir::toNativeSeparators(workspaceDirCanon)},
                                           {QLatin1String("title"),
-                                           QStringLiteral("PopTools 默认工作区")},
+                                           QStringLiteral("GoodyBox 默认工作区")},
                                           {QLatin1String("sessionIds"), QJsonArray{}},
                                           {QLatin1String("createdAt"), nowIso},
                                           {QLatin1String("updatedAt"), nowIso}});
@@ -349,7 +370,7 @@ bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &
         {QLatin1String("record"),
          QJsonObject{{QLatin1String("id"), QStringLiteral("poptools-daily-digest")},
                       {QLatin1String("kind"), QStringLiteral("cron")},
-                      {QLatin1String("title"), QStringLiteral("PopTools 日报定时归纳")},
+                      {QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳")},
                       {QLatin1String("prompt"), schedulePromptVersions().last()},
                       {QLatin1String("expression"), QStringLiteral("0 9-21 * * *")},
                       {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
@@ -392,6 +413,7 @@ bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &now
     if (!knownOld)
         return false;
     record.insert(QLatin1String("prompt"), versions.last());
+    record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳"));
     entry.insert(QLatin1String("record"), record);
     entry.insert(QLatin1String("updatedAt"), nowIso);
     tasks.insert(taskId, entry);
@@ -418,7 +440,7 @@ void DshProvision::ensureDesktopIntegration()
     // 2) MCP patch 幂等写入桌面端 profile（mcp-manager 条目，command 随
     //    当前 exe 形态更新：开发树 build/Release vs 安装形态 {app}）
     const QString exe = QCoreApplication::applicationDirPath()
-                        + QStringLiteral("/poptools_mcp_server.exe");
+                        + QStringLiteral("/goodybox_mcp_server.exe");
     const QString patchPath = desktopPatchPath();
     QDir().mkpath(QFileInfo(patchPath).absolutePath());
     QFile patchFile(patchPath);
@@ -439,10 +461,11 @@ void DshProvision::ensureDesktopIntegration()
                 qInfo("DshModule: 桌面端 MCP patch 追加 mcp-manager 条目");
             }
         } else if (!existing.contains(exe)) {
-            // 条目在但 exe 路径过时（安装形态/目录变化）→ 更新 command 行
+            // 条目在但 exe 路径过时（安装形态/目录变化/品牌改名）→ 更新 command 行；
+            // 正则同时认旧名 poptools_ 与新名 goodybox_，PopTools 时代的 patch 也能被刷到新 exe
             QString updated = existing;
             const QRegularExpression re(
-                QStringLiteral("(command: \")([^\"]*poptools_mcp_server\\.exe)(\")"));
+                QStringLiteral("(command: \")([^\"]*(?:poptools|goodybox)_mcp_server\\.exe)(\")"));
             updated.replace(re, QStringLiteral("\\1%1\\3").arg(exe));
             if (updated != existing
                 && patchFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -460,8 +483,11 @@ void DshProvision::ensureDesktopIntegration()
     bool agentsManaged = false;
     {
         QFile cur(newAgents);
-        if (cur.open(QIODevice::ReadOnly | QIODevice::Text))
-            agentsManaged = QString::fromUtf8(cur.readAll()).contains(kManagedMark());
+        if (cur.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QString text = QString::fromUtf8(cur.readAll());
+            agentsManaged = text.contains(kManagedMark())
+                            || text.contains(kManagedMarkLegacy()); // PopTools 时代旧标记
+        }
     }
     if (!QFileInfo::exists(newAgents) || agentsManaged) {
         QString text;

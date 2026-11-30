@@ -98,9 +98,9 @@ void DshModule::shutdown()
         m_services->dshOpenChat = nullptr;
 }
 
-// MCP 心跳 → 悬浮球呼吸（T-074 M2.5）：dsh agent 每次调用 PopTools 工具，
+// MCP 心跳 → 悬浮球呼吸（T-074 M2.5）：dsh agent 每次调用 GoodyBox 工具，
 // poptools_mcp_server 触碰 mcp.heartbeat；10s 无心跳回静默。桌面端形态下
-// 该链路不变（mcp_server 数据目录与 PopTools 同源）
+// 该链路不变（mcp_server 数据目录与 GoodyBox 同源）
 void DshModule::ensureHeartbeatWatcher()
 {
     const QString root = Paths::dataRoot();
@@ -169,7 +169,7 @@ void DshModule::ensureBall()
 }
 
 // 开关重应用（init 与 settingsChanged 共用）：开=建+显示；关=销毁球。
-// 桌面端是独立应用（PopTools 无窗口可见性耦合），球常显
+// 桌面端是独立应用（GoodyBox 无窗口可见性耦合），球常显
 void DshModule::applyBallSettings()
 {
     if (Settings::instance().dshBallEnabled()) {

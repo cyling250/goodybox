@@ -462,32 +462,32 @@ private slots:
 
     void update_installer_url_from_assets()
     {
-        // assets 命中 PopTools-Setup-*.exe → 返回首个命中的 browser_download_url
+        // assets 命中 GoodyBox-Setup-*.exe → 返回首个命中的 browser_download_url
         QJsonArray assets;
         assets.append(QJsonObject{
-            {"name", QStringLiteral("PopTools-Setup-0.6.0.exe")},
+            {"name", QStringLiteral("GoodyBox-Setup-0.6.0.exe")},
             {"browser_download_url",
-             QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/PopTools-Setup-0.6.0.exe")}});
+             QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/GoodyBox-Setup-0.6.0.exe")}});
         assets.append(QJsonObject{{"name", QStringLiteral("Source code (zip)")}});
         QCOMPARE(installerUrlFromAssets(assets),
-                 QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/PopTools-Setup-0.6.0.exe"));
+                 QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/GoodyBox-Setup-0.6.0.exe"));
 
         // 非 Setup 资产（源码包/校验文件）不命中
         QJsonArray nonSetup;
-        nonSetup.append(QJsonObject{{"name", QStringLiteral("poptools-0.6.0.zip")},
+        nonSetup.append(QJsonObject{{"name", QStringLiteral("goodybox-0.6.0.zip")},
                                     {"browser_download_url", QStringLiteral("https://host/x.zip")}});
         QVERIFY(installerUrlFromAssets(nonSetup).isEmpty());
 
         // 无 assets / 有资产但缺直链 → 空（上层仅提示跳转下载页）
         QVERIFY(installerUrlFromAssets(QJsonArray{}).isEmpty());
         QJsonArray noUrl;
-        noUrl.append(QJsonObject{{"name", QStringLiteral("PopTools-Setup-1.exe")}});
+        noUrl.append(QJsonObject{{"name", QStringLiteral("GoodyBox-Setup-1.exe")}});
         QVERIFY(installerUrlFromAssets(noUrl).isEmpty());
 
         // 首个资产不匹配时继续向后找；匹配大小写不敏感
         QJsonArray later;
         later.append(QJsonObject{{"name", QStringLiteral("SHA256SUMS")}});
-        later.append(QJsonObject{{"name", QStringLiteral("poptools-setup-0.7.0.exe")},
+        later.append(QJsonObject{{"name", QStringLiteral("goodybox-setup-0.7.0.exe")},
                                  {"browser_download_url", QStringLiteral("https://host/setup.exe")}});
         QCOMPARE(installerUrlFromAssets(later), QStringLiteral("https://host/setup.exe"));
     }
@@ -625,7 +625,7 @@ private slots:
         QCOMPARE(rec.value(QLatin1String("path")).toString(),
                  QDir::toNativeSeparators(wsDir)); // fs.realpath 规范路径口径
         QCOMPARE(rec.value(QLatin1String("title")).toString(),
-                 QStringLiteral("PopTools 默认工作区"));
+                 QStringLiteral("GoodyBox 默认工作区"));
         QCOMPARE(rec.value(QLatin1String("createdAt")).toString(),
                  QStringLiteral("2026-11-30T10:00:00.000Z"));
 
@@ -799,7 +799,7 @@ private slots:
         // D4：模板唯一归属 DshProvision——托管标记单一来源、prompt 含
         // 预置字样与日报工具约定、patch 条目与 mcp-manager 形态一致
         QVERIFY(DshProvision::agentsBaseline().contains(DshProvision::agentsManagedMark()));
-        QVERIFY(DshProvision::schedulePrompt().contains(QStringLiteral("PopTools 预置")));
+        QVERIFY(DshProvision::schedulePrompt().contains(QStringLiteral("GoodyBox 预置")));
         QVERIFY(DshProvision::schedulePrompt().contains(
             QStringLiteral("poptools_write_daily_digest")));
         QVERIFY(DshProvision::schedulePrompt().contains(
@@ -2539,15 +2539,15 @@ private slots:
         // OutputController 保存默认名（纯逻辑抽出）：固定前缀 + 秒级时间戳 + .png
         const QDateTime t(QDate(2026, 11, 28), QTime(15, 30, 5));
         QCOMPARE(poptools::defaultScreenshotPngName(t),
-                 QStringLiteral("PopTools_20261128_153005.png"));
+                 QStringLiteral("GoodyBox_20261128_153005.png"));
         // 真·跨午夜/年末进位：2026-12-31 23:59:59 加 1 秒推导出 2027-01-01 00:00:00
         const QDateTime rollover = QDateTime(QDate(2026, 12, 31), QTime(23, 59, 59)).addSecs(1);
         QCOMPARE(rollover, QDateTime(QDate(2027, 1, 1), QTime(0, 0, 0))); // 进位后恰为新年元日零点
         QCOMPARE(poptools::defaultScreenshotPngName(rollover),
-                 QStringLiteral("PopTools_20270101_000000.png"));
+                 QStringLiteral("GoodyBox_20270101_000000.png"));
         // 默认参数走当前时间：只锚定形态（前缀/后缀/长度 9+15+4），不锚定具体时刻
         const QString now = poptools::defaultScreenshotPngName();
-        QVERIFY(now.startsWith(QStringLiteral("PopTools_")));
+        QVERIFY(now.startsWith(QStringLiteral("GoodyBox_")));
         QVERIFY(now.endsWith(QStringLiteral(".png")));
         QCOMPARE(now.length(), 28);
     }

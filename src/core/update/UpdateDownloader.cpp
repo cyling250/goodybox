@@ -42,7 +42,7 @@ void UpdateDownloader::downloadAndInstall(const QString &installerUrl)
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     m_tempPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                 + QStringLiteral("/PopTools-Setup-update.exe");
+                 + QStringLiteral("/GoodyBox-Setup-update.exe");
     m_downloadFile.setFileName(m_tempPath);
     if (!m_downloadFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         emit failed(QStringLiteral("临时文件创建失败：%1").arg(m_tempPath));
@@ -74,7 +74,7 @@ void UpdateDownloader::downloadAndInstall(const QString &installerUrl)
             return;
         }
         // Inno 静默装：等当前进程退出释放锁 → 覆盖安装 → RESTARTAPPLICATIONS
-        // 自动重启 PopTools（主程序退出由 installerLaunched 接线侧负责）
+        // 自动重启 GoodyBox（主程序退出由 installerLaunched 接线侧负责）
         const bool ok = QProcess::startDetached(
             QStandardPaths::findExecutable(QStringLiteral("cmd.exe")),
             { QStringLiteral("/c"), QStringLiteral("start"), QStringLiteral(""),

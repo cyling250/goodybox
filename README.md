@@ -1,4 +1,4 @@
-# PopTools
+# GoodyBox
 
 > Windows 全局实用小工具箱：截图 + 贴图 + 离线 OCR + 大模型翻译，更多小工具持续加入
 
@@ -7,7 +7,7 @@
 ![Qt 6.8](https://img.shields.io/badge/Qt-6.8.3-41CD52)
 ![OCR](https://img.shields.io/badge/OCR-RapidOCR%20onnx-5C3EE8)
 
-PopTools 是一个常驻系统托盘的 Windows 全局实用小工具箱——热键一按，工具就「Pop」地弹出来。当前内置**全场景截图、贴图、本地离线 OCR 文字识别与大模型翻译**，后续会持续加入更多即按即用的小工具。
+GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热键一按，工具就「Pop」地弹出来，AI 管家随叫随到。当前内置**全场景截图、贴图、本地离线 OCR 文字识别与大模型翻译**，后续会持续接入全局搜索（AI 智能搜索）等更多能力。
 
 **适合谁用**：需要截图 + 文字识别 + 翻译的开发者、学生、办公人员；偏好离线 OCR 和私有 API 部署的用户。
 
@@ -27,12 +27,12 @@ PopTools 是一个常驻系统托盘的 Windows 全局实用小工具箱——�
 | **领域与术语表** | 设置中自定义翻译领域与专有名词翻译对，自动注入翻译提示词 | - |
 | **窗口智能识别** | 自动识别鼠标下的窗口/控件级矩形（输入框、按钮、局部面板），辅助精确框选 | 截图时自动 |
 | **活动监控**（可选） | 键入记录 + 窗口活跃时间线 + 中文上屏 OCR 快照，按天存本地 JSONL（`%LOCALAPPDATA%\PopTools\monitor\`），供 DeepSeek Harness 生成「本日工作记录」。密码框自动打码（记 ● 占位）；中文输入经本地 OCR 识别上屏文字、截图即用即删；日志按保留期自动清理 | 设置 → 活动监控（默认关闭） |
-| **DeepSeek Harness（dsh）** | 主界面为官方 dsh 桌面端（独立 Electron 应用，自带 host/更新/账号），PopTools 退为后台服务：`Ctrl+Alt+G` 热键 / 桌面悬浮球单击 / 设置页按钮一键启动或前置桌面端；**未安装时唤起安装向导**——从官方源 `download.deepseek.com` 取版本、下载（进度/断点续传/SHA-512 校验）后静默安装并自动启动，全程免确认；init 自动完成桌面端集成装配（MCP 工具 patch 幂等写入桌面端 profile、人格基线迁移、旧数据迁移）；dsh agent 调用 PopTools 工具时悬浮球呼吸光效（MCP 心跳）；日/月工作摘要按约定路径落盘，供桌面日历展示 | `Ctrl+Alt+G` / 悬浮球单击 / 设置页 |
+| **DeepSeek Harness（dsh）** | 主界面为官方 dsh 桌面端（独立 Electron 应用，自带 host/更新/账号），GoodyBox 退为后台服务：`Ctrl+Alt+G` 热键 / 桌面悬浮球单击 / 设置页按钮一键启动或前置桌面端；**未安装时唤起安装向导**——从官方源 `download.deepseek.com` 取版本、下载（进度/断点续传/SHA-512 校验）后静默安装并自动启动，全程免确认；init 自动完成桌面端集成装配（MCP 工具 patch 幂等写入桌面端 profile、人格基线迁移、旧数据迁移）；dsh agent 调用 GoodyBox 工具时悬浮球呼吸光效（MCP 心跳）；日/月工作摘要按约定路径落盘，供桌面日历展示 | `Ctrl+Alt+G` / 悬浮球单击 / 设置页 |
 | **桌面日历** | 贴壁纸常驻月历（壁纸之上、桌面图标之下，照搬 DesktopCal 3.33 同路线：Win32 注入 DLL 子类化 Explorer + 共享内存位图）；毛玻璃壁纸模糊底 + 深色玻璃；农历/节气/节日/ISO 周数/今日高亮；**双击日期**开当日日程编辑器（一行一条）；功能入口收编进设置页桌面日历页（内容搜索/选择日期/导出导入/调整位置和大小/隐藏清单与内容/启停）；Explorer 重启 2s 内自愈；右键、框选、图标拖动完全不受影响 | 设置 → 桌面日历 |
 | **桌面收纳盒** | 文件夹门户式桌面面板：一盒绑定一个真实文件夹的桌面视图（贴壁纸层级，与桌面日历同一注入通道），条目实时同步、双击打开文件；格子布局行数随条目自动增高、超容量翻页，盒是视图不搬文件，多盒并存 | 设置 → 通用（管理 / 显隐） |
 | **截图历史** | 贴图张贴时自动存一份到本地截图库（`%LOCALAPPDATA%\PopTools\captures\年-月\`），后台服务逐张本地 OCR 写 `.label.json` 侧车标注（文本 + 时间戳，零 token），供 dsh agent 经 MCP 工具检索解读；保留 30 天，启动时 + 每日自动清理过期 PNG | 自动（后台服务） |
 | **MCP 服务器** | 独立进程 `poptools_mcp_server`（MCP stdio），由 dsh 桌面端经 mcp-manager 拉起，把桌面能力以工具面暴露给 agent：活动日志读取、日/月报落盘与读取、整屏截图、图片离线 OCR | 自动（dsh 拉起） |
-| **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `PopTools-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
+| **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `GoodyBox-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
 | **系统托盘常驻** | 后台运行，托盘菜单（设置 / 关于 / 退出），开机自启可选 | - |
 
 ## 快速开始
@@ -41,7 +41,7 @@ PopTools 是一个常驻系统托盘的 Windows 全局实用小工具箱——�
 # 构建并运行
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
-build/Release/PopTools.exe
+build/Release/GoodyBox.exe
 
 # 运行测试（可选）
 ctest -C Release --test-dir build --output-on-failure
@@ -103,7 +103,7 @@ ctest -C Release --test-dir build --output-on-failure
 │   ├── rapidocr/               #   OCR 引擎（RapidOCR-json.exe + onnx 模型）
 │   └── zxing/                  #   二维码识别库（zxing-cpp 源码）
 ├── packaging/                  # 安装脚本
-│   └── PopTools.iss
+│   └── GoodyBox.iss
 └── build/                      # 构建输出（CMake 生成，忽略）
 ```
 
@@ -149,7 +149,7 @@ cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
 
 # 运行
-build/Release/PopTools.exe
+build/Release/GoodyBox.exe
 ```
 
 > 环境变量 `QT_ROOT` 或 CMake 参数 `-DQT_ROOT=...` 可覆盖 Qt 套件路径。

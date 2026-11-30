@@ -26,14 +26,17 @@ int main(int argc, char *argv[])
         if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
             if (guard != INVALID_HANDLE_VALUE)
                 ReleaseMutex(guard);
-            QMessageBox::information(nullptr, QStringLiteral("PopTools"),
-                                     QStringLiteral("PopTools 已在运行（托盘图标处）"));
+            QMessageBox::information(nullptr, QStringLiteral("GoodyBox"),
+                                     QStringLiteral("GoodyBox 已在运行（托盘图标处）"));
             return 0;
         }
     }
 #endif
 
     QApplication app(argc, argv);
+    // 数据身份与品牌解耦：QStandardPaths::AppLocalDataLocation（%LOCALAPPDATA%\PopTools\PopTools）
+    // 是全部用户数据的落点（P1-1 Paths 单一出口依赖此口径），改名 GoodyBox 后仍保持
+    // PopTools 口径，避免监控/截图历史/日报/预置标记整体搬家
     QApplication::setApplicationName("PopTools");
     QApplication::setOrganizationName("PopTools");
     // 托盘常驻应用：进程唯一退出入口是托盘菜单「退出」。

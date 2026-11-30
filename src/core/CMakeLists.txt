@@ -89,7 +89,7 @@ add_library(poptools_core STATIC
 )
 
 target_compile_definitions(poptools_core PRIVATE
-    POPTOOLS_VERSION=\"${PROJECT_VERSION}\"
+    GOODYBOX_VERSION=\"${PROJECT_VERSION}\"
 )
 
 target_link_libraries(poptools_core PUBLIC

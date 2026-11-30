@@ -26,7 +26,7 @@ void openDigestInNotepad(const QString &path)
         return;
     const QString base = QFileInfo(path).completeBaseName(); // 2026-11-18 / 2026-11
     const QString txt = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                        + QStringLiteral("/PopTools工作摘要_") + base
+                        + QStringLiteral("/GoodyBox工作摘要_") + base
                         + QStringLiteral(".txt");
     QFile out(txt);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))

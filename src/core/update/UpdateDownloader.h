@@ -10,12 +10,12 @@ class QNetworkReply;
 namespace poptools {
 
 // ============================================================
-// UpdateDownloader（T-077）：PopTools 安装包下载 + 静默安装。
+// UpdateDownloader（T-077）：GoodyBox 安装包下载 + 静默安装。
 //
-// 流程：browser_download_url 下载 PopTools-Setup-*.exe 到 %TEMP%（增量
+// 流程：browser_download_url 下载 GoodyBox-Setup-*.exe 到 %TEMP%（增量
 // 写盘，readyRead 流式）→ 校验大小 → 启动 Inno /SILENT
 // /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS（安装器等当前进程退出后覆盖
-// 安装并自动重启 PopTools）→ installerLaunched 信号（接线侧退出主程序）。
+// 安装并自动重启 GoodyBox）→ installerLaunched 信号（接线侧退出主程序）。
 //
 // 安装形态门控：applicationDirPath 无 unins000.exe = 开发树形态
 //（build/Release），自更新会破坏源码树产物 → canAutoInstall()=false，

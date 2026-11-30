@@ -92,7 +92,7 @@ QJsonArray mcpToolDescriptors()
         objectSchema(activityProps));
     tools += tool(
         QStringLiteral("poptools_write_daily_digest"),
-        QStringLiteral("写入指定日期的「本日工作记录」（Markdown）。这是 PopTools "
+        QStringLiteral("写入指定日期的「本日工作记录」（Markdown）。这是 GoodyBox "
                        "桌面日历摘要链路的约定路径：写完后日历面板对应日期格会出现摘要链接。"
                        "日报任务成文后必须经本工具落盘。"),
         objectSchema(writeDailyProps));

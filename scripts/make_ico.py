@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-make_ico.py — 从应用图标 SVG 生成 Windows 多尺寸 .ico（PopTools 图标管线）
+make_ico.py — 从应用图标 SVG 生成 Windows 多尺寸 .ico（GoodyBox 图标管线）
 
 创建时间：2026-09-02（2026-09-02 由 temp_scripts 同名脚本沉淀入 scripts/）
 用途：Edge headless 以透明底渲染 512px 主图 → Pillow LANCZOS 缩放合成多尺寸帧
@@ -9,7 +9,7 @@ make_ico.py — 从应用图标 SVG 生成 Windows 多尺寸 .ico（PopTools 图
 依赖：Pillow（项目 .venv 已有）
 用法：
     python scripts/make_ico.py --help
-    python scripts/make_ico.py                    # 默认 src/resources/app_icon.svg → packaging/PopTools.ico
+    python scripts/make_ico.py                    # 默认 src/resources/app_icon.svg → packaging/GoodyBox.ico
     python scripts/make_ico.py --out 其他.ico     # 输出到别处（如试验新图标）
 """
 import argparse
@@ -26,7 +26,7 @@ from PIL import Image
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SVG = REPO_ROOT / "src" / "resources" / "app_icon.svg"
-DEFAULT_OUT = REPO_ROOT / "packaging" / "PopTools.ico"
+DEFAULT_OUT = REPO_ROOT / "packaging" / "GoodyBox.ico"
 MASTER_SIZE = 512
 
 

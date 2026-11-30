@@ -14,7 +14,7 @@ namespace poptools {
 
 namespace {
 constexpr char kLatestUrl[] =
-    "https://api.github.com/repos/cyling250/poptools/releases/latest";
+    "https://api.github.com/repos/cyling250/goodybox/releases/latest";
 constexpr int kTimeoutMs = 10000;
 
 // 版本比较 isNewerThan / 安装包直链筛选 installerUrlFromAssets 收敛为
@@ -52,7 +52,7 @@ void UpdateChecker::checkForUpdates(bool interactive)
                 emit checkFailed(reason);
             return;
         }
-        if (!isNewerThan(tag, QLatin1String(POPTOOLS_VERSION))) {
+        if (!isNewerThan(tag, QLatin1String(GOODYBOX_VERSION))) {
             if (interactive)
                 emit upToDate();
             return;

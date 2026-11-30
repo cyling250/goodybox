@@ -16,7 +16,7 @@ class DshFloatingBall;
 //   * 桌面集成预置（init 一次性）拆至 modules/dsh/DshProvision（P1-2）：
 //     patch/人格/工作区/调度四预置与 goody 数据迁移，本模块只调用；
 //   * 桌面悬浮球 + Ctrl+Alt+G 热键 + 设置页打开入口；
-//   * MCP 心跳 → 悬浮球呼吸（dsh agent 调 PopTools 工具时点亮）；
+//   * MCP 心跳 → 悬浮球呼吸（dsh agent 调 GoodyBox 工具时点亮）；
 //   * 日历工作摘要查询槽（dsh/daily、dsh/monthly 文件约定路径，
 //     M2 起 dsh 定时任务经 MCP 桥写入续命）。
 //

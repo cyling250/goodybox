@@ -40,7 +40,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     : QDialog(parent)
     , m_services(services)
 {
-    setWindowTitle("PopTools 设置");
+    setWindowTitle("GoodyBox 设置");
     setMinimumSize(880, 600);
     resize(920, 660);
     setObjectName("settingsDialog");
@@ -256,14 +256,14 @@ QWidget *SettingsDialog::buildGeneralPage()
     lay->addWidget(group);
 
     group->addCard(new SettingCard(
-        QStringLiteral("PopTools"),
-        QStringLiteral("Windows 全局实用工具箱——区域截图（F1）· 贴图（F3）· "
+        QStringLiteral("GoodyBox"),
+        QStringLiteral("Windows 全局智能管家工具箱——区域截图（F1）· 贴图（F3）· "
                        "划词翻译（Ctrl+Alt+Shift+X）"),
         page));
 
     auto *autoCard = new SettingCard(
         QStringLiteral("开机启动"),
-        QStringLiteral("登录 Windows 时自动在后台运行 PopTools（托盘常驻）"), page);
+        QStringLiteral("登录 Windows 时自动在后台运行 GoodyBox（托盘常驻）"), page);
     m_autoStart = new QPushButton(autoCard);
     updateAutoStartButton();
     connect(m_autoStart, &QPushButton::clicked, page, [this] {
@@ -590,7 +590,7 @@ QWidget *SettingsDialog::buildGoodyPage()
     ballGroup->addCard(ballCard);
 
     lay->addWidget(makeHint(QStringLiteral(
-        "后台服务随 PopTools 常驻运行：关闭管家窗口只是回到托盘，"
+        "后台服务随 GoodyBox 常驻运行：关闭管家窗口只是回到托盘，"
         "定时任务与在途回答不会中断。")));
     lay->addStretch();
     return page;

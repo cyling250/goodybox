@@ -47,13 +47,13 @@ inline bool isNewerThan(const QString &tag, const QString &current)
     return false;
 }
 
-// Release assets 里找安装包直链（PopTools-Setup-*.exe 的 browser_download_url，
+// Release assets 里找安装包直链（GoodyBox-Setup-*.exe 的 browser_download_url，
 // 供 UpdateDownloader 下载静默安装）；无安装包资产（源码-only 发布）返回空串——
 // 上层仅提示跳转下载页。纯函数（只筛 assets 数组，无网络 IO），单元测试共用
 inline QString installerUrlFromAssets(const QJsonArray &assets)
 {
     static const QRegularExpression setupRe(
-        QStringLiteral("PopTools-Setup-.*\\.exe$"),
+        QStringLiteral("GoodyBox-Setup-.*\\.exe$"),
         QRegularExpression::CaseInsensitiveOption);
     for (const QJsonValue &a : assets) {
         const QJsonObject asset = a.toObject();
@@ -66,14 +66,14 @@ inline QString installerUrlFromAssets(const QJsonArray &assets)
 }
 
 // ============================================================
-// GitHub Release 更新自查：GET /repos/cyling250/poptools/releases/latest，
-// 取 tag_name 与编译期注入的 POPTOOLS_VERSION 做三段数值比较。
+// GitHub Release 更新自查：GET /repos/cyling250/goodybox/releases/latest，
+// 取 tag_name 与编译期注入的 GOODYBOX_VERSION 做三段数值比较。
 // interactive=true（关于对话框手动检查）：无更新/失败也提示；
 // interactive=false（启动自动检查）：仅发现新版时回调，其余静默（不打扰）。
 // 网络全程 QNetworkAccessManager 异步 + 10s 超时（GUI 线程红线：无阻塞调用）。
 //
 // T-077 自动更新：updateAvailable 附带安装包直链（assets 里
-// PopTools-Setup-*.exe 的 browser_download_url，供 UpdateDownloader
+// GoodyBox-Setup-*.exe 的 browser_download_url，供 UpdateDownloader
 // 下载静默安装）；Release 无安装包资产时直链为空（仅提示跳转页）。
 // ============================================================
 class UpdateChecker : public QObject

@@ -13,7 +13,7 @@ namespace poptools {
 class CalendarTaskStore;
 
 // 摘要以 txt 弹出（系统 notepad，用户指定形态）：md 原文写 %TEMP% 副本后
-// startDetached（副本归 notepad 所有，PopTools 不清理）。2026-11-22 从
+// startDetached（副本归 notepad 所有，GoodyBox 不清理）。2026-11-22 从
 // CalendarPanel 提升为域内共享自由函数：月报链接（面板）与日报链接（编辑器
 // 标题行，用户拍板"点开之后显示在编辑器、点击直接弹记事本"）共用。
 void openDigestInNotepad(const QString &path);

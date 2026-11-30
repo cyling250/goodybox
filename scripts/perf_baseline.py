@@ -2,9 +2,9 @@
 """启动/内存性能基线采样（发版流程用，防劣化有据可查）。
 
 流程：
-  1. 结束现有 PopTools.exe / RapidOCR-json.exe（引擎迁移前旧名 PaddleOCR-json.exe
-     也一并清理；/T 杀进程树，进程不存在时静默跳过）
-  2. 启动 build/Release/PopTools.exe，WaitForInputIdle 等待托盘就绪，计启动耗时
+  1. 结束现有 GoodyBox.exe（PopTools.exe 为改名前旧名，也一并清理）/ RapidOCR-json.exe
+     （引擎迁移前旧名 PaddleOCR-json.exe 同样清理；/T 杀进程树，进程不存在时静默跳过）
+  2. 启动 build/Release/GoodyBox.exe，WaitForInputIdle 等待托盘就绪，计启动耗时
   3. 稳定 2 秒后采样主进程工作集内存；若 OCR 子进程已拉起则一并列出
   4. 结果打印为 JSON 并追加到 temp_scripts/out/perf_baseline.jsonl（一行一条）
 
@@ -26,7 +26,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_EXE = os.path.join(ROOT, "build", "Release", "PopTools.exe")
+DEFAULT_EXE = os.path.join(ROOT, "build", "Release", "GoodyBox.exe")
 DEFAULT_JSONL = os.path.join(ROOT, "temp_scripts", "out", "perf_baseline.jsonl")
 
 kernel32 = ctypes.windll.kernel32
@@ -55,7 +55,7 @@ def kill_existing():
     只杀旧名会让上一会话的 OCR 子进程变孤儿（~770MB 常驻）跨轮累积；
     /T 杀进程树；旧名 PaddleOCR-json.exe 保留兜底清理。进程不存在时
     taskkill 非零退出，check=False 静默容错"""
-    for name in ("PopTools.exe", "RapidOCR-json.exe", "PaddleOCR-json.exe"):
+    for name in ("GoodyBox.exe", "PopTools.exe", "RapidOCR-json.exe", "PaddleOCR-json.exe"):
         subprocess.run(["taskkill", "/F", "/T", "/IM", name],
                        capture_output=True, check=False)
     time.sleep(0.6)

@@ -10,12 +10,12 @@ class QWidget;
 
 namespace poptools {
 
-// 保存默认文件名（纯逻辑，可单测）：PopTools_yyyyMMdd_hhmmss.png。
+// 保存默认文件名（纯逻辑，可单测）：GoodyBox_yyyyMMdd_hhmmss.png。
 // 格式串与原内联实现逐字一致（秒级时间戳，无 Windows 非法字符）
 inline QString defaultScreenshotPngName(
     const QDateTime &now = QDateTime::currentDateTime())
 {
-    return QStringLiteral("PopTools_%1.png").arg(now.toString("yyyyMMdd_hhmmss"));
+    return QStringLiteral("GoodyBox_%1.png").arg(now.toString("yyyyMMdd_hhmmss"));
 }
 
 // ============================================================

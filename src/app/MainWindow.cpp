@@ -43,13 +43,13 @@ MainWindow::MainWindow(QObject *parent)
     MainThreadProbe::instance();
     // 托盘（使用资源图标：Material Design 相机图标，Apache 2.0 许可）
     m_tray = new QSystemTrayIcon(QIcon(":/app_icon.svg"), this);
-    m_tray->setToolTip("PopTools\n按 F1 截图");
+    m_tray->setToolTip("GoodyBox\n按 F1 截图");
 
     // QMenu 的父对象只能是 QWidget（本类是纯 QObject），所有权在析构中显式处理；
     // QSystemTrayIcon::setContextMenu 不接管所有权
     m_menu = new QMenu();
     m_menu->setObjectName("TrayMenu");
-    m_menu->setTitle("PopTools");
+    m_menu->setTitle("GoodyBox");
 
     // ---- 共享服务（组合根持有所有权，注入各功能模块） ----
     m_ocr = new RapidOcrService(this);
@@ -110,9 +110,9 @@ MainWindow::MainWindow(QObject *parent)
     m_menu->addSeparator();
     m_menu->addAction("关于", [this] {
         QMessageBox box(nullptr);
-        box.setWindowTitle(QStringLiteral("关于 PopTools"));
+        box.setWindowTitle(QStringLiteral("关于 GoodyBox"));
         // 构建时间用于辨别安装的是哪一版包（多轮修复期间包名相同易混淆）
-        box.setText(QStringLiteral("PopTools v" POPTOOLS_VERSION "\n\n"
+        box.setText(QStringLiteral("GoodyBox v" GOODYBOX_VERSION "\n\n"
                                    "全场景截图软件：区域截图 + OCR 识别 + 翻译\n\n"
                                    "快捷键：F1 截图\n"
                                    "OCR 引擎：RapidOCR（本地离线）\n"
@@ -179,10 +179,10 @@ void MainWindow::doUpdateCheck(bool interactive)
                                          && UpdateDownloader::canAutoInstall();
                 QMessageBox box(nullptr);
                 box.setWindowTitle(QStringLiteral("发现新版本"));
-                box.setText(QStringLiteral("PopTools %1 已发布（当前版本 v%2）。\n\n%3")
-                                .arg(version, QLatin1String(POPTOOLS_VERSION),
+                box.setText(QStringLiteral("GoodyBox %1 已发布（当前版本 v%2）。\n\n%3")
+                                .arg(version, QLatin1String(GOODYBOX_VERSION),
                                      autoInstall
-                                         ? QStringLiteral("下载安装包后自动静默安装并重启 PopTools。")
+                                         ? QStringLiteral("下载安装包后自动静默安装并重启 GoodyBox。")
                                          : QStringLiteral("是否前往下载页获取安装包？")));
                 // 标准按钮 + setButtonText（exec 返回值判定，绕开 QAbstractButton*）
                 box.setStandardButtons(QMessageBox::Yes | QMessageBox::No
@@ -202,7 +202,7 @@ void MainWindow::doUpdateCheck(bool interactive)
                     auto *progress = new QProgressDialog(
                         QStringLiteral("正在下载更新包…"), QStringLiteral("取消"), 0, 100,
                         nullptr);
-                    progress->setWindowTitle(QStringLiteral("PopTools 更新"));
+                    progress->setWindowTitle(QStringLiteral("GoodyBox 更新"));
                     progress->setWindowModality(Qt::NonModal);
                     progress->show();
                     connect(downloader, &UpdateDownloader::downloadProgress,

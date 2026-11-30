@@ -396,7 +396,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         translateProps.insert(QStringLiteral("target"), strProp(QStringLiteral("目标语言代码，缺省=用户设置的目标语言")));
         reg.append(makeTool(
             QStringLiteral("poptools_translate_text"),
-            QStringLiteral("用 PopTools 配置的翻译 API 翻译文本（划词翻译同款管线）。"),
+            QStringLiteral("用 GoodyBox 配置的翻译 API 翻译文本（划词翻译同款管线）。"),
             objectSchema(translateProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QString text = args.value(QStringLiteral("text")).toString();
@@ -437,12 +437,12 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         // ---- 系统域 ----
         reg.append(makeTool(
             QStringLiteral("poptools_system_info"),
-            QStringLiteral("PopTools 自身信息（版本/数据目录/模块状态）——回答「PopTools 有什么功能/设置在哪」时用。"),
+            QStringLiteral("GoodyBox 自身信息（版本/数据目录/模块状态）——回答「GoodyBox 有什么功能/设置在哪」时用。"),
             objectSchema(QJsonObject{}),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const Settings &s = Settings::instance();
                 *out = {QJsonObject{{"ok", true},
-                                    {"app", QStringLiteral("PopTools 桌面工具箱")},
+                                    {"app", QStringLiteral("GoodyBox 智能管家工具箱")},
                                     {"modules",
                                      QJsonObject{{"capture", QStringLiteral("截图 F1")},
                                                  {"pin", QStringLiteral("贴图 F3")},
@@ -461,7 +461,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         sysGetProps.insert(QStringLiteral("keys"), strProp(QStringLiteral("逗号分隔：autostart,pin_save_dir,hotkeys；缺省=全部")));
         reg.append(makeTool(
             QStringLiteral("poptools_system_settings_get"),
-            QStringLiteral("读取 PopTools 全局设置（开机启动/贴图保存目录/各功能热键）。"),
+            QStringLiteral("读取 GoodyBox 全局设置（开机启动/贴图保存目录/各功能热键）。"),
             objectSchema(sysGetProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const Settings &s = Settings::instance();
@@ -487,7 +487,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         sysSetProps.insert(QStringLiteral("pin_save_dir"), strProp(QStringLiteral("贴图默认保存文件夹")));
         reg.append(makeTool(
             QStringLiteral("poptools_system_settings_set"),
-            QStringLiteral("修改 PopTools 全局设置（只传要改的字段，立即生效）。"),
+            QStringLiteral("修改 GoodyBox 全局设置（只传要改的字段，立即生效）。"),
             objectSchema(sysSetProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 Settings &s = Settings::instance();
