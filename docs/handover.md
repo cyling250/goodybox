@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 20:30（T-086 收尾结算：远程已接 cyling250/goodybox 并推 master+8 tags；旧仓 cyling250/poptools 已删——v0.6.0 Release 随之消失、新仓暂无 Release（UpdateChecker 已指向新仓，0.5.1 装机收不到更新提示，重出包待用户决策）；F: 根目录已改 GoodyBox、全仓无旧绝对路径残留；build/ 随改名消失后全新重建，首次含 Phase 1/2（0 编译警告 ctest 绿）；README/src 注释 exe 名漏网 8 处已修；开发实例 ini 需重填 API Key） · Agent_20261130202200
+> 最后更新：2026-11-30 20:42（T-086 收尾结算：远程已接 cyling250/goodybox 并推 master+8 tags；旧仓已删——v0.6.0 Release 随之消失、新仓暂无 Release，重出包待用户决策；build/ 随改名消失后全新重建首次含 Phase 1/2，0 编译警告 ctest 绿；README/src exe 名漏网 8 处已修；同日 20:40 应用户批注卸载安装版 D:\PopTools——悬空自启键删除、API Key 复制保全至 dev ini（未读内容），并拉起 dev 实例运行验证（dsh patch 已自动指新根目录 exe）；移交备忘⑦ 补 dshHome=~/.dsh 口径） · Agent_20261130202200
 
 ## 项目快照
 
@@ -153,7 +153,7 @@
 
 **遗留候修（非阻塞，P3 级）**：R5-B3（PinWindow 数量上限）/ R5-B4（F3 剪贴板无图静默）；R6-C17/C18 缓议；SnapshotOcrPipeline 归属防护残余理论窗口；ClipboardListener 哈希口径；ChatSession 序列口径；流式光标"▍"；日历 DPR 变更/多屏未自适应（主屏物理一次构建，见细档 t054 §2——拓扑重建+矩形换算已由 T-079 根修，余 renderer 不随屏几何重建）
 
-**移交备忘**：①API Key：开发实例 build/Release/PopTools.ini 已随 build/ 改名清理消失，首跑自动重建、需重填 API Key；安装版 `D:\PopTools\PopTools.ini` 不受影响；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 PopTools.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=PopTools（数据根 %LOCALAPPDATA%\PopTools\PopTools）、PopTools.ini、tempPopTools、MCP 工具前缀 poptools_*、serverInfo "poptools"、窗口类名/mutex/共享段/hook DLL（PopToolsCalendarHook*）、CMake 中间库目标 poptools_*、命名空间 poptools、自启注册表键名 "PopTools"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版本体在 `D:\PopTools\PopTools.exe`（自启键 PopTools 指向之；2026-11-30 实查，不随 F 盘仓库改名联动）
+**移交备忘**：①API Key：唯一实例 build/Release/PopTools.ini（2026-11-30 卸载安装版前由 D:\PopTools\PopTools.ini 原样复制保全，未读内容，API Key 与设置随迁开发实例）；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 PopTools.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=PopTools（数据根 %LOCALAPPDATA%\PopTools\PopTools）、PopTools.ini、tempPopTools、MCP 工具前缀 poptools_*、serverInfo "poptools"、窗口类名/mutex/共享段/hook DLL（PopToolsCalendarHook*）、CMake 中间库目标 poptools_*、命名空间 poptools、自启注册表键名 "PopTools"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempPopTools 残留清理，D:\PopTools 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 PopTools）。桌面端 host 家 = `~/.dsh`（Paths::dshHome，patch 在 ~/.dsh/profiles/desktop/cordis.patch.yml）；%LOCALAPPDATA%\PopTools\PopTools\dsh 是成文/种子数据（digestDir）——**别按 P-073 时代的 dsh-home 口径去 %LOCALAPPDATA% 找 patch**
 
 ### 功能候选（未排期——下一会话可直接从表内挑活）
 
@@ -299,6 +299,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 20:42 | Agent_20261130202200 | 移交备忘①⑦ / 头部 / 台账 / 本机（静默卸载 D:\PopTools + 删悬空自启键 + 拉起 dev 实例） | 用户批注裁定：卸载安装版、拉起项目——ini 原样复制保全 API Key（未读内容）；D:\PopTools 全清；GoodyBox.exe 运行验证 + dsh patch 自动指新根目录 exe | 快照/移交备忘同步安装版退场与 dshHome=~/.dsh 口径 |
 | 2026-11-30 20:30 | Agent_20261130202200 | 头部 / 快照(29行exe名/44 dist/64 当前状态/移交备忘①⑦) / 当前任务(Phase 1 回归块) / 台账 / README+src 注释(8 处 exe 名漏网) / 远程接线与推送 / build/ 全新重建 | T-086 收尾：origin→cyling250/goodybox 推 master+8 tags；旧仓已删（v0.6.0 Release 随之消失）；build/ 随根目录改名消失后全新重建，首次含 Phase 1/2 | 0 编译警告 ctest 绿；开发实例 ini 待重填 API Key；重出包待用户决策 |
 | 2026-11-30 18:40 | Agent_20261130172614 | 头部 / 快照(项目名称/packaging/build/命令/移交备忘⑦) / 历史任务(T-086) / 台账 / 全仓品牌 sweep（CMake/src/iss/scripts/tests/README，31 文件） / packaging 两文件 git mv / git remote 移除 | T-086 品牌改名 PopTools→GoodyBox：exe/iss/文案全套 + 数据身份 pin + 托管标记兼容 + prompt v3，提交 60b8e40 | 0 警告 ctest 85 槽全绿；实机 dsh 已装自启、patch 自动刷新 |
 | 2026-11-30 18:05 | Agent_20261130172614 | 头部 / 踩坑记录(P-082) / 台账 / DshDesktopSetupService(三修 a9d6ee6) / 本机(卸载 dsh+重建 build/Release+重启 PopTools) | 向导下载收尾误报三修；.part SHA-512 实证无损；dsh 卸载重装流程交用户向导走 | build 0 警告 ctest 85 槽全绿；AGENTS.md/schedule v2 已实机生效 |
