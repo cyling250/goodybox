@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 23:12（T-088 桌面日历代办系统结算：双击格子改出**代办列表**（CalendarEventEditor 退役→CalendarTodoPanel：新增/勾选完成/删除/时间显示/行内提前量子菜单），带时间代办到期前按提前量**弹置顶提醒窗**（TodoAlertDialog 完成稍后关闭三按钮；CalendarModule 30s 节拍控制器，一次一条排队 + 运行时 snooze 10 分钟）；TodoScheduler 纯逻辑（宽限 12h 防跨日堆弹）+ CalendarTaskItem 增 Id/Remind/Notified 兼容字段；MCP 增 poptools_todo_* 五件（25→30）+ settings 透传 remind_lead_minutes；设置页「代办提醒」卡；验证 build-check 旁路 0 编译警告 ctest **83 用例全绿** + MCP 冒烟 8 步全过（LOCALAPPDATA 隔离）；**build/Release 未重链**——运行中 GoodyBox.exe 与 dsh 持锁，真机验证待用户重启后做。同日早前：T-087 删悬浮球（Ctrl+G）、T-086 改名收尾、卸载安装版 D:\PopTools） · Agent_20261130230500
+> 最后更新：2026-11-30 23:22（T-088 代办系统收尾：**build/Release 已重链**——用户托盘退出 GoodyBox 与 dsh 后增量重建，GoodyBox.exe/goodybox_mcp_server.exe/hook DLL 全部带上 T-088，0 编译警告 ctest 83 全绿，dev 实例已拉起（PID 31284）待用户真机验证（清单在当前任务块）。同日：T-087 删悬浮球（Ctrl+G）、T-086 改名收尾、卸载安装版 D:\PopTools） · Agent_20261130230500
 
 ## 项目快照
 
@@ -61,7 +61,7 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；本机 Git Bash 无全局 python/cmake/uv，需用绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/poptools 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；**build/Release 已于改名收尾时全新重建（2026-11-30，首次含 Phase 1/2；旧 build 随根目录改名消失、无缓存包袱，0 编译警告 ctest 绿）**；Phase 3 bundle 化待动工条件）；**T-088 代办系统已提交（build-check 验证）但 build/Release 未含**——运行中 GoodyBox.exe 与 dsh 持锁，待进程退出后重链（见当前任务）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/poptools 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；**build/Release 已于改名收尾时全新重建（2026-11-30，首次含 Phase 1/2；旧 build 随根目录改名消失、无缓存包袱，0 编译警告 ctest 绿）**；Phase 3 bundle 化待动工条件）；**T-088 代办系统已提交并已重链 build/Release**（2026-11-30 23:20 用户退出进程后增量重建，ctest 83 绿，dev 实例运行中待真机验证，见当前任务）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
 
 ## 历史任务
 
@@ -143,8 +143,8 @@
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
-**Phase 1 真机回归 + T-087 删球验证 + T-088 代办真机验证（build/Release 待重链，仅剩真机验证）**
-- 现行 build/Release 含 Phase 1/2 + T-087 删球；**T-088 代办未入 build/Release**（运行中 GoodyBox.exe 与 dsh 持锁，验证在旁路 build-check）——托盘优雅退出后 `cmake --build build --config Release` 重链即得全套
+**Phase 1 真机回归 + T-087 删球验证 + T-088 代办真机验证（build/Release 已重链 ✅ 2026-11-30 23:20，仅剩真机验证）**
+- 现行 build/Release 含 Phase 1/2 + T-087 删球 + T-088 代办全套（0 编译警告 ctest 83 绿；dev 实例已拉起 PID 31284）
 - Phase 1/删球验证项不变：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（API Key 已随安装版 ini 迁入，无需重填）
 - **T-088 新增验证项**：①双击日历格子出代办列表（输入 `14:30 开会` 回车 → 出条目；点复选框划线、点 × 删除、点「全局」胶囊改提前量）；②添加一条 2 分钟后的代办（提前量默认 15 → 立即到期宽限内）等 30s 内弹置顶提醒窗，验「标记完成 / 稍后 10 分钟（10 分钟后复弹）/ 关闭」三钮；③设置页桌面日历「默认提前提醒」改 0 → 不再弹；④dsh 对话：「提醒我明天 9 点开会」→ agent 经 poptools_todo_add 落代办（日历可见）；⑤MCP 写入后 ≤30s 宿主格子与提醒链同步（calendar.dirty → reloadSettings）
 
@@ -320,6 +320,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-11-30 23:22 | Agent_20261130230500 | 头部 / 快照(当前状态) / 当前任务(真机回归块) / 台账 / build/Release 增量重建 + 本机拉起 dev 实例 | T-088 收尾：用户托盘退出 GoodyBox+dsh 后重链 build/Release（GoodyBox.exe/mcp_server/hook DLL 全带 T-088；首跑遇 C1041 PDB 竞态重跑即过）；GoodyBox.exe PID 31284 运行中 | ctest 83 全绿；待用户真机验证（清单在当前任务块） |
 | 2026-11-30 23:12 | Agent_20261130230500 | 头部 / 快照(描述/dsh 流程/core/ui/mcpserver/测试数/当前状态) / 历史任务(T-088) / 当前任务(真机回归块+验证项) / 踩坑记录(P-083) / 台账 / core(TodoScheduler 新建+TaskStore/Settings 兼容字段) / ui(EventEditor 删→TodoPanel+Alert 弹窗新建+Panel 三槽+SettingsDialog 提醒卡) / app(CalendarModule 控制器) / mcpserver(todo 五件+settings 透传) / tests(+3 槽) / README(四处) / requirements 需求单 | T-088 桌面日历代办系统结算：双击改代办列表+提前量置顶提醒窗+MCP 五工具；build-check 旁路验证（P-081 纪律，不碰运行中 build/Release） | 0 编译警告 ctest 83 用例全绿；MCP 冒烟 8 步全过；build/Release 未重链待用户重启 |
 | 2026-11-30 21:05 | Agent_20261130202200 | 头部 / 快照(描述/dsh 流程/ui 库/测试数/构建命令) / 历史任务(T-087) / 当前任务(回归块) / 台账 / src 全域删码（球三件+DesktopStack+心跳链+设置卡）/ tests（五用例删）/ README 六处 / DshSetupWizard 文案 | T-087 删悬浮球+热键收简 Ctrl+G（用户批注裁定；AskUserQuestion 两答：Ctrl+G/心跳放弃）；mcp goody_vk 字段保留值改常量 | 编译 0 警告 ctest 绿 80 用例；GoodyBox.exe 重链待进程退出 |
 | 2026-11-30 20:42 | Agent_20261130202200 | 移交备忘①⑦ / 头部 / 台账 / 本机（静默卸载 D:\PopTools + 删悬空自启键 + 拉起 dev 实例） | 用户批注裁定：卸载安装版、拉起项目——ini 原样复制保全 API Key（未读内容）；D:\PopTools 全清；GoodyBox.exe 运行验证 + dsh patch 自动指新根目录 exe | 快照/移交备忘同步安装版退场与 dshHome=~/.dsh 口径 |
