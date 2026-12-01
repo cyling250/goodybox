@@ -49,9 +49,14 @@ bool DesktopWallpaperProvider::refreshNeeded()
     return true;
 }
 
-// 完整重算（磁盘解码 → 铺排 → 1/4 降采样 → 两遍盒模糊 → 放大）。无共享
-// 状态，线程池可调——宿主 30s 定时器经线程池调用本函数，成品回主线程
-// adoptFrom 安装（T-068 停摆根治）
+// 完整重算（磁盘解码 → 铺排 → 1/8 降采样 → 降饱和提亮 → 三遍盒模糊 →
+// 放大）。无共享状态，线程池可调——宿主 30s 定时器经线程池调用本函数，
+// 成品回主线程 adoptFrom 安装（T-068 停摆根治）
+// T-103 追加：旧配方（1/4 + 半径10×2遍）模糊力不足，壁纸大色块（如金瓣）
+// 糊不开，低透明度下成「不明意义脏斑」。对齐 Fluent acrylic 配方（强模糊
+// ~30px 等效 + 降饱和 + luminosity 提亮 + 色罩）：1/8 降采样 + 半径12×3遍
+// （等效全尺寸 ~288px 强模糊）+ 降饱和 30% + 提亮 6%，玻璃呈平滑色雾而非
+// 色斑（配方来源：Microsoft Learn「Acrylic material」/ Fluent 实现复刻）
 QImage DesktopWallpaperProvider::computeBlurred(int width, int height, QString *pathOut)
 {
     const QString path = wallpaperPath();
@@ -64,11 +69,25 @@ QImage DesktopWallpaperProvider::computeBlurred(int width, int height, QString *
             src = QImage();
     }
     QImage composed = renderWallpaper(src, width, height);
-    const int sw = std::max(1, width / 4);
-    const int sh = std::max(1, height / 4);
-    QImage small = composed.scaled(sw, sh, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const int sw = std::max(1, width / 8);
+    const int sh = std::max(1, height / 8);
+    QImage small = composed.scaled(sw, sh, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                       .convertToFormat(QImage::Format_ARGB32);
     composed = QImage();
-    QImage blurred = boxBlur(small.convertToFormat(QImage::Format_ARGB32), 10, 2);
+    // 降饱和 30%（向亮度收敛）+ 提亮 6%：acrylic 的 desat/luminosity 简化式，
+    // 壁纸强色块在玻璃里化为柔和色雾
+    for (int y = 0; y < small.height(); ++y) {
+        QRgb *row = reinterpret_cast<QRgb *>(small.scanLine(y));
+        for (int x = 0; x < small.width(); ++x) {
+            const QRgb px = row[x];
+            const int lum = qGray(px);
+            const int r = std::min(255, (qRed(px) + (lum - qRed(px)) * 30 / 100) * 106 / 100);
+            const int gn = std::min(255, (qGreen(px) + (lum - qGreen(px)) * 30 / 100) * 106 / 100);
+            const int b = std::min(255, (qBlue(px) + (lum - qBlue(px)) * 30 / 100) * 106 / 100);
+            row[x] = qRgba(r, gn, b, 255);
+        }
+    }
+    QImage blurred = boxBlur(small, 12, 3);
     return blurred.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                   .convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }

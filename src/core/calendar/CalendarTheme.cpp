@@ -29,28 +29,30 @@ CalendarThemeTokens inkTheme()
     return t;
 }
 
-// 曜石：纯黑调、无蓝底、对比更强
-CalendarThemeTokens obsidianTheme()
+// 松烟（Everforest 绿灰系，sainnhe/everforest 官方色板）：暗绿灰底 +
+// 米绿字，与墨玉（蓝黑）拉开色相——旧「曜石」纯黑版与墨玉近乎同色被
+// 用户点名；旧 id obsidian 作别名兼容已保存的偏好
+CalendarThemeTokens pineTheme()
 {
     CalendarThemeTokens t;
-    t.id = QStringLiteral("obsidian");
-    t.title = QStringLiteral("曜石");
-    t.panelTint = QColor(8, 8, 10);
-    t.panelTintBaseAlpha = 196;
-    t.panelSolid = QColor(14, 14, 16);
-    t.textPrimary = QColor(240, 240, 240);
-    t.textSecondary = QColor(160, 160, 165);
-    t.textWeekHeader = QColor(208, 208, 212);
-    t.solarTerm = QColor(122, 220, 142);
-    t.link = QColor(172, 208, 255, 225);
-    t.linkHover = QColor(130, 196, 255, 255);
-    t.accentWarm = QColor(255, 176, 32);
-    t.accentBar = QColor(236, 148, 42, 235);
-    t.gridLine = QColor(255, 255, 255, 24);
-    t.pillBg = QColor(12, 12, 14, 232);
-    t.pillBorder = QColor(255, 255, 255, 44);
-    t.pillText = QColor(236, 236, 238);
-    t.todoWaiting = QColor(240, 240, 240);
+    t.id = QStringLiteral("pine");
+    t.title = QStringLiteral("松烟");
+    t.panelTint = QColor(45, 53, 59);   // everforest dark-medium bg #2D353B
+    t.panelTintBaseAlpha = 200;
+    t.panelSolid = QColor(45, 53, 59);
+    t.textPrimary = QColor(211, 198, 166); // fg #D3C6A6
+    t.textSecondary = QColor(122, 132, 120);
+    t.textWeekHeader = QColor(211, 198, 166);
+    t.solarTerm = QColor(167, 192, 128);   // green #A7C080
+    t.link = QColor(127, 187, 179, 230);   // blue #7FBBB3
+    t.linkHover = QColor(127, 187, 179, 255);
+    t.accentWarm = QColor(219, 188, 127);  // yellow #DBBC7F
+    t.accentBar = QColor(167, 192, 128, 235);
+    t.gridLine = QColor(167, 192, 128, 28);
+    t.pillBg = QColor(31, 40, 46, 232);
+    t.pillBorder = QColor(167, 192, 128, 48);
+    t.pillText = QColor(211, 198, 166);
+    t.todoWaiting = QColor(211, 198, 166);
     return t;
 }
 
@@ -108,7 +110,7 @@ CalendarThemeTokens sandTheme()
 
 QStringList calendarThemeIds()
 {
-    return {QStringLiteral("ink"), QStringLiteral("obsidian"),
+    return {QStringLiteral("ink"), QStringLiteral("pine"),
             QStringLiteral("cloud"), QStringLiteral("sand")};
 }
 
@@ -119,8 +121,8 @@ QString calendarThemeTitle(const QString &id)
 
 CalendarThemeTokens calendarThemeTokens(const QString &id)
 {
-    if (id == QLatin1String("obsidian"))
-        return obsidianTheme();
+    if (id == QLatin1String("pine") || id == QLatin1String("obsidian"))
+        return pineTheme(); // obsidian = 旧曜石 id，已换松烟（别名兼容）
     if (id == QLatin1String("cloud"))
         return cloudTheme();
     if (id == QLatin1String("sand"))

@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-01 22:45（T-103 桌面日历外观设置 ✅ 22:41 重链——「外观」组：四套配色方案 + 底板透明度滑杆 20–100%（只降底板文字恒清晰），即时生效；旧档观感不变；ctest 94 全绿） · Agent_20261201201000
+> 最后更新：2026-12-01 23:10（T-103 追加 ✅——毛玻璃对齐 Fluent acrylic 配方（强模糊+降饱和，脏斑→色雾）+ 曜石重铸松烟绿灰（Everforest）；ctest 全绿 23:10 重链） · Agent_20261201201000
 
 ## 项目快照
 
@@ -79,7 +79,12 @@
   配色下拉（底板色色卡图标）+ 透明度滑杆（实时 %），connectInstant 加 QSlider 分支，
   commitSettings 沿用 calendarApplySettings → reloadSettings 即时生效链。ctest 94 全绿
   （新增 calendar_settings_appearance：往返/缺键兼容/钳制/token 锚点/浅色等待字亮度）；
-  22:41 重链拉起
+  22:41 重链拉起。**用户批注追加**：①墨玉/曜石两套深色近乎同色 → 网上检索配色库
+  （Everforest 官方色板），曜石重铸为「松烟」绿灰系（id pine，obsidian 别名兼容），与墨玉
+  拉开色相；②毛玻璃糊成脏斑（壁纸金色花瓣大色块糊不开，低透明度下成不明黄斑）→ 对齐
+  Fluent acrylic 配方（Microsoft Learn「Acrylic material」）：降采样 1/4→1/8 + 半径 12×3 遍
+  强模糊（等效全尺寸 ~288px）+ 降饱和 30% + 提亮 6%，玻璃呈平滑色雾；Pillow 复刻配方
+  用真实壁纸出对照图验证（旧=脏色斑/新=柔和色雾）；23:10 重链拉起
 - **相关坑**：— ｜ 需求：计划确认后开工（本条含计划全文，无独立需求单）｜ 本条自足
 ### T-102 新 Logo「开盒惊喜」上线 + 图标管线 resvg 回退
 - **执行智能体**：Agent_20261201201000
@@ -439,6 +444,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 23:10 | Agent_20261201201000 / ui(DesktopWallpaperProvider 强模糊降饱和提亮) / core(CalendarTheme 曜石→松烟+obsidian 别名) / tests(别名断言) / 本机(23:10 重链拉起) / git(本笔提交推送) | T-103 追加：毛玻璃对齐 Fluent acrylic 配方（强模糊+降饱和提亮，脏斑→色雾）+ 曜石重铸松烟（Everforest） | ctest 全绿；新旧配方对照图验证 |
 | 2026-12-01 22:45 | Agent_20261201201000 | 头部 / 历史任务(T-103) / 台账 / core(CalendarSettings 新键+CalendarTheme 新模块+CMake) / ui(CalendarRenderer token 化+SettingsDialog 外观组) / tests(+calendar_settings_appearance) / 本机(22:41 重链拉起) / git(本笔提交推送) | T-103 桌面日历外观设置：四套配色方案（墨玉/曜石/云白/暖沙）+ 底板透明度滑杆（只降底板文字不透明），即时生效；旧档缺键观感不变 | ctest 94 全绿；用户数据与默认观感无损 |
 | 2026-12-01 22:10 | Agent_20261201201000 | 头部 / 历史任务(T-102) / 踩坑记录(P-096) / 台账 / resources(app_icon.svg 新 logo) / packaging(GoodyBox.ico 7 帧重出) / scripts(make_ico.py resvg 回退) / 本机(22:10 重链拉起) / git(本笔提交推送) | T-102 新 Logo「开盒惊喜」+ 图标管线 resvg 回退（Edge headless 本机静默失效） | ctest 全绿；7 帧 ico 校验过；B 方案 SVG 留档可切换 |
 | 2026-12-01 21:05 | Agent_20261201201000 | 头部 / 历史任务(T-101) / 踩坑记录(P-094/P-095) / 台账 / docs(全库洗名 45 文件 348 处+病句修复) / 全仓代码(命名空间/CMake 目标/工具前缀/窗口类/SHM/hook DLL 名/prompt/任务 id/基线/路径/ini/自启/单测名/QR 夹具) / 本机(数据根 656MB 改名+调度+工作区+patch+会话目录人工迁移+桌面端重启) / git(本笔提交推送) | T-101 全库洗名 + 数据身份统一：零旧名口径（含注释与交接文档），迁移代码不保留（本机一次性人工落地） | ctest 92 全绿；用户数据无损验证；全库文本 grep 零命中 |

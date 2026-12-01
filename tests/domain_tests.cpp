@@ -2445,7 +2445,7 @@ private slots:
             const QStringList ids = calendarThemeIds();
             QCOMPARE(ids.size(), 4);
             QVERIFY(ids.contains(QStringLiteral("ink")));
-            QVERIFY(ids.contains(QStringLiteral("obsidian")));
+            QVERIFY(ids.contains(QStringLiteral("pine")));
             QVERIFY(ids.contains(QStringLiteral("cloud")));
             QVERIFY(ids.contains(QStringLiteral("sand")));
             const CalendarThemeTokens ink = calendarThemeTokens(QStringLiteral("ink"));
@@ -2453,6 +2453,8 @@ private slots:
             QCOMPARE(ink.panelTintBaseAlpha, 182);
             QCOMPARE(ink.textPrimary, QColor(246, 246, 246));
             QCOMPARE(ink.accentWarm, QColor(240, 166, 72)); // warmAccent 同值
+            // 别名兼容：旧曜石 id 落到松烟
+            QCOMPARE(calendarThemeTokens(QStringLiteral("obsidian")).id, QStringLiteral("pine"));
             // 浅色主题：等待态文字必须非白（白字浅底不可读）
             QVERIFY(calendarThemeTokens(QStringLiteral("cloud")).todoWaiting.lightness()
                     < 128);
