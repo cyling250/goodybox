@@ -1,14 +1,14 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 22:25（T-091 收尾：**build/Release 已重链并拉起 ✅**——T-088~T-091 全套上线（代办系统/三件套调度/保活/输入行/排版三修），实机确认看门狗拉起桌面端 + AGENTS.md 托管基线已刷新（25 字纪律生效）；ctest 85 全绿；剩余交互验证交用户日常使用。同日：T-090 输入行拆分、T-089 AI 自动化+保活、T-088 代办系统、T-087 删悬浮球、T-086 改名收尾） · Agent_20261130230500
+> 最后更新：2026-11-30 23:55（T-093 全盘文件秒搜——**真机排障追加兼容模式**：本机 C/D/E/F 卷句柄非管理员 ACCESS_DENIED（疑 BitLocker/策略），USN 不可用 → 目录游走兜底（C 盘 62.7 万条 28.8s 实测）；G 盘走 $MFT 直读全速通道 20s；build/Release 首轮重链完成（看门 v1 的 cmd start 引号坑改 PowerShell 拉起），兼容模式补丁入 build-check 待二次重链（看门 v2 已挂）；ctest 89 全绿；细档含三轮探针记录） · Agent_20261130222645
 
 ## 项目快照
 
 > 维护智能体：Agent_20261116165900
 
 - **项目名称**：GoodyBox（2026-11-30 由 PopTools 改名，T-086；前身线：MySnipaste → Snipaste → PopTools → GoodyBox）
-- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：Ctrl+G 唤起 + MCP sidecar + 官方桌面端编排）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理），持续新增小工具
+- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：Ctrl+G 唤起 + MCP sidecar + 官方桌面端编排）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
 - **当前版本**：0.6.0。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `POPTOOLS_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/PopTools.iss` 的 `#define MyAppVersion`
 - **技术栈**：
@@ -21,7 +21,7 @@
   - 热键：Win32 `RegisterHotKey`（user32），经 `core/hotkey/GlobalHotKey` 封装（nativeEventFilter）
   - 设置持久化：QSettings 写 exe 同目录 `PopTools.ini`，单例 `core/settings/Settings`
 - **架构概览**（分层 + 功能模块化：core 与 ui 各为静态库（ui 内按功能分库），依赖方向 ui → core；app 可执行承载组合根与功能模块）：
-  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / dsh 后台服务 DshModule / 桌面日历 CalendarModule / 收纳盒 BoxModule 七个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径），dsh 集成预置（patch/人格/工作区/调度）自包含 `app/modules/dsh/DshProvision`（P1-2：模板唯一归属 + 预置 JSON 纯函数可单测）
+  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / dsh 后台服务 DshModule / 桌面日历 CalendarModule / 收纳盒 BoxModule / 全盘秒搜 SearchModule（T-093）八个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径），dsh 集成预置（patch/人格/工作区/调度）自包含 `app/modules/dsh/DshProvision`（P1-2：模板唯一归属 + 预置 JSON 纯函数可单测）
   - `app/MainWindow`（QObject，非窗体）＝应用控制器：系统托盘 + 模块装配
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
@@ -31,10 +31,10 @@
 - **目录含义**：
   - `src/main.cpp` — 程序入口
   - `src/app/` — 应用外壳（组合根）：MainWindow（托盘 + 模块装配）+ `IFeatureModule`/`FeatureRegistry`/`AppServices` 基础设施；CMake 目标：`poptools_app_infra`（基础设施，可执行与测试共链）+ `poptools_module_<id>`（每功能模块一个静态库，含其界面库）+ 聚合 `poptools_modules`（T-036 起「拔插=删一个目标」字面成立）
-  - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / dsh 后台服务 / calendar 桌面日历 / box 收纳盒），各自自包含
-  - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054；**代办提醒调度纯逻辑 TodoScheduler，T-088**）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
-  - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（T-083 安装向导 DshSetupWizard；悬浮球三件已退役，库名沿用）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/**代办面板 CalendarTodoPanel + 提醒弹窗 TodoAlertDialog**，T-054/T-088）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `poptools_ui`
-  - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `goodybox_mcp_server`（工具前缀仍钉 `poptools_*`，见移交备忘⑦；McpTools 纯函数库可单测 + McpToolsDomain 23 件域工具（T-088 增代办域 5 件，注册表单表追加），由 dsh mcp-manager 经 stdio 拉起，T-074）
+  - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / dsh 后台服务 / calendar 桌面日历 / box 收纳盒 / search 全盘秒搜 T-093），各自自包含
+  - `src/core/` — 核心域静态库 `poptools_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054；**代办提醒调度纯逻辑 TodoScheduler，T-088**）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、**search 全盘秒搜域（T-093：FileIndex 内存索引/SearchQuery 解析与纯匹配/UsnJournal $MFT 直读+USN 增量/SearchEngine worker 引擎/SnapshotSearcher MCP 免线程查询器）**、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
+  - `src/ui/` — 界面层按功能分库：`poptools_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `poptools_ui_capture`（截图画布+工具栏+OCR 面板）/ `poptools_ui_pin`（贴图窗口）/ `poptools_ui_translate`（划词翻译卡片）/ `poptools_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`poptools_ui_dsh`（T-083 安装向导 DshSetupWizard；悬浮球三件已退役，库名沿用）/ `poptools_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/**代办面板 CalendarTodoPanel + 提醒弹窗 TodoAlertDialog**，T-054/T-088）/ `poptools_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `poptools_ui_search`（T-093 全盘秒搜：Spotlight 迷你搜索框 SearchWindow，引擎在 core/search）/ `poptools_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `poptools_ui`
+  - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `goodybox_mcp_server`（工具前缀仍钉 `poptools_*`，见移交备忘⑦；McpTools 纯函数库可单测 + McpToolsDomain 24 件域工具（T-088 增代办域 5 件、T-093 增全盘秒搜 1 件 poptools_search_files，注册表单表追加），由 dsh mcp-manager 经 stdio 拉起，T-074）
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `poptools_calendar_hook` → `PopToolsCalendarHook.dll` 与 exe 同目录，T-054）
   - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`SNIPASTE_BUILD_TESTS` 默认 ON）
   - `src/resources/` — qrc 资源与图标：`app_icon.svg` 为应用图标源文件（「破框而出」设计，托盘/窗口图标直接引用，见 T-026）；`icons/` 为 24×24 工具条线性图标（svg）
@@ -55,7 +55,7 @@
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
   - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
-  - 测试：`ctest -C Release --test-dir build --output-on-failure`（85 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管三件套注入与开关同步**/托管任务升级等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 测试：`ctest -C Release --test-dir build --output-on-failure`（89 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管三件套注入与开关同步**/托管任务升级/**全盘秒搜四用例（T-093：查询解析/索引快照往返/纯匹配/MCP 工具）**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/GoodyBox.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
@@ -154,6 +154,25 @@
 
 **在途二：~~T-078 M2 安装器编排~~ 已由 T-083 应用内安装向导替代（2026-11-30 结算，不再做）**
 - iss 注释「本安装器不联网，桌面端改由 PopTools 应用内安装向导按需下载静默装」落字；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
+
+**在途三：T-093 全盘文件秒搜（五卷索引真机全就绪 ✅；连退语义待终版接力交付）**
+- 用户四拍板：自研 USN 索引 / Alt+Q / Spotlight 迷你框 / 全功能版（MCP+扩展语法+持久化）
+- **已完成**：core/search 五件 + SearchWindow + SearchModule + MCP poptools_search_files + 四测试槽；
+  开源移植 fastfind/WinShun（MIT）；ctest **89 全绿**；**真机**：G 盘 $MFT 直读全速（20s/357MB，
+  USN 实时增量实证——快照自动更新过），C/D/E/F 卷句柄被拒 → 目录游走兼容模式，**11:42~11:49
+  五卷快照全部落盘**（C 114MB/D 83MB/E 57MB/F 38MB/G 357MB），build/Release 已重链并拉起
+  （PID 21756，PowerShell 拉起零弹窗）；**批注追加（2026-12-01）**：①保活看门狗改认安装位实例
+  （ourDesktopRunning，用户自装的同名 Harness 不算在跑）②GoodyBox 退出连带退出我们安装位的
+  桌面端与 mcp-server（DshProvision::shutdownOurDesktop：路径认亲防误杀自装副本、优雅→强杀、
+  node/mcp-server 残留收口防 P-075 复活）③术语正名：临时脚本叫「重链接力」非看门狗——
+  GoodyBox 退出权始终在用户，接力只在交付补丁时拉起一次
+- **待办**：①**用户再托盘退出一次** → 终版接力（`temp_scripts/relay_t093_final.sh`，12h 窗口）
+  自动收 dsh+mcp_server → 重链 GoodyBox+mcp_server 双目标 → 拉起（**连退语义 + MCP 搜索工具
+  一次到位**）；②用户验证清单见细档 §6；③提交待用户授意（工作区叠着上一会话 T-091 未提交
+  改动，勿混提）
+- 关键上下文：细档 [handover/t093_全盘秒搜.md](handover/t093_全盘秒搜.md) ｜ 需求单
+  [requirements/20261130-everything全局搜索.md](../../requirements/20261130-everything全局搜索.md) ｜
+  相关坑：P-083（编号复刻改号）、P-081（重链绕锁）
 
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
@@ -335,6 +354,9 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 11:55 | Agent_20261130222645 | 当前任务(在途三更新) / 台账 / dsh(DshProvision+ourDesktopRunning/shutdownOurDesktop、DshModule 保活严判+shutdown 连退) / DshModule.h 注释 / temp_scripts(relay_t093_final.sh) | T-093 批注落地：五卷索引真机全就绪（11:42~11:49 快照齐，PowerShell 拉起零弹窗）；保活看门狗改认安装位实例；GoodyBox 退出连带收口安装位桌面端+mcp-server（路径认亲防误杀自装副本）；连退语义在 build-check，终版接力挂起等用户退出 | ctest 全绿；术语正名：重链接力≠保活看门狗 |
+| 2026-11-30 23:55 | Agent_20261130222645 | 头部 / 当前任务(在途三追加兼容模式) / 台账 / core/search(UsnJournal+enumerateByWalk、SearchEngine+degraded 三方法) / 细档 t092(兼容模式+三轮探针) / temp_scripts(探针×3+walk_probe+看门 v2) | T-093 真机排障：C/D/E/F 卷句柄非管理员被拒（疑 BitLocker/策略）→ 目录游走兼容模式（C 盘 62.7 万条 28.8s 实测）；首轮重链已完成（G 盘 $MFT 直读 20s/357MB 快照实证） | ctest 89 全绿；看门 v2 挂起待用户二次退出重链兼容模式补丁 |
+| 2026-11-30 22:55 | Agent_20261130222645 | 头部 / 快照(描述/模块清单/modules/core/ui/mcpserver/测试数) / 当前任务(在途三 T-093) / 台账 / core(search 五件新建)/ui(search 新建)/app(SearchModule+组合根+三 CMake)/mcpserver(+1 工具)/paths(+出口)/tests(+4 槽)/requirements 需求单/细档 t092 | T-093 全盘文件秒搜落码：$MFT 直读+USN 增量+快照持久化+Alt+Q 迷你框+MCP search_files；开源 fastfind/WinShun(MIT) 移植；build-check 全链路链接过 | ctest 89 全绿；build/Release 重链看门已挂待用户托盘退出；P-083 复刻改号 T-091→T-093 |
 | 2026-11-30 22:25 | Agent_20261130230500 | 头部 / 当前任务(验证块收敛) / 台账 / build/Release 重链 + 本机拉起 GoodyBox+桌面端 + ~/.dsh/AGENTS.md 实机确认 | T-091 收尾：全量重链上线（T-088~T-091），看门狗拉起桌面端 ✅、托管基线 25 字纪律刷新生效 ✅ | ctest 85 全绿；剩余交互验证交用户日常使用 |
 | 2026-11-30 22:20 | Agent_20261130230500 | 头部 / 历史任务(T-090) / 当前任务(真机验证块收敛) / 台账 / ui(TodoPanel 输入行三件套) / README(速记撤除) / build/Release 重链 + 本机拉起 GoodyBox+桌面端 / ~/.dsh schedule.json 实机确认 | T-090 结算：输入行拆分（可拖入文本框+全天/定时+时分选择器，速记撤除）；全量重链上线（T-088/T-089/保活/输入行） | schedule 三件套实机 active ✅；看门狗拉起桌面端 ✅；ctest 85 全绿；剩余交互验证待用户 |
 | 2026-11-30 22:05 | Agent_20261130230500 | 头部 / 历史任务(T-089 追加保活) / 台账 / Settings(+keepAlive) / DshModule(60s 看门狗+启动拉起+槽) / DshProvision(dshDesktopRunning 公开化) / AppServices(+槽) / 设置页(+保活开关卡) / README(两处) | T-089 批注追加：桌面端保活（随启动拉起+看门狗，用户拍板）——回应"DSH 没启动如何保证工作"；保活是三件套任务可靠执行的前提 | build-check 0 警告 ctest 85 全绿；build/Release 未重链 |
