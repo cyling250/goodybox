@@ -79,8 +79,9 @@ QString agentsBaselineText()
         "- 待办（桌面日历代办）经 poptools_todo_* 工具增删改查；待办自动管理\n"
         "  任务每小时运行（可在 GoodyBox 设置页开关），代写代办宁少勿滥、\n"
         "  只动有证据的条目，日期自行推断。\n"
-        "- 每条代办内容严格压缩到 25 个汉字以内——超长的先归纳压缩再写入，\n"
-        "  这是硬约束（桌面日历格子空间有限，长文字会破坏排版）。\n"
+        "- 每条代办标题严格压缩到 10 个汉字以内——超长的先归纳压缩再写入，\n"
+        "  这是硬约束（桌面日历格子空间有限，长文字会破坏排版）；细节与上下文\n"
+        "  放 desc 简介（任意长度，卡片展开可见），标题只留要点。\n"
         "- 所有数据只存本机；引用活动数据时做本地汇总，不向外发送原文。\n"
         "- 工具失败如实说明，不编造数据；日报只写有证据的条目。\n"
         "- 用简体中文，简洁直接，先结论后细节。\n")
@@ -162,25 +163,52 @@ const QString &monthlyProbePromptText()
     return kText;
 }
 
-// 待办自动管理任务 prompt（T-089，2026-11-30 用户裁决：每小时从记录推断
-// 代办线索并增删改查；开关在 GoodyBox 设置页，默认开）
+// 待办自动管理任务 prompt 版本序列（T-095 起版本化，比对基准同日报任务：
+// 末项 = 最新版，新种子与升级目标都用它。新增版本时在尾部追加，旧版永不
+// 在原位改写）
+const QStringList &todoPromptVersions()
+{
+    static const QStringList kVersions = {
+        // v1：初版（T-089 种子，2026-11-30 用户裁决：每小时从记录推断代办
+        // 线索并增删改查；开关在 GoodyBox 设置页，默认开；内容压缩到 25 个
+        // 汉字口径）
+        QStringLiteral(
+            "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
+            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
+            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
+            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
+            "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
+            "5 条；每条代办内容严格压缩到 25 个汉字以内，超长的先归纳压缩再写入\n"
+            "（硬约束，桌面日历格子空间有限）；本小时没有可动的就只回一句「无代办\n"
+            "变化」，不要提问。"),
+        // v2：T-095 卡片化（2026-12-01）：标题 ≤10 字 + desc 简介，与
+        // todo_add/edit 增参、AGENTS.md 基线同批改口径
+        QStringLiteral(
+            "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
+            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
+            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
+            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
+            "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
+            "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
+            "长度，卡片展开可见），超长的先归纳压缩再写标题（硬约束，桌面日历\n"
+            "格子空间有限）；本小时没有可动的就只回一句「无代办变化」，不要提问。"),
+    };
+    return kVersions;
+}
+
 const QString &todoAutoManagePromptText()
 {
-    static const QString kText = QStringLiteral(
-        "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-        "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
-        "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
-        "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
-        "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
-        "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
-        "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
-        "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
-        "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
-        "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
-        "5 条；每条代办内容严格压缩到 25 个汉字以内，超长的先归纳压缩再写入\n"
-        "（硬约束，桌面日历格子空间有限）；本小时没有可动的就只回一句「无代办\n"
-        "变化」，不要提问。");
-    return kText;
+    return todoPromptVersions().last();
 }
 
 // ---- 托管任务身份常量（T-089）----
@@ -371,6 +399,8 @@ bool DshProvision::syncScheduledTasks(QJsonObject &doc, bool todoAutoManage,
     if (!validScheduleDoc(doc))
         return false;
     bool changed = upgradeManagedDigestTask(doc, nowIso); // 幂等版本化升级
+    // 待办自动管理同样版本化升级（T-095：25 字 → 标题 ≤10 字 + desc 口径）
+    changed = upgradeManagedTodoTask(doc, nowIso) || changed;
     // 月报探查：首次注入；已种过且任务不在 = 用户删过 → 不复活
     if (!taskExists(doc, kMonthlyProbeTaskId) && !monthlySeeded) {
         injectManagedTask(doc, kMonthlyProbeTaskId, QStringLiteral("GoodyBox 月报探查"),
@@ -461,6 +491,8 @@ QString DshProvision::schedulePrompt() { return schedulePromptVersions().last();
 QString DshProvision::monthlyProbePrompt() { return monthlyProbePromptText(); }
 
 QString DshProvision::todoAutoManagePrompt() { return todoAutoManagePromptText(); }
+
+QString DshProvision::todoAutoManagePromptLegacy() { return todoPromptVersions().first(); }
 
 QString DshProvision::schedulePromptLegacy() { return schedulePromptVersions().first(); }
 
@@ -794,6 +826,36 @@ bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &now
     }
     if (!changed)
         return false;
+    entry.insert(QLatin1String("record"), record);
+    entry.insert(QLatin1String("updatedAt"), nowIso);
+    tasks.insert(taskId, entry);
+    tables.insert(QLatin1String("tasks"), tasks);
+    doc.insert(QLatin1String("tables"), tables);
+    return true;
+}
+
+// 待办自动管理任务的版本化升级（T-095：25 字 → 标题 ≤10 字 + desc 简介口径；
+// 语义同 upgradeManagedDigestTask 的 prompt-only 版：只升级与已知旧版逐字
+// 相等的托管任务，用户改造/已最新/任务不存在（用户删过）→ 不动）
+bool DshProvision::upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIso)
+{
+    const QStringList &versions = todoPromptVersions();
+    if (versions.size() < 2)
+        return false; // 无历史版本即无可升级
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    const QString taskId = QString::fromLatin1(kTodoAutoManageTaskId);
+    if (!tasks.contains(taskId))
+        return false; // 任务不存在（用户删过）：跟随用户，不复活
+    QJsonObject entry = tasks.value(taskId).toObject();
+    QJsonObject record = entry.value(QLatin1String("record")).toObject();
+    const QString prompt = record.value(QLatin1String("prompt")).toString();
+    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
+                                      [&prompt](const QString &v) { return v == prompt; });
+    if (!knownOld)
+        return false; // 已是最新版或用户改造：不动
+    record.insert(QLatin1String("prompt"), versions.last());
+    record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 待办自动管理"));
     entry.insert(QLatin1String("record"), record);
     entry.insert(QLatin1String("updatedAt"), nowIso);
     tasks.insert(taskId, entry);

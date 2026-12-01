@@ -12,6 +12,8 @@ namespace poptools {
 // 代办条目（2026-11-30 由纯文本日程升级，T-088）：text/done/time 三字段与
 // rlqd 原格式逐字节兼容（缺新键 = 默认值，旧档无损）；新增字段支撑提醒与
 // AGENT 定点操作。聚合初始化 {text, done, time} 三参写法继续可用。
+// T-095（2026-12-01）：追加 title/description 卡片双字段——追加在尾部保住
+// 既有聚合初始化次序；title 空 = 旧数据，展示回退 displayTitle()=text。
 struct CalendarTaskItem
 {
     QString text;
@@ -20,9 +22,15 @@ struct CalendarTaskItem
     QString id;             // 条目 id（空 = 旧数据条目；首次经 UI/MCP 触碰时派发）
     int remindMinutes = -1; // 提醒提前量：-1=跟随全局默认，0=不提醒，1..720 覆盖
     bool notified = false;  // 已弹过提醒（防重复；时间/提前量变更时复位）
+    QString title;          // 卡片标题（≤10 字软约束，T-095）；空 = 旧档回退 text
+    QString description;    // 卡片简介（任意长度，面板展开可见）；空 = 无简介不展开
 
     // 短随机 id（8 位 hex）：进程内唯一性足够；本地单机数据无跨机合并诉求
     static QString makeId();
+
+    // 展示标题：新条目 title/text 同值写入，旧档 title 空时回退 text；
+    // 格子渲染与卡片标题行共用这一个口径
+    QString displayTitle() const { return title.isEmpty() ? text : title; }
 };
 
 // ============================================================

@@ -226,10 +226,11 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                     int i = 0;
                     for (; i < tasks.size(); ++i) {
                         const CalendarTaskItem &t = tasks.at(i);
+                        // T-095：格子画展示标题（title 空回退 text，唯一口径）
                         const QString txt =
                             t.time.isEmpty()
-                                ? QStringLiteral("%1. %2").arg(i + 1).arg(t.text)
-                                : QStringLiteral("%1. %2 %3").arg(i + 1).arg(t.time, t.text);
+                                ? QStringLiteral("%1. %2").arg(i + 1).arg(t.displayTitle())
+                                : QStringLiteral("%1. %2 %3").arg(i + 1).arg(t.time, t.displayTitle());
                         const QFont f = t.done ? struckFont(eventFont) : eventFont;
                         const QFontMetrics fm = fontMetricsFor(f);
                         const QRect measure =

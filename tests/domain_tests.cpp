@@ -866,10 +866,17 @@ private slots:
             QStringLiteral("poptools_todo_add")));
         QVERIFY(DshProvision::todoAutoManagePrompt().contains(
             QStringLiteral("poptools_todo_complete")));
-        // T-091：代办 25 汉字硬约束三处口径（基线/待办 prompt/写读纪律）
+        // T-095：标题 ≤10 汉字 + desc 简介口径（基线/待办 prompt，随卡片化
+        // 改版；25 字旧纪律已退役）
         QVERIFY(DshProvision::agentsBaseline().contains(
-            QStringLiteral("25 个汉字")));
+            QStringLiteral("10 个汉字")));
+        QVERIFY(DshProvision::agentsBaseline().contains(
+            QStringLiteral("desc 简介")));
         QVERIFY(DshProvision::todoAutoManagePrompt().contains(
+            QStringLiteral("≤10 个汉字")));
+        QVERIFY(DshProvision::todoAutoManagePrompt().contains(
+            QStringLiteral("desc 简介")));
+        QVERIFY(!DshProvision::todoAutoManagePrompt().contains(
             QStringLiteral("25 个汉字")));
     }
 
@@ -982,6 +989,91 @@ private slots:
             // 坏档不碰
             QJsonObject bad{{QLatin1String("global"), QJsonObject{}}};
             QVERIFY(!DshProvision::syncScheduledTasks(bad, true, false, nowIso));
+        }
+    }
+
+    // ---- T-095：待办任务 prompt 版本化升级（25 字 → 标题 ≤10 字口径） ----
+    void dsh_provision_todo_prompt_upgrade()
+    {
+        const QString nowIso = QStringLiteral("2026-12-01T10:00:00.000Z");
+        // 旧版逐字相等 → 原位升级到最新版（status/表达式不动）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, true, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            // 把待办任务改写回旧版（其余任务保持最新版）
+            {
+                QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+                QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+                QJsonObject entry =
+                    tasks.value(QStringLiteral("poptools-todo-automanage")).toObject();
+                QJsonObject record = entry.value(QLatin1String("record")).toObject();
+                record.insert(QLatin1String("prompt"),
+                              DshProvision::todoAutoManagePromptLegacy());
+                entry.insert(QLatin1String("record"), record);
+                tasks.insert(QStringLiteral("poptools-todo-automanage"), entry);
+                tables.insert(QLatin1String("tasks"), tasks);
+                doc.insert(QLatin1String("tables"), tables);
+            }
+            QVERIFY(DshProvision::syncScheduledTasks(doc, true, true, nowIso));
+            const QJsonObject record =
+                doc.value(QLatin1String("tables"))
+                    .toObject()
+                    .value(QLatin1String("tasks"))
+                    .toObject()
+                    .value(QStringLiteral("poptools-todo-automanage"))
+                    .toObject()
+                    .value(QLatin1String("record"))
+                    .toObject();
+            QCOMPARE(record.value(QLatin1String("prompt")).toString(),
+                     DshProvision::todoAutoManagePrompt());
+            QCOMPARE(record.value(QLatin1String("title")).toString(),
+                     QStringLiteral("GoodyBox 待办自动管理"));
+            QVERIFY(!DshProvision::syncScheduledTasks(doc, true, true, nowIso)); // 已最新幂等
+        }
+        // 用户改造的 prompt → 不动、无变更
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, true, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            {
+                QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+                QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+                QJsonObject entry =
+                    tasks.value(QStringLiteral("poptools-todo-automanage")).toObject();
+                QJsonObject record = entry.value(QLatin1String("record")).toObject();
+                record.insert(QLatin1String("prompt"),
+                              QStringLiteral("用户自己改写的待办 prompt"));
+                entry.insert(QLatin1String("record"), record);
+                tasks.insert(QStringLiteral("poptools-todo-automanage"), entry);
+                tables.insert(QLatin1String("tasks"), tasks);
+                doc.insert(QLatin1String("tables"), tables);
+            }
+            QVERIFY(!DshProvision::syncScheduledTasks(doc, true, true, nowIso));
+            const QString prompt =
+                doc.value(QLatin1String("tables"))
+                    .toObject()
+                    .value(QLatin1String("tasks"))
+                    .toObject()
+                    .value(QStringLiteral("poptools-todo-automanage"))
+                    .toObject()
+                    .value(QLatin1String("record"))
+                    .toObject()
+                    .value(QLatin1String("prompt"))
+                    .toString();
+            QCOMPARE(prompt, QStringLiteral("用户自己改写的待办 prompt"));
+        }
+        // 任务不存在（用户删过且开关关）→ 升级不复活
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDefaultSchedules(
+                doc, false, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            QVERIFY(!doc.value(QLatin1String("tables"))
+                         .toObject()
+                         .value(QLatin1String("tasks"))
+                         .toObject()
+                         .contains(QStringLiteral("poptools-todo-automanage")));
+            QVERIFY(!DshProvision::syncScheduledTasks(doc, false, true, nowIso));
         }
     }
 
@@ -2288,6 +2380,53 @@ private slots:
         CalendarSettings::setDataDirOverride(QString());
     }
 
+    void calendar_task_store_card_fields_roundtrip()
+    {
+        // T-095：卡片双字段（Title/Desc）往返 + 展示回退（title 空回退 text）
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        {
+            CalendarTaskStore store;
+            QVector<CalendarTaskItem> tasks;
+            CalendarTaskItem a;
+            a.text = QStringLiteral("写周报");
+            a.title = QStringLiteral("写周报");
+            a.description = QStringLiteral("把本周进展汇总成三段，重点写阻塞项");
+            tasks.append(a);
+            CalendarTaskItem legacy;
+            legacy.text = QStringLiteral("旧档条目"); // 无 title/desc（纯旧档）
+            tasks.append(legacy);
+            store.set(QDate(2026, 12, 1), tasks);
+            const CalendarTaskStore back = CalendarTaskStore::load();
+            const QVector<CalendarTaskItem> items = back.get(QDate(2026, 12, 1));
+            QCOMPARE(items.size(), 2);
+            QCOMPARE(items.at(0).title, QStringLiteral("写周报"));
+            QVERIFY(items.at(0).description.contains(QStringLiteral("阻塞项")));
+            QCOMPARE(items.at(0).displayTitle(), QStringLiteral("写周报"));
+            // 展示回退：旧档 title 空 → displayTitle() = text（唯一口径）
+            QCOMPARE(items.at(1).title, QString());
+            QCOMPARE(items.at(1).description, QString());
+            QCOMPARE(items.at(1).displayTitle(), QStringLiteral("旧档条目"));
+            // 缺省键不写出：仅条目 a 产出 Title/Desc 各一次（体积不膨胀）
+            const QString json = back.exportJson();
+            QCOMPARE(json.count(QStringLiteral("\"Title\"")), 1);
+            QCOMPARE(json.count(QStringLiteral("\"Desc\"")), 1);
+        }
+        // 手写旧格式（无 Title/Desc 键）读入得默认值
+        {
+            CalendarTaskStore store;
+            QVERIFY(store.fromJson(QStringLiteral(
+                "{\"2026-11-30\":[{\"Text\":\"纯文本旧档\",\"Done\":false}]}")));
+            const QVector<CalendarTaskItem> items = store.get(QDate(2026, 11, 30));
+            QCOMPARE(items.size(), 1);
+            QCOMPARE(items.at(0).title, QString());
+            QCOMPARE(items.at(0).description, QString());
+            QCOMPARE(items.at(0).displayTitle(), QStringLiteral("纯文本旧档"));
+        }
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
     void todo_scheduler_due_rules()
     {
         // 纯函数零磁盘：fromJson 构造样本库（不触真实用户数据），逐条规则校验
@@ -2448,6 +2587,76 @@ private slots:
                 QStringLiteral("poptools_calendar_settings_get"), QJsonObject{}, &r));
         QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("remind_lead_minutes")).toDouble(), 720.0);
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
+    void mcp_domain_todo_card_fields()
+    {
+        // T-095：todo_add/edit 的 title/desc 增参与 todo_list 回显；旧调用方
+        // （仅 text）不变
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        McpToolResult r;
+        const QString day = QStringLiteral("2026-12-01");
+        // add：title+desc → text/title 同值、desc 入库
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"),
+                QJsonObject{{"date", day}, {"title", QStringLiteral("写周报")},
+                            {"desc", QStringLiteral("汇总本周进展，重点写阻塞项")}}, &r));
+        QVERIFY(!r.isError);
+        const QString todoId = r.payload.value(QStringLiteral("id")).toString();
+        QCOMPARE(todoId.size(), 8);
+        // add 兼容：仅 text（旧调用方）→ title/text 同值写入（新条目统一
+        // 有 title；displayTitle 回退只服务旧磁盘档案，见存储槽）
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("旧口径条目")}}, &r));
+        QVERIFY(!r.isError);
+        // list 回显 title/desc
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QVERIFY(!r.isError);
+        const QJsonArray days = r.payload.value(QStringLiteral("days")).toObject()
+                                    .value(day).toArray();
+        QCOMPARE(days.size(), 2);
+        QCOMPARE(days.at(0).toObject().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("写周报"));
+        QVERIFY(days.at(0).toObject().value(QStringLiteral("desc")).toString()
+                    .contains(QStringLiteral("阻塞项")));
+        QCOMPARE(days.at(1).toObject().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("旧口径条目"));
+        QCOMPARE(days.at(1).toObject().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("旧口径条目"));
+        // edit：title 与 text 同值刷新；desc 传空串 = 清除
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_edit"),
+                QJsonObject{{"date", day}, {"id", todoId},
+                            {"title", QStringLiteral("周报定稿")}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_edit"),
+                QJsonObject{{"date", day}, {"id", todoId}, {"desc", QString()}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        const QJsonObject first = r.payload.value(QStringLiteral("days")).toObject()
+                                      .value(day).toArray().at(0).toObject();
+        QCOMPARE(first.value(QStringLiteral("title")).toString(), QStringLiteral("周报定稿"));
+        QCOMPARE(first.value(QStringLiteral("text")).toString(), QStringLiteral("周报定稿"));
+        QCOMPARE(first.value(QStringLiteral("desc")).toString(), QString());
+        // add 校验：title/text 均缺 → 明确报错
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_add"),
+                QJsonObject{{"date", day}}, &r));
+        QVERIFY(r.isError);
+        // edit 校验：title 显式传空 → 报错（清标题没有语义）
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_todo_edit"),
+                QJsonObject{{"date", day}, {"id", todoId}, {"title", QString()}}, &r));
+        QVERIFY(r.isError);
         CalendarSettings::setDataDirOverride(QString());
     }
 

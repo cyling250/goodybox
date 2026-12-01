@@ -7,40 +7,71 @@
 #include "ui/ThemeColors.h" // overlay::warmAccent（T-071 橙收敛）
 #include "ui/theming/FluentTheme.h"
 
+#include <QtGlobal> // Q_OS_WIN（减少动态探测的分平台底座）
+#ifdef Q_OS_WIN
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h> // SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)
+#endif
+
+#include <QAccessible>
 #include <QAction>
+#include <QDateTime>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEasingCurve>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTimeEdit>
 #include <QToolButton>
 #include <QUrl>
+#include <QVariantAnimation>
 #include <QWheelEvent>
 
 namespace poptools {
 
 namespace {
-// 行高与列表几何（本文件绘制与命中共用一套常量，禁散写字面量）
+// 面板框架几何（本文件绘制与命中共用一套常量，禁散写字面量）
 constexpr int kTitleH = 44;
 constexpr int kInputH = 46;
-constexpr int kRowH = 33;
 constexpr int kChipH = 18;  // 时间/提醒小胶囊高
 constexpr int kXBtnW = 20;  // 行尾 × 命中区宽
 constexpr int kAllDayBtnW = 56; // 全天/定时切换钮宽（T-090）
 constexpr int kTimeEditW = 84;  // 时分选择器宽（T-090）
-constexpr int kTextRightReserve = 180; // 文本换行区右预留（时间+提醒胶囊+×+边距，T-091）
-constexpr int kScrollW = 6;            // 滚动条宽（T-091）
+constexpr int kScrollW = 6;     // 滚动条宽（T-091）
 
-// 行基准字体（绘制与换行测量共用一份，T-091 变高行几何依赖它）
+// T-095 卡片几何：间距写在行自身外距（效果站纪律——项拿掉时外距一并收，
+// 后面的项不跳）
+constexpr int kCardVMargin = 5;   // 卡片上下外距
+constexpr int kCardH = 36;        // 收起态卡片高（标题行）
+constexpr int kCardRadius = 8;    // 卡片圆角
+constexpr int kHandleW = 22;      // :: 把手命中区宽（高=整卡，≥44px 可点）
+constexpr int kTitleXOff = 52;    // 卡内标题起点（把手 22 + 复选框 22 + 留 8）
+constexpr int kDescPad = 12;      // 展开简介区上下留白合计
+constexpr int kRowStep = kCardH + 2 * kCardVMargin; // 滚轮步长基准
+
+// 三效果参数（donglang.linter.top 效果文档钉死值，requirements/20261201-
+// todo-cards-effects.md；照抄不改）
+constexpr int kAccDuration = 300;        // accordion：300ms ease-in-out
+constexpr int kShiftDuration = 200;      // drag-reorder：让位/落下 200ms
+constexpr qreal kLiftScale = 1.04;       // 拿起放大 1.04
+constexpr int kFlyDuration = 260;        // swipe：飞出/弹回 260ms
+constexpr qreal kCollapseK = 0.8;        // 收高时长 = 飞出时长 × 0.8
+constexpr qreal kDismissThreshold = 0.4; // 滑过 40% 项宽算移除
+constexpr qreal kFlickSpeed = 0.5;       // 快甩 ≥0.5px/ms 且 ≥40px
+
+// 行基准字体（标题行绘制共用；简介 13px 同族派生）
 QFont panelRowFont()
 {
     QFont f;
@@ -49,7 +80,23 @@ QFont panelRowFont()
     return f;
 }
 
-// 待办文本输入框：支持把选中文本/文件拖进来直接作为代办内容（T-090 用户
+// 缓动：accordion = CSS ease-in-out（cubic-bezier(0.42,0,0.58,1)）
+QEasingCurve accordionEase()
+{
+    QEasingCurve c(QEasingCurve::BezierSpline);
+    c.addCubicBezierSegment(QPointF(0.42, 0.0), QPointF(0.58, 1.0), QPointF(1.0, 1.0));
+    return c;
+}
+
+// 缓动：让位/飞出/弹回/收高 = cubic-bezier(0.2, 0, 0, 1)
+QEasingCurve motionEase()
+{
+    QEasingCurve c(QEasingCurve::BezierSpline);
+    c.addCubicBezierSegment(QPointF(0.2, 0.0), QPointF(0.0, 1.0), QPointF(1.0, 1.0));
+    return c;
+}
+
+// 待办标题输入框：支持把选中文本/文件拖进来直接作为代办内容（T-090 用户
 // 需求"支持拖动的文本框"）。QLineEdit 原生只接文本拖放且行为随平台浮动，
 // 显式接管：文本 → 整体替换（拖入=新代办语义），文件 → 取文件名（去扩展名
 // 前不动，空白分隔多文件）
@@ -87,6 +134,32 @@ protected:
             setFocus();
         }
         event->acceptProposedAction();
+    }
+};
+
+// 简介行内编辑器（T-095）：失焦或 Esc 即提交（onCommit 回调，无 Q_OBJECT
+// 的免 moc 风格，同上方 DropLineEdit）
+class DescEditor : public QPlainTextEdit
+{
+public:
+    using QPlainTextEdit::QPlainTextEdit;
+    std::function<void()> onCommit;
+
+protected:
+    void focusOutEvent(QFocusEvent *event) override
+    {
+        QPlainTextEdit::focusOutEvent(event);
+        if (onCommit)
+            onCommit();
+    }
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() == Qt::Key_Escape) { // Esc = 提交并收编辑器，不关面板
+            if (onCommit)
+                onCommit();
+            return;
+        }
+        QPlainTextEdit::keyPressEvent(event);
     }
 };
 } // namespace
@@ -139,6 +212,8 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
     m_input->setAcceptDrops(true);
     m_input->setPlaceholderText(
         QStringLiteral("要做什么？（可拖入文本/文件，回车添加）"));
+    m_input->setToolTip(
+        QStringLiteral("标题建议不超过 10 个字；细节可在卡片展开后写进简介"));
     m_input->setStyleSheet(
         QStringLiteral("QLineEdit#calendarTodoInput { %1 padding: 8px 12px; }").arg(darkQss));
 
@@ -191,12 +266,47 @@ void CalendarTodoPanel::setTimedMode(bool timed)
 void CalendarTodoPanel::requestClose()
 {
     // 菜单在开时一律忽略关闭请求（外点钩子把菜单项点击也判为"点外"；关窗
-    // 等菜单收起后用户下一次意图）。所有变更即时落盘（mutateItems），关窗
-    // 无保存语义
+    // 等菜单收起后用户下一次意图）。简介编辑器先提交（数据即时落盘），关窗
+    // 无其他保存语义
     if (m_closing || m_menuOpen)
         return;
+    commitDescEditor();
     m_closing = true;
     close();
+}
+
+// ---- 展示口径 ----
+
+QString CalendarTodoPanel::itemKey(int row) const
+{
+    const CalendarTaskItem &it = m_items.at(row);
+    return it.id.isEmpty() ? QStringLiteral("#%1").arg(it.text) : it.id;
+}
+
+QString CalendarTodoPanel::displayTitle(int row) const
+{
+    return m_items.at(row).displayTitle(); // 旧档 title 空回退 text（唯一口径）
+}
+
+bool CalendarTodoPanel::reducedMotion() const
+{
+    // 系统"减少动态"（Windows = 「在 Windows 中显示动画」关，SPI_GETCLIENTAREAANIMATION
+    // 为其权威开关）：全部动画直达终态，功能不阉割。Qt 6.8.3 的 QStyleHints
+    // 无对应属性，走 Win32 原生口径
+#ifdef Q_OS_WIN
+    BOOL enabled = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
+    return enabled == FALSE;
+#else
+    return false;
+#endif
+}
+
+void CalendarTodoPanel::announce(const QString &msg)
+{
+    // 读屏提示尽力而为：活跃才发，值变更事件承载数据
+    if (QAccessible::isActive())
+        QAccessible::updateAccessibility(new QAccessibleValueChangeEvent(this, msg));
 }
 
 // ---- 数据变更（唯一写路径） ----
@@ -216,6 +326,7 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
     m_items = items;
     clampScroll();
     m_remindChips.clear(); // 胶囊命中表随重绘重建
+    m_xRects.clear();
     update();              // 只重绘本窗（无边框小窗自绘，不涉桌面画布）
     if (m_onChanged)
         m_onChanged(); // 宿主重绘桌面格子（done 划线态）
@@ -223,7 +334,8 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
 
 void CalendarTodoPanel::addFromInput()
 {
-    // 时间来自右侧定时器（T-090）：全天态 = 无时间；定时态 = 选择器 HH:mm
+    // 时间来自右侧定时器（T-090）：全天态 = 无时间；定时态 = 选择器 HH:mm。
+    // T-095：title 与 text 同值写入（title 是卡片标题，text 保持旧口径兼容）
     const QString s = m_input->text().trimmed();
     if (s.isEmpty()) {
         requestClose(); // 空行回车 = 快速关闭
@@ -235,6 +347,7 @@ void CalendarTodoPanel::addFromInput()
     mutateItems([&s, &time](QVector<CalendarTaskItem> &items) {
         CalendarTaskItem item;
         item.text = s;
+        item.title = s;
         item.time = time;
         items.append(item);
     });
@@ -255,7 +368,43 @@ void CalendarTodoPanel::removeRow(int row)
 {
     if (row < 0 || row >= m_items.size())
         return;
+    // 行内动画表按行下标索引：删除会使后方下标前移——先把进行中的动画整表
+    // 落终态（罕见并发：滑走收高中该行命中已锁、拖拽中整表锁定），再删数据
+    if (m_descEditRow == row)
+        closeDescEditor(); // 删的就是编辑行：弃稿
+    else
+        commitDescEditor();
+    for (auto it = m_accAnims.begin(); it != m_accAnims.end(); ++it) {
+        if (it.value()) {
+            it.value()->stop();
+            it.value()->deleteLater();
+        }
+    }
+    m_accAnims.clear();
+    m_accHeights.clear(); // 落终态：展开键保留 → settled 高度即刻生效
+    clearShifts();
     mutateItems([row](QVector<CalendarTaskItem> &items) { items.removeAt(row); });
+    if (m_cursorRow == row)
+        m_cursorRow = -1;
+    else if (m_cursorRow > row)
+        --m_cursorRow;
+    announce(QStringLiteral("已删除"));
+}
+
+void CalendarTodoPanel::reorderRows(int from, int to)
+{
+    if (from < 0 || from >= m_items.size() || to < 0 || to >= m_items.size() || from == to)
+        return;
+    mutateItems([&](QVector<CalendarTaskItem> &items) {
+        // to = 移除拖起项后的插入下标（dropIndexFor 口径）；to == size 时
+        // QVector::insert 追加在尾，语义正确
+        const CalendarTaskItem it = items.at(from);
+        items.removeAt(from);
+        items.insert(to, it);
+    });
+    if (m_cursorRow == from)
+        m_cursorRow = to;
+    announce(QStringLiteral("已落位到第 %1 项").arg(to + 1));
 }
 
 void CalendarTodoPanel::setRowRemind(int row, int remindMinutes)
@@ -289,34 +438,65 @@ void CalendarTodoPanel::showRemindMenu(int row, const QPoint &globalPos)
         addLead(QStringLiteral("提前 %1 分钟").arg(m), m);
     menu.addSeparator();
     connect(menu.addAction(QStringLiteral("删除")), &QAction::triggered, this,
-            [this, row] { removeRow(row); });
+            [this, row] { startDismiss(row, 0); }); // × 同款滑走动画（T-095）
     menu.exec(globalPos);
     m_menuOpen = false;
 }
 
-// ---- 几何与命中（T-091 变高行：条目自动换行，行高随行数增长） ----
+// ---- 卡片几何（行 = 卡片 + 上下外距；动画行高走插值表） ----
 
-int CalendarTodoPanel::textWrapWidth() const
-{
-    return width() - 42 - kTextRightReserve; // 左起文本区到右预留之间的换行宽
-}
-
-int CalendarTodoPanel::wrapLines(int row) const
+int CalendarTodoPanel::descLines(int row, int *lineH) const
 {
     if (row < 0 || row >= m_items.size())
-        return 1;
-    const QFontMetrics rf(panelRowFont());
+        return 0;
+    QFont f = panelRowFont();
+    f.setPixelSize(13);
+    const QFontMetrics fm(f);
+    if (lineH)
+        *lineH = fm.height();
+    const int wrapW = width() - 16 - kTitleXOff - 14; // 卡两侧边距 + 标题缩进
     const QRect bounds =
-        rf.boundingRect(QRect(0, 0, textWrapWidth(), 10000),
+        fm.boundingRect(QRect(0, 0, wrapW, 10000),
                         Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                        m_items.at(row).text);
-    return qMax(1, qRound(bounds.height() / qreal(rf.height())));
+                        m_items.at(row).description);
+    return qMax(1, qRound(bounds.height() / qreal(fm.height())));
+}
+
+int CalendarTodoPanel::descHeight(int row) const
+{
+    int lh = 0;
+    const int lines = descLines(row, &lh);
+    return lines * lh + kDescPad;
+}
+
+bool CalendarTodoPanel::isExpanded(int row) const
+{
+    return row >= 0 && row < m_items.size() && m_expandedKeys.contains(itemKey(row));
+}
+
+int CalendarTodoPanel::settledCardHeight(int row) const
+{
+    int h = kCardH;
+    if (isExpanded(row))
+        h += descHeight(row);
+    return h;
+}
+
+int CalendarTodoPanel::cardHeight(int row) const
+{
+    int base = m_accHeights.contains(row) ? qRound(m_accHeights.value(row))
+                                          : settledCardHeight(row);
+    if (row == m_dismissRow && m_collapseK < 1.0)
+        base = qRound(base * m_collapseK); // 收高中
+    return qMax(0, base);
 }
 
 int CalendarTodoPanel::rowHeight(int row) const
 {
-    const QFontMetrics rf(panelRowFont());
-    return qMax(kRowH, wrapLines(row) * rf.height() + 12);
+    const int h = cardHeight(row) + 2 * kCardVMargin;
+    if (row == m_dismissRow && m_collapseK < 1.0)
+        return qRound(h * m_collapseK); // 外距一并收：删项后无跳（效果站纪律）
+    return h;
 }
 
 void CalendarTodoPanel::rebuildRows()
@@ -350,6 +530,17 @@ QRect CalendarTodoPanel::rowRect(int row) const
                  rowHeight(row));
 }
 
+QRect CalendarTodoPanel::cardRect(int row) const
+{
+    const QRect r = rowRect(row);
+    return QRect(8, r.top() + kCardVMargin, width() - 16, cardHeight(row));
+}
+
+int CalendarTodoPanel::rowShift(int row) const
+{
+    return qRound(m_rowShift.value(row));
+}
+
 QRect CalendarTodoPanel::scrollThumbRect() const
 {
     const int content = contentH();
@@ -368,16 +559,480 @@ void CalendarTodoPanel::clampScroll()
     m_listHeight = listBottom - m_listTop;
     rebuildRows();
     m_scrollY = qBound(0, m_scrollY, qMax(0, contentH() - m_listHeight));
+    positionDescEditor(); // 简介编辑器锚在其行的简介区，滚动/几何变更随行走
+}
+
+// ---- accordion（300ms ease-in-out；收起播完才摘展开键） ----
+
+void CalendarTodoPanel::toggleExpand(int row)
+{
+    if (row < 0 || row >= m_items.size())
+        return;
+    commitDescEditor(); // 展开态切换会移动简介区，编辑先落盘
+    const QString key = itemKey(row);
+    const bool expanded = m_expandedKeys.contains(key);
+    const int fromH = cardHeight(row);
+    m_cursorRow = row;
+    if (expanded) {
+        // 收起：动画到只剩标题高，播完才真摘键（finishAccAnim 内）
+        startAccAnim(row, fromH, kCardH, false);
+        announce(QStringLiteral("已收起：%1").arg(displayTitle(row)));
+    } else {
+        m_expandedKeys.insert(key); // 先挂键（终态口径），动画从收起高起步
+        startAccAnim(row, fromH, settledCardHeight(row), true);
+        announce(QStringLiteral("已展开：%1").arg(displayTitle(row)));
+    }
+    update();
+}
+
+void CalendarTodoPanel::startAccAnim(int row, int fromH, int toH, bool expanding)
+{
+    if (QVariantAnimation *old = m_accAnims.take(row)) { // 动画中再点：从当前高度掉头
+        old->stop();
+        old->deleteLater();
+    }
+    const QString key = itemKey(qBound(0, row, m_items.size() - 1)); // 键先行号：动画中行号可能漂
+    auto settle = [this, row, key, expanding]() {
+        if (expanding)
+            m_accHeights.remove(row); // 终态由 isExpanded 口径接手
+        else
+            m_expandedKeys.remove(key); // 收起播完才真关（键先行号防错摘）
+        m_accHeights.remove(row);
+        rebuildRows();
+        update();
+    };
+    if (reducedMotion() || fromH == toH) { // 减少动态：直达终态
+        settle();
+        return;
+    }
+    auto *a = new QVariantAnimation(this);
+    a->setDuration(kAccDuration);
+    a->setEasingCurve(accordionEase());
+    a->setStartValue(0.0);
+    a->setEndValue(1.0);
+    connect(a, &QVariantAnimation::valueChanged, this,
+            [this, row, fromH, toH](const QVariant &v) {
+                m_accHeights.insert(row, fromH + (toH - fromH) * v.toReal());
+                rebuildRows();
+                update();
+            });
+    connect(a, &QVariantAnimation::finished, this, settle);
+    m_accAnims.insert(row, a);
+    a->start();
+}
+
+// ---- drag-reorder（拖动只位移；落手才重排+清位移，同帧） ----
+
+void CalendarTodoPanel::beginDrag(int row, int grabDy, bool keyboard)
+{
+    if (row < 0 || row >= m_items.size() || m_drag.active)
+        return;
+    commitDescEditor();
+    m_cursorRow = row;
+    m_drag.active = true;
+    m_drag.row = row;
+    m_drag.grabDy = grabDy;
+    m_drag.keyboard = keyboard;
+    m_drag.dragY = m_rowTops.at(row);
+    m_drag.target = row;
+    if (reducedMotion()) {
+        m_lift = kLiftScale; // 减少动态：不播放大，但拿起照常
+    } else if (!m_liftAnim) {
+        m_liftAnim = new QVariantAnimation(this);
+        m_liftAnim->setDuration(kShiftDuration);
+        m_liftAnim->setEasingCurve(motionEase());
+        m_liftAnim->setStartValue(1.0);
+        m_liftAnim->setEndValue(kLiftScale);
+        connect(m_liftAnim, &QVariantAnimation::valueChanged, this,
+                [this](const QVariant &v) {
+                    m_lift = v.toReal();
+                    update();
+                });
+        m_liftAnim->start();
+    }
+    announce(QStringLiteral("已拿起：%1").arg(displayTitle(row)));
+    applyShiftTargets();
+    update();
+}
+
+int CalendarTodoPanel::dropIndexFor(int draggedRow) const
+{
+    const qreal center = m_drag.dragY + cardHeight(draggedRow) / 2.0;
+    int t = 0;
+    for (int j = 0; j < m_items.size(); ++j) {
+        if (j == draggedRow)
+            continue;
+        // 让位中点穿越判定（含当前位移——收敛趋稳，效果站同法）
+        const qreal mid = m_rowTops.at(j) + rowHeight(j) / 2.0 + rowShift(j);
+        if (center > mid)
+            ++t;
+    }
+    return t;
+}
+
+void CalendarTodoPanel::startShiftAnim(int row, qreal to)
+{
+    const qreal from = m_rowShift.value(row);
+    m_rowShiftTarget.insert(row, to);
+    if (reducedMotion()) { // 减少动态：让位直达
+        m_rowShift.insert(row, to);
+        update();
+        return;
+    }
+    if (QVariantAnimation *old = m_shiftAnims.take(row)) {
+        old->stop();
+        old->deleteLater();
+    }
+    auto *a = new QVariantAnimation(this);
+    a->setDuration(kShiftDuration);
+    a->setEasingCurve(motionEase());
+    a->setStartValue(0.0);
+    a->setEndValue(1.0);
+    connect(a, &QVariantAnimation::valueChanged, this,
+            [this, row, from, to](const QVariant &v) {
+                m_rowShift.insert(row, from + (to - from) * v.toReal());
+                update();
+            });
+    connect(a, &QVariantAnimation::finished, this, [this, row, to]() {
+        if (m_rowShiftTarget.value(row) == to && to == 0)
+            m_rowShift.remove(row); // 归零到位后清表（拖拽取消路径的收尾）
+        m_shiftAnims.remove(row);
+        update();
+    });
+    m_shiftAnims.insert(row, a);
+    a->start();
+}
+
+void CalendarTodoPanel::applyShiftTargets()
+{
+    const int n = m_items.size();
+    if (n == 0 || !m_drag.active)
+        return;
+    m_drag.target = dropIndexFor(m_drag.row);
+    const qreal H = rowHeight(m_drag.row);
+    for (int j = 0; j < n; ++j) {
+        if (j == m_drag.row)
+            continue;
+        qreal to = 0;
+        if (j < m_drag.row && j >= m_drag.target)
+            to = H; // 让出拖起项的整槽（含外距）
+        else if (j > m_drag.row && j <= m_drag.target)
+            to = -H;
+        if (m_rowShiftTarget.value(j) == to)
+            continue;
+        startShiftAnim(j, to); // 让位 200ms cubic-bezier(0.2,0,0,1)
+    }
+    update();
+}
+
+void CalendarTodoPanel::updateDrag(const QPoint &pos)
+{
+    const qreal local = pos.y() - m_listTop + m_scrollY - m_drag.grabDy;
+    const qreal maxTop = qMax<qreal>(0, contentH() - rowHeight(m_drag.row));
+    m_drag.dragY = qBound<qreal>(0.0, local, maxTop);
+    applyShiftTargets();
+    update();
+}
+
+void CalendarTodoPanel::keyboardMove(int steps)
+{
+    if (!m_drag.active || !m_drag.keyboard)
+        return;
+    const int n = m_items.size();
+    m_drag.target = qBound(0, m_drag.target + steps, n - 1);
+    applyShiftTargets();
+    announce(QStringLiteral("移动到第 %1 项").arg(m_drag.target + 1));
+    update();
+}
+
+void CalendarTodoPanel::clearShifts()
+{
+    for (auto it = m_shiftAnims.begin(); it != m_shiftAnims.end(); ++it) {
+        if (*it) {
+            (*it)->stop();
+            (*it)->deleteLater();
+        }
+    }
+    m_shiftAnims.clear();
+    m_rowShift.clear();
+    m_rowShiftTarget.clear();
+}
+
+void CalendarTodoPanel::finishDrag(bool commit)
+{
+    if (!m_drag.active)
+        return;
+    const int from = m_drag.row;
+    const int to = m_drag.target;
+    if (m_liftAnim) {
+        m_liftAnim->stop();
+        m_liftAnim->deleteLater();
+        m_liftAnim = nullptr;
+    }
+    m_lift = 1.0;
+    m_drag = DragState{};
+    if (commit && to >= 0 && to != from) {
+        clearShifts();      // 落手：改顺序与清位移同帧（不闪）
+        reorderRows(from, to);
+    } else {
+        if (reducedMotion()) {
+            clearShifts(); // 取消/原位：直达
+        } else {
+            // 弹回：非零位移动画回 0（finished 分支自行清表）
+            for (auto it = m_rowShiftTarget.cbegin(); it != m_rowShiftTarget.cend(); ++it)
+                if (it.value() != 0)
+                    startShiftAnim(it.key(), 0);
+            m_rowShiftTarget.clear();
+        }
+        announce(commit ? QStringLiteral("已放回原位") : QStringLiteral("已取消拖拽"));
+    }
+    update();
+}
+
+// ---- swipe-dismiss（跟手无过渡；松手飞出/弹回；× 同款） ----
+
+void CalendarTodoPanel::beginSwipe(int row, const QPoint &pos)
+{
+    m_swipe = SwipeState{};
+    m_swipe.row = row;
+    m_swipe.startX = pos.x();
+    m_swipe.startY = pos.y();
+    m_swipe.pending = true;
+    m_swipe.lastMs = QDateTime::currentMSecsSinceEpoch();
+    m_swipe.lastX = pos.x();
+}
+
+void CalendarTodoPanel::updateSwipe(const QPoint &pos)
+{
+    if (m_swipe.abandoned)
+        return;
+    const qreal dx = pos.x() - m_swipe.startX;
+    const qreal dy = pos.y() - m_swipe.startY;
+    if (!m_swipe.decided) {
+        // 横滑认定（效果站口径）：位移 >6px 且 |dx|>|dy|；dy 更大当竖滚放弃
+        if (qAbs(dx) <= 6 && qAbs(dy) <= 6)
+            return;
+        if (qAbs(dx) > qAbs(dy))
+            m_swipe.decided = true;
+        else {
+            m_swipe.abandoned = true;
+            return;
+        }
+    }
+    m_swipe.dx = dx;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 dt = now - m_swipe.lastMs;
+    if (dt > 0) {
+        m_swipe.velocity = (pos.x() - m_swipe.lastX) / qreal(dt);
+        m_swipe.lastMs = now;
+        m_swipe.lastX = pos.x();
+    }
+    update(); // 跟手：translate 无过渡，透明度随滑比例降（paint 时算）
+}
+
+void CalendarTodoPanel::settleSwipe()
+{
+    const int row = m_swipe.row;
+    const qreal dx = m_swipe.dx;
+    const qreal v = m_swipe.velocity;
+    m_swipe.pending = false;
+    if (row < 0 || row >= m_items.size()) {
+        m_swipe = SwipeState{};
+        return;
+    }
+    const qreal cardW = cardRect(row).width();
+    const bool sameDir = (dx > 0 && v > 0) || (dx < 0 && v < 0);
+    const bool flick = qAbs(v) >= kFlickSpeed && sameDir && qAbs(dx) >= 40;
+    if (qAbs(dx) >= kDismissThreshold * cardW || flick)
+        startDismiss(row, dx); // 过线/快甩 → 飞出→收高→删
+    else
+        startFlyBack();        // 未过线 → 弹回原位
+}
+
+qreal CalendarTodoPanel::swipeAlphaOf(qreal dx, qreal cardW) const
+{
+    // 满一项宽降到 0.4（共降 0.6，封顶）
+    return 1.0 - qMin(0.6, 0.6 * qAbs(dx) / qMax<qreal>(1.0, cardW));
+}
+
+int CalendarTodoPanel::swipeDismissRow() const
+{
+    if (m_dismissRow >= 0)
+        return m_dismissRow; // 飞出/收高/弹回中的行（命中锁定）
+    return m_swipe.decided ? m_swipe.row : -1;
+}
+
+void CalendarTodoPanel::startDismiss(int row, qreal fromDx)
+{
+    if (row < 0 || row >= m_items.size())
+        return;
+    commitDescEditor();
+    m_swipe = SwipeState{};
+    m_dismissRow = row;
+    m_flying = true;
+    const qreal cardW = cardRect(row).width();
+    const qreal targetDx = (fromDx >= 0 ? 1.0 : -1.0) * (cardW + 40); // 项宽+40px
+    const qreal startAlpha = swipeAlphaOf(fromDx, cardW);
+    auto resetAndRemove = [this, row]() {
+        m_dismissRow = -1;
+        m_flyDx = 0;
+        m_flyAlpha = 1.0;
+        m_collapseK = 1.0;
+        removeRow(row); // 删除播报在 removeRow 内统一 announce
+    };
+    if (reducedMotion()) {
+        // 减少动态：跟手照常，松手直接到位
+        m_dismissRow = -1;
+        m_flyDx = 0;
+        m_flyAlpha = 1.0;
+        m_collapseK = 1.0;
+        removeRow(row);
+        announce(QStringLiteral("已删除"));
+        update();
+        return;
+    }
+    auto *a = new QVariantAnimation(this);
+    a->setDuration(kFlyDuration);
+    a->setEasingCurve(motionEase());
+    a->setStartValue(0.0);
+    a->setEndValue(1.0);
+    connect(a, &QVariantAnimation::valueChanged, this,
+            [this, fromDx, targetDx, startAlpha](const QVariant &v) {
+                const qreal k = v.toReal();
+                m_flyDx = fromDx + (targetDx - fromDx) * k;
+                m_flyAlpha = startAlpha * (1.0 - k);
+                update();
+            });
+    connect(a, &QVariantAnimation::finished, this, [this, resetAndRemove]() {
+        // 飞出完成 → 高度收 0（260 × 0.8 = 208ms）→ 才从数据里拿掉
+        m_flying = false;
+        auto *c = new QVariantAnimation(this);
+        c->setDuration(qRound(kFlyDuration * kCollapseK));
+        c->setEasingCurve(motionEase());
+        c->setStartValue(1.0);
+        c->setEndValue(0.0);
+        connect(c, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            m_collapseK = v.toReal();
+            rebuildRows(); // 行高随收高实时缩（含外距），下方项平滑上移
+            update();
+        });
+        connect(c, &QVariantAnimation::finished, this, resetAndRemove);
+        c->start();
+    });
+    a->start();
+}
+
+void CalendarTodoPanel::startFlyBack()
+{
+    const int row = m_swipe.row;
+    const qreal fromDx = m_swipe.dx;
+    m_swipe = SwipeState{};
+    if (row < 0 || row >= m_items.size())
+        return;
+    m_dismissRow = row; // 弹回期间同样锁定命中（m_flying=false = 不删）
+    m_flying = false;
+    const qreal cardW = cardRect(row).width();
+    const qreal startAlpha = swipeAlphaOf(fromDx, cardW);
+    if (reducedMotion()) {
+        m_dismissRow = -1;
+        update();
+        return;
+    }
+    auto *a = new QVariantAnimation(this);
+    a->setDuration(kFlyDuration);
+    a->setEasingCurve(motionEase());
+    a->setStartValue(0.0);
+    a->setEndValue(1.0);
+    connect(a, &QVariantAnimation::valueChanged, this,
+            [this, fromDx, startAlpha](const QVariant &v) {
+                const qreal k = v.toReal();
+                m_flyDx = fromDx * (1.0 - k);
+                m_flyAlpha = startAlpha + (1.0 - startAlpha) * k;
+                update();
+            });
+    connect(a, &QVariantAnimation::finished, this, [this]() {
+        m_dismissRow = -1;
+        m_flyDx = 0;
+        m_flyAlpha = 1.0;
+        update();
+    });
+    a->start();
+}
+
+// ---- 行内简介编辑器 ----
+
+void CalendarTodoPanel::openDescEditor(int row)
+{
+    if (row < 0 || row >= m_items.size() || !isExpanded(row))
+        return;
+    if (m_descEditor && m_descEditRow == row) {
+        m_descEditor->setFocus();
+        return;
+    }
+    commitDescEditor();
+    if (!m_descEditor) {
+        auto *ed = new DescEditor(this);
+        ed->setObjectName("calendarTodoDesc");
+        ed->setFrameShape(QFrame::NoFrame);
+        ed->setPlaceholderText(QStringLiteral("补充细节（简介，可空）"));
+        ed->setStyleSheet(QStringLiteral(
+            "QPlainTextEdit { background: rgba(255,255,255,12); color: rgba(236,236,236,225);"
+            " border: none; font: 13px 'SimSun'; selection-background-color: rgba(90,140,200,120); }"));
+        ed->onCommit = [this] { commitDescEditor(); };
+        m_descEditor = ed;
+    }
+    m_descEditRow = row;
+    m_descEditor->setPlainText(m_items.at(row).description);
+    positionDescEditor();
+    m_descEditor->show();
+    m_descEditor->raise();
+    m_descEditor->setFocus();
+}
+
+void CalendarTodoPanel::positionDescEditor()
+{
+    if (!m_descEditor || m_descEditRow < 0 || m_descEditRow >= m_items.size())
+        return;
+    const QRect card = cardRect(m_descEditRow);
+    int lh = 0;
+    descLines(m_descEditRow, &lh);
+    const int areaH = descHeight(m_descEditRow);
+    m_descEditor->setGeometry(card.left() + kTitleXOff, card.top() + kCardH + 2,
+                              card.width() - kTitleXOff - 12, qMax(lh, areaH - 8));
+}
+
+void CalendarTodoPanel::commitDescEditor()
+{
+    if (!m_descEditor || m_descEditRow < 0)
+        return;
+    const int row = m_descEditRow;
+    const QString text = m_descEditor->toPlainText();
+    closeDescEditor(); // 先摘行号：hide 触发的 focusOut 回调会早退，无递归
+    if (row >= m_items.size())
+        return; // 行已被滑走/删除：弃稿
+    if (text == m_items.at(row).description)
+        return;
+    mutateItems([&row, &text](QVector<CalendarTaskItem> &items) {
+        items[row].description = text; // 空串 = 清除简介
+    });
+}
+
+void CalendarTodoPanel::closeDescEditor()
+{
+    m_descEditRow = -1; // 先摘行号再 hide（防 focusOut 回调递归提交）
+    if (m_descEditor)
+        m_descEditor->hide();
 }
 
 // ---- 绘制 ----
 
 void CalendarTodoPanel::paintEvent(QPaintEvent *)
 {
-    // 胶囊命中表归本函数全权：每次重绘整体重建（滚动/条目增删后旧矩形成孤儿）
+    // 胶囊/× 命中表归本函数全权：每次重绘整体重建（滚动/条目增删后旧矩形成孤儿）
     m_remindChips.clear();
-    // 常暗玻璃家族语境：底/描边取 Fluent token 深色套（原编辑器先例：浮在
-    // 贴桌面玻璃日历之上，恒暗不随系统明暗）
+    m_xRects.clear();
+    // 常暗玻璃家族语境：底/描边取 Fluent token 深色套（浮在贴桌面玻璃日历
+    // 之上，恒暗不随系统明暗）
     const FluentTokens t = fluentTheme(true);
     const QColor border{QColor(t.textPrimary)};
     QPainter g(this);
@@ -431,7 +1086,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                                     QPoint(m_closeRect.left() + 12, m_closeRect.top() + 19),
                                     QPoint(m_closeRect.left() + 21, m_closeRect.top() + 8) });
 
-    // ---- 代办列表（滚动裁剪；T-091 变高行：条目自动换行 + 滚动条） ----
+    // ---- 代办卡片列表（滚动裁剪；拖拽/滑走行最后画——置顶不被邻居盖） ----
     const QRect listRect(0, m_listTop, width(), m_listHeight);
     g.save();
     g.setClipRect(listRect);
@@ -440,6 +1095,8 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
     QFont chipFont = rowFont;
     chipFont.setPixelSize(12);
     const QFontMetrics cf(chipFont);
+    QFont descFont = rowFont;
+    descFont.setPixelSize(13);
 
     if (m_items.isEmpty()) {
         g.setFont(rowFont);
@@ -448,17 +1105,62 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                    QStringLiteral("还没有代办\n在下方输入或拖入文本；点「全天」可切换定时"));
     }
 
-    for (int i = 0; i < m_items.size(); ++i) {
-        const CalendarTaskItem &it = m_items.at(i);
-        const QRect r = rowRect(i);
-        const int cy = r.center().y();
+    // 单卡绘制：delta 位移 / alpha 透明度 / lift 抬起缩放 / dragging 阴影档。
+    // 卡内容整体裁进圆角框——accordion 与收高动画中简介随之显露/裁没。
+    auto paintCard = [&](int row, QPointF delta, qreal alpha, qreal lift, bool dragging) {
+        const CalendarTaskItem &it = m_items.at(row);
+        const QRect card = cardRect(row);
+        const QRectF frame(card);
         // 三色语义（T-089：白等待/绿完成/红超时；CalendarPaintUtils 唯一口径）
         const TodoVisualState st =
             todoVisualState(it, m_date, QDate::currentDate(), QTime::currentTime());
         const QColor stateColor = todoStateColor(st);
 
-        // 复选框（点击切换完成）：框线/勾随状态色，行内垂直居中
-        const QRect box(r.left() + 16, cy - 8, 16, 16);
+        g.save();
+        if (alpha < 1.0)
+            g.setOpacity(qMax(0.0, alpha));
+        g.translate(delta);
+        if (dragging || lift > 1.0)
+            g.fillPath(roundedPath(frame.translated(0, 3), kCardRadius),
+                       QColor(0, 0, 0, dragging ? 90 : 60)); // 抬起阴影（不随缩放）
+        if (lift > 1.0) { // 抬起放大 1.04：绕卡片中心整体缩放
+            const QPointF c = frame.center();
+            g.translate(c);
+            g.scale(lift, lift);
+            g.translate(-c);
+        }
+        // 卡底与描边（恒暗玻璃家族：白 8~10% 提亮一档，语义色走描边/文字）
+        g.fillPath(roundedPath(frame, kCardRadius), QColor(255, 255, 255, dragging ? 22 : 14));
+        QColor stroke = QColor(255, 255, 255, 30);
+        if (st == TodoVisualState::Done)
+            stroke = QColor(stateColor.red(), stateColor.green(), stateColor.blue(), 90);
+        else if (st == TodoVisualState::Overdue)
+            stroke = QColor(stateColor.red(), stateColor.green(), stateColor.blue(), 90);
+        g.setPen(QPen(stroke, 1));
+        g.setBrush(Qt::NoBrush);
+        g.drawPath(roundedPath(frame.adjusted(0.5, 0.5, -0.5, -0.5), kCardRadius));
+        g.setClipping(true);
+        g.setClipPath(roundedPath(frame, kCardRadius));
+
+        // 键盘光标环（↑↓ 选择锚点；拖拽中不画）
+        if (row == m_cursorRow && !m_drag.active) {
+            g.setPen(QPen(QColor(t.accent), 1));
+            g.drawPath(roundedPath(frame.adjusted(1.5, 1.5, -1.5, -1.5), kCardRadius - 1));
+        }
+
+        const int cy = card.top() + kCardH / 2;
+
+        // :: 拖拽把手（两列三点；命中区 = 卡左缘整条）
+        QColor dot(QColor(t.textPrimary));
+        dot.setAlpha(95);
+        g.setPen(Qt::NoPen);
+        g.setBrush(dot);
+        for (int cx : {card.left() + 9, card.left() + 15})
+            for (int dy : {-6, 0, 6})
+                g.drawEllipse(QPointF(cx, cy + dy), 1.5, 1.5);
+
+        // 复选框（点击切换完成）：框线/勾随状态色
+        const QRect box(card.left() + kHandleW + 6, cy - 8, 16, 16);
         g.setPen(QPen(st == TodoVisualState::Waiting
                           ? QColor(t.textPrimary).darker(130)
                           : stateColor,
@@ -474,8 +1176,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                                             QPoint(box.left() + 13, box.top() + 3) });
         }
 
-        // 右侧胶囊从右往左排（T-092 紧凑：内边距 8、胶囊间 4、距 × 4）：
-        // × ｜ 时间 ｜ 提醒 ｜ 文本
+        // 右侧胶囊从右往左排（T-092 紧凑口径）：× ｜ 时间 ｜ 提醒 ｜ 标题
         QString timeChip = it.time.isEmpty() ? QStringLiteral("全天") : it.time;
         QString remindChip = it.remindMinutes < 0 ? QStringLiteral("全局")
                             : it.remindMinutes == 0
@@ -483,42 +1184,92 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                                 : QStringLiteral("提前%1分").arg(it.remindMinutes);
         const int timeW = cf.horizontalAdvance(timeChip) + 8;
         const int remindW = cf.horizontalAdvance(remindChip) + 8;
-        const QRect remindRect(width() - 14 - kXBtnW - 4 - timeW - 4 - remindW,
-                               cy - kChipH / 2, remindW, kChipH);
+        const QRect xRect(card.right() - 10 - kXBtnW, cy - 9, kXBtnW, 18);
+        const QRect remindRect(xRect.left() - 4 - remindW, cy - kChipH / 2, remindW, kChipH);
         const QRect timeRect(remindRect.left() - 4 - timeW, cy - kChipH / 2, timeW, kChipH);
+        // 命中表只记稳定行（位移中的行 press 已锁，记了也是孤儿）
+        const bool stable = delta.isNull() && alpha >= 1.0 && !dragging;
+        if (stable && !it.done)
+            m_remindChips.insert(row, remindRect);
+        if (stable)
+            m_xRects.insert(row, xRect);
 
-        // 提醒胶囊（每行恒展示，点击改提前量：-1=全局灰 / 0=不提醒灰 /
-        // >0=暖橙）。命中矩形记表供 mousePress 精确查询
         g.setFont(chipFont);
         g.setPen(it.remindMinutes > 0 ? overlay::warmAccent()
                                       : QColor(150, 150, 150, 220));
         g.drawRoundedRect(remindRect, 4, 4);
         g.drawText(remindRect, Qt::AlignCenter, remindChip);
-        if (!it.done)
-            m_remindChips.insert(i, remindRect);
-
-        // 时间胶囊
         g.setPen(QColor(t.textPrimary).darker(130));
         g.drawRoundedRect(timeRect, 4, 4);
         g.drawText(timeRect, Qt::AlignCenter, timeChip);
 
-        // 删除按钮（×）
-        const QRect xr(width() - 14 - kXBtnW, cy - 9, kXBtnW, 18);
+        // ×（点击 = 同款滑走动画后删除）
         g.setPen(QColor(t.textPrimary).darker(160));
-        g.drawLine(xr.left() + 5, xr.top() + 5, xr.right() - 5, xr.bottom() - 5);
-        g.drawLine(xr.right() - 5, xr.top() + 5, xr.left() + 5, xr.bottom() - 5);
+        g.drawLine(xRect.left() + 5, xRect.top() + 5, xRect.right() - 5, xRect.bottom() - 5);
+        g.drawLine(xRect.right() - 5, xRect.top() + 5, xRect.left() + 5, xRect.bottom() - 5);
 
-        // 文本（T-091：自动换行铺满行高，无省略——看不全靠滚动；三色语义：
-        // 完成绿+删除线 / 超时红 / 等待白，与桌面格子同口径）
+        // 标题（单行省略；完成绿+删除线 / 超时红 / 等待白）
         QFont textFont = rowFont;
         if (it.done)
             textFont.setStrikeOut(true);
         g.setFont(textFont);
-        g.setPen(it.done ? stateColor : (st == TodoVisualState::Overdue
-                                            ? stateColor
-                                            : QColor(t.textPrimary)));
-        g.drawText(QRectF(42, r.top() + 5, textWrapWidth(), r.height() - 6),
-                   Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, it.text);
+        g.setPen(it.done ? stateColor
+                         : (st == TodoVisualState::Overdue ? stateColor
+                                                           : QColor(t.textPrimary)));
+        const QFontMetrics tfm(textFont);
+        const int titleW = remindRect.left() - 6 - (card.left() + kTitleXOff);
+        const QString elided =
+            tfm.elidedText(displayTitle(row), Qt::ElideRight, qMax(40, titleW));
+        g.drawText(QPoint(card.left() + kTitleXOff,
+                          cy - tfm.height() / 2 + tfm.ascent()),
+                   elided);
+
+        // 简介区（展开态；点它行内编辑；空简介画占位）
+        if (isExpanded(row)) {
+            const QRect descArea(card.left() + kTitleXOff, card.top() + kCardH,
+                                 card.width() - kTitleXOff - 12,
+                                 card.height() - kCardH);
+            if (row != m_descEditRow) { // 编辑中由子控件呈现，不再画字
+                g.setFont(descFont);
+                if (it.description.isEmpty()) {
+                    g.setPen(QColor(t.textPrimary).darker(220));
+                    g.drawText(descArea.adjusted(0, 4, 0, -4),
+                               Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                               QStringLiteral("点这里写简介…"));
+                } else {
+                    g.setPen(QColor(236, 236, 236, 205));
+                    g.drawText(descArea.adjusted(0, 4, 0, -4),
+                               Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                               it.description);
+                }
+            }
+        }
+        g.restore();
+    };
+
+    const int lockedDrag = m_drag.active ? m_drag.row : -1;
+    const int lockedSwipe = m_swipe.decided ? m_swipe.row : -1;
+    const int lockedDismiss = m_dismissRow;
+
+    for (int i = 0; i < m_items.size(); ++i) {
+        if (i == lockedDrag || i == lockedSwipe || i == lockedDismiss)
+            continue; // 锁定行最后画（置顶）
+        paintCard(i, QPointF(0, rowShift(i)), 1.0, 1.0, false);
+    }
+    // 滑走跟手行：translate 无过渡 + 透明度随滑比例降
+    if (lockedSwipe >= 0) {
+        const qreal cw = cardRect(lockedSwipe).width();
+        paintCard(lockedSwipe, QPointF(m_swipe.dx, 0),
+                  swipeAlphaOf(m_swipe.dx, cw), 1.0, false);
+    }
+    // 飞出/弹回行（m_collapseK 已进 cardRect 几何）
+    if (lockedDismiss >= 0 && lockedDismiss != lockedSwipe)
+        paintCard(lockedDismiss, QPointF(m_flyDx, 0), m_flyAlpha, 1.0, false);
+    // 拖起行：跟指针 + 抬起放大 + 阴影
+    if (lockedDrag >= 0) {
+        const QRect base = cardRect(lockedDrag);
+        const qreal vy = m_listTop + m_drag.dragY - m_scrollY + kCardVMargin;
+        paintCard(lockedDrag, QPointF(0, vy - base.top()), 1.0, m_lift, true);
     }
     g.restore();
 
@@ -539,7 +1290,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
     g.drawLine(QPoint(0, inputTop), QPoint(width(), inputTop));
 }
 
-// ---- 交互（T-091：滚动条拖拽 + 变高行命中） ----
+// ---- 交互 ----
 
 void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
 {
@@ -568,19 +1319,26 @@ void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
     const int row = rowAt(p);
     if (row < 0)
         return;
-    const QRect r = rowRect(row);
-    // × 删除（行内垂直范围）
-    if (p.x() >= width() - 14 - kXBtnW - 2 && p.y() >= r.top() + 3
-        && p.y() <= r.bottom() - 3) {
+    if (row == swipeDismissRow() || m_drag.active)
+        return; // 动画锁定行 / 拿起期间整表锁定
+    const QRect card = cardRect(row);
+    // × 删除（命中表；点击 = 同款滑走动画后删除，T-095）
+    if (m_xRects.value(row).adjusted(-2, -2, 2, 2).contains(p)) {
         if (event->button() == Qt::LeftButton)
-            removeRow(row);
+            startDismiss(row, 0);
         return;
     }
-    // 复选框切换完成
-    if (p.x() >= 14 && p.x() <= 34 && p.y() >= r.top() + 3
-        && p.y() <= r.bottom() - 3) {
-        if (event->button() == Qt::LeftButton)
-            toggleDone(row);
+    // 复选框切换完成（仅标题行区间——卡体留给点击展开/横滑）
+    if (event->button() == Qt::LeftButton
+        && p.x() >= card.left() + kHandleW && p.x() <= card.left() + kHandleW + 26
+        && p.y() >= card.top() && p.y() <= card.top() + kCardH) {
+        toggleDone(row);
+        return;
+    }
+    // :: 把手（卡左缘整条）→ 拖拽换位
+    if (event->button() == Qt::LeftButton
+        && p.x() >= card.left() - 2 && p.x() <= card.left() + kHandleW + 4) {
+        beginDrag(row, p.y() - rowRect(row).top(), false);
         return;
     }
     // 右键行体 → 提前量菜单（含删除入口）
@@ -591,52 +1349,129 @@ void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
     // 左键行体：点在提醒胶囊上 → 同款菜单（可发现性）
     if (event->button() == Qt::LeftButton) {
         const QRect chip = m_remindChips.value(row);
-        if (chip.isValid() && chip.adjusted(-3, -3, 3, 3).contains(p))
+        if (chip.isValid() && chip.adjusted(-3, -3, 3, 3).contains(p)) {
             showRemindMenu(row, event->globalPosition().toPoint());
+            return;
+        }
+        beginSwipe(row, p); // 其余卡体：横滑意图 / 未滑动即点击
+        m_pressPos = p;
     }
 }
 
 void CalendarTodoPanel::mouseMoveEvent(QMouseEvent *event)
 {
-    if (!m_scrollDrag)
+    const QPoint p = event->pos();
+    if (m_scrollDrag) {
+        const int content = contentH();
+        if (content <= m_listHeight)
+            return;
+        const qreal ratio = qreal(m_listHeight) / content;
+        const int y = p.y() - m_scrollDragOff;
+        m_scrollY = qBound(0, qRound((y - m_listTop) / ratio), content - m_listHeight);
+        m_remindChips.clear(); // 行矩形整体平移，命中表随重绘重建
+        m_xRects.clear();
+        positionDescEditor();
+        update();
         return;
-    const int content = contentH();
-    if (content <= m_listHeight)
+    }
+    if (m_drag.active) {
+        if (!m_drag.keyboard)
+            updateDrag(p);
         return;
-    const qreal ratio = qreal(m_listHeight) / content;
-    const int y = event->pos().y() - m_scrollDragOff;
-    m_scrollY = qBound(0, qRound((y - m_listTop) / ratio),
-                       content - m_listHeight);
-    m_remindChips.clear(); // 行矩形整体平移，命中表随重绘重建
-    update();
+    }
+    if (m_swipe.pending) {
+        updateSwipe(p);
+        return;
+    }
 }
 
 void CalendarTodoPanel::mouseReleaseEvent(QMouseEvent *event)
 {
     Q_UNUSED(event);
     m_scrollDrag = false;
+    if (m_drag.active) {
+        finishDrag(true); // 落手：一次性重排（拖动全程未动数据）
+        return;
+    }
+    if (m_swipe.pending) {
+        if (m_swipe.decided) {
+            settleSwipe(); // 过 40% 项宽/快甩 → 飞出；否则弹回
+        } else {
+            // 未滑动 = 点击：标题行开合简介；简介区进入行内编辑
+            const int row = m_swipe.row;
+            const QPoint p = m_pressPos;
+            m_swipe = SwipeState{};
+            if (row >= 0 && row < m_items.size()) {
+                m_cursorRow = row;
+                if (p.y() > cardRect(row).top() + kCardH)
+                    openDescEditor(row);
+                else
+                    toggleExpand(row);
+            }
+        }
+        update();
+        return;
+    }
     update();
 }
 
 void CalendarTodoPanel::wheelEvent(QWheelEvent *event)
 {
+    if (m_drag.active)
+        return; // 拖拽中容器滚动不处理（效果站约束：先 destroy/结束拖拽）
     const int maxScroll = qMax(0, contentH() - m_listHeight);
     if (maxScroll == 0)
         return; // 不满一屏不滚动
-    const int step = (event->angleDelta().y() < 0 ? 1 : -1) * kRowH * 2;
+    const int step = (event->angleDelta().y() < 0 ? 1 : -1) * kRowStep * 2;
     m_scrollY = qBound(0, m_scrollY + step, maxScroll);
     m_remindChips.clear(); // 行矩形整体平移，命中表随重绘重建
+    m_xRects.clear();
+    positionDescEditor();
     update();
 }
 
 void CalendarTodoPanel::keyPressEvent(QKeyEvent *event)
 {
     if (event->key() == Qt::Key_Escape) {
+        if (m_drag.active) {
+            finishDrag(false); // 拿起态 Esc = 取消归位，不关窗
+            return;
+        }
         requestClose();
         return;
     }
     if (event->modifiers() & Qt::ControlModifier && event->key() == Qt::Key_S) {
         requestClose(); // 旧习惯保留：数据已即时落盘，Ctrl+S 等价关闭
+        return;
+    }
+    if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
+        const int d = event->key() == Qt::Key_Up ? -1 : 1;
+        if (m_drag.active && m_drag.keyboard) {
+            keyboardMove(d); // 键盘拿起态：↑↓ 换位
+            return;
+        }
+        m_cursorRow = m_cursorRow < 0
+                          ? 0
+                          : qBound(0, m_cursorRow + d, m_items.size() - 1);
+        if (m_cursorRow >= 0 && m_cursorRow < m_items.size())
+            announce(displayTitle(m_cursorRow));
+        update();
+        return;
+    }
+    if (event->key() == Qt::Key_Space) {
+        if (m_drag.active && m_drag.keyboard) {
+            finishDrag(true); // 键盘放下
+            return;
+        }
+        if (!m_drag.active && m_cursorRow >= 0 && m_cursorRow < m_items.size())
+            beginDrag(m_cursorRow, 0, true); // 键盘拿起
+        return;
+    }
+    if (event->key() == Qt::Key_Delete && !m_drag.active && m_cursorRow >= 0
+        && m_cursorRow < m_items.size()) {
+        const QString name = displayTitle(m_cursorRow);
+        startDismiss(m_cursorRow, 0); // 键盘删除 = 同款滑走动画
+        announce(QStringLiteral("已删除：%1").arg(name));
         return;
     }
     QWidget::keyPressEvent(event);
@@ -645,7 +1480,8 @@ void CalendarTodoPanel::keyPressEvent(QKeyEvent *event)
 bool CalendarTodoPanel::event(QEvent *event)
 {
     // 失焦即关（无缓冲状态，纯关闭）。m_menuOpen 护栏已收进 requestClose
-    //（右键菜单打开期间 WindowDeactivate 先于菜单动作到达）
+    //（右键菜单打开期间 WindowDeactivate 先于菜单动作到达）；简介编辑器
+    // 在 requestClose 内先提交
     if (event->type() == QEvent::WindowDeactivate && !m_closing)
         requestClose();
     return QWidget::event(event);

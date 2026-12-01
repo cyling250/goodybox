@@ -32,6 +32,10 @@ QJsonArray tasksToArray(const QVector<CalendarTaskItem> &tasks)
             o.insert("Remind", t.remindMinutes);
         if (t.notified)
             o.insert("Notified", true);
+        if (!t.title.isEmpty())
+            o.insert("Title", t.title);
+        if (!t.description.isEmpty())
+            o.insert("Desc", t.description);
         arr.append(o);
     }
     return arr;
@@ -53,6 +57,8 @@ QVector<CalendarTaskItem> tasksFromArray(const QJsonValue &value)
         t.id = o.value("Id").toString();
         t.remindMinutes = o.value("Remind").toInt(-1);
         t.notified = o.value("Notified").toBool(false);
+        t.title = o.value("Title").toString();
+        t.description = o.value("Desc").toString();
         out.append(t);
     }
     return out;

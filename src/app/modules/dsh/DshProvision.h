@@ -59,6 +59,10 @@ public:
     // 不动。不以文本内标记为可覆盖依据（用户可保留标记句改写其余内容）
     static bool upgradeManagedDigestTask(QJsonObject &doc, const QString &nowIso);
 
+    // 待办自动管理任务的版本化升级（T-095：prompt-only，语义同上——仅与
+    // 已知旧版逐字相等的托管任务原位升到 todoPromptVersions 最新版）
+    static bool upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIso);
+
     // ---- T-089：三条托管任务（记录/月报探查/待办自动管理）----
     // 空任务表一次性种子：注入日报 + 月报探查（+ 待办自动管理，开关开时）。
     // 语义同 injectDailyDigestSchedule（unit 头缺失或表非空 → 不动）
@@ -66,6 +70,7 @@ public:
                                        const QDateTime &now);
     // 已种用户的增量同步（幂等，可反复执行）：
     //   * 日报任务 → upgradeManagedDigestTask（版本化）
+    //   * 待办自动管理 → upgradeManagedTodoTask（T-095 版本化）+ 开关权威
     //   * 月报探查 → 无且 !monthlySeeded（首次）则注入；已种过且任务不在
     //     = 用户删过 → 不复活
     //   * 待办自动管理 → 开关为唯一权威：开且无则注入（开关开=用户要它，
@@ -105,7 +110,9 @@ public:
     static QString schedulePrompt();     // 日报 cron prompt 最新版（T-089 只做本日记录）
     static QString schedulePromptLegacy(); // 已知旧版 prompt（升级比对基准）
     static QString monthlyProbePrompt(); // 月报探查任务 prompt（T-089）
-    static QString todoAutoManagePrompt(); // 待办自动管理任务 prompt（T-089）
+    static QString todoAutoManagePrompt(); // 待办自动管理任务 prompt（T-089，最新版）
+    // 已知旧版待办 prompt（T-095 升级比对基准；同 schedulePromptLegacy 口径）
+    static QString todoAutoManagePromptLegacy();
     static QString mcpPatchEntry(const QString &exePath); // patch 条目文本
 };
 

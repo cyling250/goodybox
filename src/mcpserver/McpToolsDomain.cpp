@@ -53,12 +53,15 @@ QJsonObject calendarSettingsJson(const CalendarSettings &cal)
     };
 }
 
-// 代办条目 → 工具输出（id/remind/reminded 为 T-088 新字段；id 空 = 旧档条目
-// 尚未被触碰懒派发，AGENT 定点操作前可先跑一次 todo_list 拿新 id）
+// 代办条目 → 工具输出（id/remind/reminded 为 T-088 字段；title/desc 为
+// T-095 卡片双字段，title 空 = 旧档回退 text 展示；id 空 = 旧档条目尚未被
+// 触碰懒派发，AGENT 定点操作前可先跑一次 todo_list 拿新 id）
 QJsonObject todoItemJson(const CalendarTaskItem &it)
 {
     return QJsonObject{{"id", it.id},
                        {"text", it.text},
+                       {"title", it.title},
+                       {"desc", it.description},
                        {"time", it.time},
                        {"done", it.done},
                        {"remind_minutes", double(it.remindMinutes)},
@@ -417,21 +420,25 @@ const QVector<DomainToolEntry> &domainToolRegistry()
             }));
         QJsonObject todoAddProps;
         todoAddProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
-        todoAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("代办内容——严格压缩到 25 个汉字以内（硬约束：桌面日历格子空间有限，超长先归纳压缩再写入）")));
+        todoAddProps.insert(QStringLiteral("title"), strProp(QStringLiteral("标题——严格 ≤10 个汉字（硬约束：桌面日历格子空间有限，超长先归纳压缩再写入）；细节放 desc 简介")));
+        todoAddProps.insert(QStringLiteral("desc"), strProp(QStringLiteral("可选简介——细节/上下文放这里（任意长度，卡片展开可见）；标题只留要点")));
+        todoAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("兼容参数：未传 title 时作为标题使用（≤10 个汉字）")));
         todoAddProps.insert(QStringLiteral("time"), strProp(QStringLiteral("可选 HH:mm；不带时间 = 全天代办（不参与提醒）")));
         todoAddProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("可选 提前提醒分钟数：缺省=跟随全局默认；0=这条不提醒；上限 720")));
         reg.append(makeTool(
             QStringLiteral("poptools_todo_add"),
             QStringLiteral("新增一条代办（写入桌面日历当天，立即生效）。替用户记事/安排计划时用；"
-                           "内容严格 ≤25 个汉字，超出先归纳压缩再写入；"
-                           "带 time 的代办到期前会按提前量弹 Windows 置顶提醒窗。"),
+                           "标题严格 ≤10 个汉字，超出先归纳压缩再写入，细节放 desc 简介"
+                           "（可较长，卡片展开显示）；带 time 的代办到期前会按提前量弹"
+                           " Windows 置顶提醒窗。"),
             objectSchema(todoAddProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
                                                   QStringLiteral("yyyy-MM-dd"));
                 const QString text = args.value(QStringLiteral("text")).toString().trimmed();
-                if (!d.isValid() || text.isEmpty()) {
-                    *out = McpToolResult{err(QStringLiteral("date/text 必填且日期格式 YYYY-MM-DD")), true};
+                const QString titleIn = args.value(QStringLiteral("title")).toString().trimmed();
+                if (!d.isValid() || (titleIn.isEmpty() && text.isEmpty())) {
+                    *out = McpToolResult{err(QStringLiteral("date 必填（格式 YYYY-MM-DD）；title/text 必填其一")), true};
                     return true;
                 }
                 const QString time = args.value(QStringLiteral("time")).toString();
@@ -439,10 +446,15 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     *out = McpToolResult{err(QStringLiteral("time 格式应为 HH:mm")), true};
                     return true;
                 }
+                // T-095：title 是展示主文本，text 与之同值写入（旧口径兼容；
+                // desc 简介任意长度，卡片展开可见）
+                const QString title = titleIn.isEmpty() ? text : titleIn;
                 CalendarTaskStore store = CalendarTaskStore::load();
                 QVector<CalendarTaskItem> items = store.get(d);
                 CalendarTaskItem item;
-                item.text = text;
+                item.text = title;
+                item.title = title;
+                item.description = args.value(QStringLiteral("desc")).toString().trimmed();
                 item.time = time;
                 item.id = CalendarTaskItem::makeId();
                 if (args.contains(QStringLiteral("remind_minutes")))
@@ -497,8 +509,8 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 store.set(d, items);
                 touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
                 *out = {QJsonObject{{"ok", true},
-                                    {"note", done ? QStringLiteral("已完成：%1").arg(items.at(at).text)
-                                                  : QStringLiteral("已重新打开：%1").arg(items.at(at).text)}},
+                                    {"note", done ? QStringLiteral("已完成：%1").arg(items.at(at).displayTitle())
+                                                  : QStringLiteral("已重新打开：%1").arg(items.at(at).displayTitle())}},
                         false};
                 return true;
             }));
@@ -530,7 +542,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     *out = McpToolResult{err(QStringLiteral("该日期没有匹配的代办")), true};
                     return true;
                 }
-                const QString removedText = items.at(at).text;
+                const QString removedText = items.at(at).displayTitle();
                 items.remove(at);
                 store.set(d, items);
                 touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
@@ -543,13 +555,15 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoEditProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
         todoEditProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
         todoEditProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
-        todoEditProps.insert(QStringLiteral("text"), strProp(QStringLiteral("新内容（缺省不改；同样严格 ≤25 个汉字，超出先归纳压缩）")));
+        todoEditProps.insert(QStringLiteral("title"), strProp(QStringLiteral("新标题（缺省不改；严格 ≤10 个汉字，超出先归纳压缩）")));
+        todoEditProps.insert(QStringLiteral("desc"), strProp(QStringLiteral("新简介（缺省不改；任意长度，卡片展开可见；传空串=清除）")));
+        todoEditProps.insert(QStringLiteral("text"), strProp(QStringLiteral("兼容参数：未传 title 时作为新标题使用")));
         todoEditProps.insert(QStringLiteral("time"), strProp(QStringLiteral("新时间 HH:mm（缺省不改；改时间会重置提醒状态）")));
         todoEditProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("提前提醒分钟数：-1/缺省=跟随全局；0=不提醒；上限 720（改动会重置提醒状态）")));
         todoEditProps.insert(QStringLiteral("reset_reminder"), boolProp(QStringLiteral("true=重置提醒状态为未提醒（默认 false）")));
         reg.append(makeTool(
             QStringLiteral("poptools_todo_edit"),
-            QStringLiteral("修改一条代办（内容/时间/提前提醒，只传要改的字段）。"),
+            QStringLiteral("修改一条代办（标题/简介/时间/提前提醒，只传要改的字段）。"),
             objectSchema(todoEditProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
@@ -572,14 +586,28 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     return true;
                 }
                 bool remindChanged = false;
-                if (args.contains(QStringLiteral("text"))) {
-                    const QString text = args.value(QStringLiteral("text")).toString().trimmed();
-                    if (text.isEmpty()) {
+                // T-095：title 是展示主文本，text 与之同值（旧口径兼容）；
+                // title 缺省时 text 兜底（旧调用方不变）
+                QString newTitle;
+                if (args.contains(QStringLiteral("title"))) {
+                    newTitle = args.value(QStringLiteral("title")).toString().trimmed();
+                    if (newTitle.isEmpty()) {
+                        *out = McpToolResult{err(QStringLiteral("title 不能为空")), true};
+                        return true;
+                    }
+                } else if (args.contains(QStringLiteral("text"))) {
+                    newTitle = args.value(QStringLiteral("text")).toString().trimmed();
+                    if (newTitle.isEmpty()) {
                         *out = McpToolResult{err(QStringLiteral("text 不能为空")), true};
                         return true;
                     }
-                    items[at].text = text;
                 }
+                if (!newTitle.isEmpty()) {
+                    items[at].title = newTitle;
+                    items[at].text = newTitle;
+                }
+                if (args.contains(QStringLiteral("desc")))
+                    items[at].description = args.value(QStringLiteral("desc")).toString().trimmed();
                 if (args.contains(QStringLiteral("time"))) {
                     const QString time = args.value(QStringLiteral("time")).toString();
                     if (!isValidHhmm(time)) {

@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-01 12:05（T-093 收尾：**双目标重链上线 ✅**——GoodyBox.exe+goodybox_mcp_server.exe 11:57 重链（连退语义 + MCP search_files 31 件入桥），新实例拉起、保活看门狗拉回桌面端、五卷快照全载（C/D/E/F 兼容模式 + G 全速实时）；ctest 89 全绿；已推送 40381ad..4579af8；剩余交互验证交用户日常使用。同日批注：保活看门狗只认安装位实例 + GoodyBox 退出连带收口自家桌面端/mcp-server + 术语正名「重链接力≠保活看门狗」） · Agent_20261130222645
+> 最后更新：2026-12-01 14:35（T-095 代办卡片化 + 三效果、T-096 大模型 API 全局唯一口径——详见历史区；并入远程 T-093 收尾（双目标重链上线 11:57 连退语义 + MCP search_files 31 件、五卷快照全载、ctest 89 全绿）；合并结算：拉取 40381ad→4579af8 与本机未提交结算撞号——本机「T-088 E 盘重建」重编 T-094、本机坑遭远程两度抢占终编 **P-088~P-091**（P-083/P-084 「编号并行抢占」双坑在册）；本机 build/Release 已 14:21 重链（含 T-095）拉起 PID 7268，ctest 92 全绿） · Agent_20261201111830
 
 ## 项目快照
 
@@ -59,9 +59,9 @@
   - 运行：`build/Release/GoodyBox.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
-  - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；本机 Git Bash 无全局 python/cmake/uv，需用绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
+  - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/poptools 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；**build/Release 已于改名收尾时全新重建（2026-11-30，首次含 Phase 1/2；旧 build 随根目录改名消失、无缓存包袱，0 编译警告 ctest 绿）**；Phase 3 bundle 化待动工条件）；**T-088 代办系统已提交并已重链 build/Release**（2026-11-30 23:20 用户退出进程后增量重建，ctest 83 绿，dev 实例运行中待真机验证，见当前任务）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/poptools 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**本机（C 机）build/Release 系 40381ad 全新重建产物（2026-12-01，不含代办与秒搜）**，待用户退出进程后重链（旧机 build/Release 已带 T-088~T-091，其重链与 dev 实例均发生在旧机）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`POPTOOLS_PROBE=1` 才装配）
 
 ## 历史任务
 
@@ -78,6 +78,11 @@
   桌面端/mcp-server（DshProvision::shutdownOurDesktop，路径认亲防误杀自装副本）；双目标重链
   上线（11:57）+ 推送 40381ad..4579af8；ctest 89 全绿（85+4）
 - **相关坑**：P-083、P-084 ｜ 需求单：[requirements/20261130-everything全局搜索.md](../../requirements/20261130-everything全局搜索.md) ｜ 细档：[handover/t093_全盘秒搜.md](handover/t093_全盘秒搜.md)
+
+### T-094 E 盘全新重建（旧根退场 → fresh clone + Release 重建；原记账 T-088，与旧机代办 T-088 撞号，合并结算重编）
+- **执行智能体**：Agent_20261201022600
+- **结果**：✅ 删 E:\poptools 旧克隆（工作树先前已被清，仅剩 .git+temp_scripts）→ fresh clone cyling250/goodybox → install_qt/install_rapidocr 重下 tools（qt 379MB / rapidocr 53MB，含 4 套未用 rec 裁剪）→ VS2026 x64 Release 重建：GoodyBox.exe + goodybox_mcp_server.exe + PopToolsCalendarHook.dll + Qt/VC 运行库全部署，0 编译警告（仅 Qt EXEC 翻译部署提示 ×2，非编译）；ctest 未跑；T-086 遗留「本地根目录改名」待办随旧根删除落地
+- **相关坑**：P-088/P-089 ｜ 需求单 requirements/20261201-e-drive-rebuild.md
 
 ### T-091 代办排版三修（面板换行+滚动条 / 格子换行+省略号 / 25 汉字硬约束）
 - **执行智能体**：Agent_20261130230500
@@ -179,10 +184,13 @@
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
-**真机验证（T-088~T-091 全量已重链 ✅ 2026-11-30 22:2x 并拉起：dev 实例运行中、看门狗拉起桌面端 ✅、AGENTS.md 托管基线已刷新含 25 字纪律 ✅；剩余交互验证交用户日常使用）**
-- **已实机确认**：三件套入表（记录 0 * * * * / 月报 0 4 * * * / 待办 0 * * * * 全 active）+ 保活看门狗拉起桌面端 + 设置页两开关在位
+**真机验证（旧机：T-088~T-091 全量已重链 ✅ 2026-11-30 22:2x 并拉起：dev 实例运行中、看门狗拉起桌面端 ✅、AGENTS.md 托管基线已刷新含 25 字纪律 ✅；剩余交互验证交用户日常使用）**
+- **已实机确认（旧机）**：三件套入表（记录 0 * * * * / 月报 0 4 * * * / 待办 0 * * * * 全 active）+ 保活看门狗拉起桌面端 + 设置页两开关在位
 - **待用户逐项**：①桌面端「自动化任务」页看到三条；②双击格子出代办列表——输入行三件套（拖文本进输入框 / 「全天」点成「定时」选时分 / 回车添加）；③代办三色（白等待/勾选绿/往日未完成红/往日已完成绿）；④带时间代办到点弹置顶提醒窗（完成/稍后/关闭）；⑤设置页「默认提前提醒」改 0 不再弹、「待办自动管理」关→桌面端任务消失、再开→回来；⑥下个整点后本日日报被增量更新；月报只含本日之前
 - Phase 1/删球验证项不变：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等 + 日报任务 prompt 自动升级 + AGENTS.md 托管基线刷新
+
+**本机（C 机）Phase 1 真机回归 + T-087 删球验证（build 根已迁 E:\goodybox 全新重建 ✅ 2026-12-01 T-094；代码已拉到 4579af8 而 build/Release 系 40381ad 产物，未重链）**
+- 2026-12-01 已拉起核验：进程稳定、dsh patch 自愈指新根 exe、无崩溃产物、悬空自启键已删；**余项待用户真机过**：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（80 槽单测已兜底代码层；本机无 ini，翻译 API Key 需设置页重填——11-30 保全 ini 在旧机未随迁）
 
 **T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
@@ -201,7 +209,7 @@
 
 **遗留候修（非阻塞，P3 级）**：R5-B3（PinWindow 数量上限）/ R5-B4（F3 剪贴板无图静默）；R6-C17/C18 缓议；SnapshotOcrPipeline 归属防护残余理论窗口；ClipboardListener 哈希口径；ChatSession 序列口径；流式光标"▍"；日历 DPR 变更/多屏未自适应（主屏物理一次构建，见细档 t054 §2——拓扑重建+矩形换算已由 T-079 根修，余 renderer 不随屏几何重建）
 
-**移交备忘**：①API Key：唯一实例 build/Release/PopTools.ini（2026-11-30 卸载安装版前由 D:\PopTools\PopTools.ini 原样复制保全，未读内容，API Key 与设置随迁开发实例）；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 PopTools.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=PopTools（数据根 %LOCALAPPDATA%\PopTools\PopTools）、PopTools.ini、tempPopTools、MCP 工具前缀 poptools_*、serverInfo "poptools"、窗口类名/mutex/共享段/hook DLL（PopToolsCalendarHook*）、CMake 中间库目标 poptools_*、命名空间 poptools、自启注册表键名 "PopTools"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempPopTools 残留清理，D:\PopTools 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 PopTools）。桌面端 host 家 = `~/.dsh`（Paths::dshHome，patch 在 ~/.dsh/profiles/desktop/cordis.patch.yml）；%LOCALAPPDATA%\PopTools\PopTools\dsh 是成文/种子数据（digestDir）——**别按 P-073 时代的 dsh-home 口径去 %LOCALAPPDATA% 找 patch**
+**移交备忘**：①API Key：**本机（C 机）当前无 PopTools.ini**——11-30 由 D:\PopTools\PopTools.ini 原样复制保全的那份 ini 留在旧机，未随 T-088 fresh clone 迁来；翻译功能需在设置页重填 API Key（或从旧机拷 ini，未读内容口径不变）；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 PopTools.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=PopTools（数据根 %LOCALAPPDATA%\PopTools\PopTools）、PopTools.ini、tempPopTools、MCP 工具前缀 poptools_*、serverInfo "poptools"、窗口类名/mutex/共享段/hook DLL（PopToolsCalendarHook*）、CMake 中间库目标 poptools_*、命名空间 poptools、自启注册表键名 "PopTools"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempPopTools 残留清理，D:\PopTools 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 PopTools）。桌面端 host 家 = `~/.dsh`（Paths::dshHome，patch 在 ~/.dsh/profiles/desktop/cordis.patch.yml）；%LOCALAPPDATA%\PopTools\PopTools\dsh 是成文/种子数据（digestDir）——**别按 P-073 时代的 dsh-home 口径去 %LOCALAPPDATA% 找 patch**
 
 ### 功能候选（未排期——下一会话可直接从表内挑活）
 
@@ -246,6 +254,23 @@
 - **原因**：对号只在开工时做了一次；并行会话持续提交，长任务中途新号失守
 - **解决**：全量 T-092→T-093 二次改号（逐文件点名，历史区不动）。教训：**对号
   不是一次性动作——commit/push 前必须重跑 git log --oneline 复核编号**
+### P-088 Git Bash 内联 cmd //c 调 vcvars+cmake 链静默失败（原记账 P-083，遭远程 P-084 二次抢占终编 P-088）
+- 关联任务：T-094 ｜ 记录智能体：Agent_20261201022600
+- 现象：`cmd //c "call \"…vcvars64.bat\" && cmake …"` 退出码 1、输出 0 字节，无任何报错。
+- 原因：Git Bash 的转义引号传入 cmd 后被拆坏，整条命令未执行。
+- 解决：MSVC 链式调用一律写成 `temp_scripts/*.bat`（内含 errorlevel 分级 `exit /b`）再 `cmd //c <bat>` 执行；教训：批内分段退出码便于定位失败环节。
+
+### P-089 fresh clone 无 temp_scripts/，后台任务重定向假成功（原记账 P-084，二次撞号终编 P-089）
+- 关联任务：T-094 ｜ 记录智能体：Agent_20261201022600
+- 现象：`uv run … > temp_scripts/x.log 2>&1; echo EXIT=$?` 秒退且报 0，无日志无产物。
+- 原因：新克隆仓库无 temp_scripts/ 目录，重定向即失败；尾部 `; echo` 掩盖了真实退出码。
+- 解决：后台任务先 `mkdir -p` 落盘目录，退出码经 `ec=$?` 显式捕获，且以产物存在为准验收；教训：exit 0 ≠ 成功。
+
+### P-090 Git Bash `cmd //c start ""` 空标题参数被吞 → GUI 没拉起反挂 120s（原记账 P-085，二次撞号终编 P-090）
+- 关联任务：T-094 ｜ 记录智能体：Agent_20261201111830
+- 现象：`cmd //c 'start "" "<exe路径>"'` 超时 120s，GoodyBox 进程未起。
+- 原因：Git Bash 吞掉空串参数，start 把 exe 路径当窗口标题，开了空 cmd 等输入。
+- 解决：GUI 拉起改 `powershell Start-Process -FilePath … -WorkingDirectory …`；教训：P-088 同族——Git Bash 直调 cmd 引号必拆，复杂参数走 PowerShell 或 .bat。
 
 ### P-082 安装向导 286MB 下载整包完成仍报「下载失败（HTTP %2）」
 - **关联任务**：T-083 ｜ 记录智能体：Agent_20261130172614
@@ -365,7 +390,10 @@
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
 | 2026-12-01 12:05 | Agent_20261130222645 | 头部 / 历史任务(T-093 入账) / 当前任务(在途三→真机验证块) / 踩坑记录(P-084) / 台账 / build/Release 双目标重链 + 本机拉起 + 推送 | T-093 收尾：终版接力收 dsh+mcp_server → 双目标重链上线（连退语义+MCP 搜索工具）→ 拉起，保活看门狗拉回桌面端，五卷快照全载；推送 40381ad..4579af8 | ctest 89 全绿；剩余交互验证交用户日常使用 |
+| 2026-12-01 12:05 | Agent_20261201111830 | 头部 / 快照(当前状态 build 句) / 历史任务(T-094 重编入列) / 当前任务(真机验证双块并档) / 踩坑记录(本机 P-083~085 重编 P-084~086) / 台账 | 拉取 origin/master（40381ad→4579af8，远程 T-088~T-093 日历代办+AI 自动化+排版修+全盘秒搜）与本机未提交结算合并；撞号结算：本机 T-088(E 盘重建)→T-094、本机坑→P-088~090（远程 P-083/P-084 两度抢占，二次让号） | 本机 build/Release 系 40381ad 产物不含代办/秒搜，待重链；handover 合并结果暂存未提交 |
 | 2026-12-01 11:55 | Agent_20261130222645 | 当前任务(在途三更新) / 台账 / dsh(DshProvision+ourDesktopRunning/shutdownOurDesktop、DshModule 保活严判+shutdown 连退) / DshModule.h 注释 / temp_scripts(relay_t093_final.sh) | T-093 批注落地：五卷索引真机全就绪（11:42~11:49 快照齐，PowerShell 拉起零弹窗）；保活看门狗改认安装位实例；GoodyBox 退出连带收口安装位桌面端+mcp-server（路径认亲防误杀自装副本）；连退语义在 build-check，终版接力挂起等用户退出 | ctest 全绿；术语正名：重链接力≠保活看门狗 |
+| 2026-12-01 11:18 | Agent_20261201111830 | 头部 / 当前任务(回归块) / 踩坑记录(P-090) / 台账 / 移交备忘① / 本机(拉起 GoodyBox.exe + 删悬空自启键 PopTools) | T-088 后启动核验：进程稳定、patch 自愈指新根 exe、无崩溃产物；悬空 Run 键（指 E:\poptools 旧根）删除；备忘①/回归块纠正 API Key 口径（本机无 ini 需重填） | 真机验证余项（Ctrl+G/四预置/日报升级）仍待用户 |
+| 2026-12-01 02:26 | Agent_20261201022600 | 头部 / 快照(当前状态 build 句/Python 环境行) / 历史任务(T-094) / 当前任务(回归块) / 踩坑记录(P-088/P-089) / 台账 / host(删 E:\poptools、新建 E:\goodybox 克隆+tools+build) / requirements(需求单) | T-094 E 盘全新重建：删旧根→fresh clone→install_qt/install_rapidocr→VS2026 Release 重建 | 0 编译警告，exe/MCP server/钩子 DLL/Qt 运行库全部署；ctest 未跑；真机验证待用户 |
 | 2026-11-30 23:55 | Agent_20261130222645 | 头部 / 当前任务(在途三追加兼容模式) / 台账 / core/search(UsnJournal+enumerateByWalk、SearchEngine+degraded 三方法) / 细档 t092(兼容模式+三轮探针) / temp_scripts(探针×3+walk_probe+看门 v2) | T-093 真机排障：C/D/E/F 卷句柄非管理员被拒（疑 BitLocker/策略）→ 目录游走兼容模式（C 盘 62.7 万条 28.8s 实测）；首轮重链已完成（G 盘 $MFT 直读 20s/357MB 快照实证） | ctest 89 全绿；看门 v2 挂起待用户二次退出重链兼容模式补丁 |
 | 2026-11-30 22:55 | Agent_20261130222645 | 头部 / 快照(描述/模块清单/modules/core/ui/mcpserver/测试数) / 当前任务(在途三 T-093) / 台账 / core(search 五件新建)/ui(search 新建)/app(SearchModule+组合根+三 CMake)/mcpserver(+1 工具)/paths(+出口)/tests(+4 槽)/requirements 需求单/细档 t092 | T-093 全盘文件秒搜落码：$MFT 直读+USN 增量+快照持久化+Alt+Q 迷你框+MCP search_files；开源 fastfind/WinShun(MIT) 移植；build-check 全链路链接过 | ctest 89 全绿；build/Release 重链看门已挂待用户托盘退出；P-083 复刻改号 T-091→T-093 |
 | 2026-11-30 22:25 | Agent_20261130230500 | 头部 / 当前任务(验证块收敛) / 台账 / build/Release 重链 + 本机拉起 GoodyBox+桌面端 + ~/.dsh/AGENTS.md 实机确认 | T-091 收尾：全量重链上线（T-088~T-091），看门狗拉起桌面端 ✅、托管基线 25 字纪律刷新生效 ✅ | ctest 85 全绿；剩余交互验证交用户日常使用 |

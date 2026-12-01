@@ -3,16 +3,20 @@
 #include <QDate>
 #include <QHash>
 #include <QRect>
+#include <QSet>
 #include <QSize>
 #include <QString>
+#include <QVector>
 #include <QWidget>
 #include <functional>
 
 class QKeyEvent;
 class QMouseEvent;
 class QLineEdit;
+class QPlainTextEdit;
 class QTimeEdit;
 class QToolButton;
+class QVariantAnimation;
 class QWheelEvent;
 
 namespace poptools {
@@ -27,14 +31,25 @@ struct CalendarTaskItem;
 void openDigestInNotepad(const QString &path);
 
 // ============================================================
-// 当日代办面板（T-088，2026-11-30 用户需求：双击日历显示出来的应该是代办）：
-// 由原纯文本日程编辑器（CalendarEventEditor）重做为代办列表——每行
-// 复选框完成 / 文本划线 / 时间与提醒标记 / 删除；行右键或点击提醒标记
-// 改提前量。底部输入行（T-090 拆分）：文本框（可拖入文本/文件）+
-// 全天/定时切换 + 只选时分的定时器，回车新增。数据沿用
-// CalendarTaskStore（Text/Done/Time 兼容旧档，id/Remind/Notified 新字段）。
-// 每次操作即时经 applyDelta 落盘（不再有缓冲整写回），关窗即纯关闭。
-// 无边框深色窗：ESC / Ctrl+S / 失焦 / 外点（宿主钩子）→ requestClose。
+// 当日代办面板（T-088 双击弹出；T-095 卡片化重绘，2026-12-01）：
+// 每条代办一张圆角卡片——左缘 :: 拖拽把手 + 复选框 + 标题行（时间/提醒胶囊
+// 与 ×）+ 展开态简介区（行内编辑，失焦落盘）。三效果参数照搬
+// donglang.linter.top 文档（requirements/20261201-todo-cards-effects.md）：
+// - accordion：点标题 300ms ease-in-out 平滑展开/收起——先量收起/展开两个
+//   实测高度再插值，收起等高度收完才真摘展开键；动画中再点从当前高度掉头
+// - drag-reorder：把手拖拽——拖动只位移让位（200ms cubic-bezier(0.2,0,0,1)，
+//   不改数据），落手 reorderRows 一次性重排并同帧清位移；抬起放大 1.04；
+//   键盘 ↑↓/空格 等价操作
+// - swipe-dismiss：卡体横滑跟手（无过渡）+ 透明度随滑比例降（满一项宽降
+//   0.4、共降最多 0.6）；松手过 40% 项宽或快甩（≥0.5px/ms 且 ≥40px）→
+//   飞出（项宽+40px、透明度 0）→ 高度收 0 → 才删数据；不过线弹回。点 ×
+//   同款飞出动画。卡片间距写行自身外距（收高删项后项不跳）
+// 减少动态（QStyleHints::showIsReducedMotion）→ 全部直达终态、功能不阉割。
+// 读屏提示经 QAccessible 事件尽力而为。动画只改绘制不改数据（脚本失效内
+// 容仍可见的 Qt 同构：动画中断/异常不影响数据与可见性）。
+// 数据沿用 CalendarTaskStore（text/done/time 兼容旧档；title/description
+// 卡片双字段 T-095，title 空回退 text 展示）。每次操作即时经 applyDelta
+// 落盘，关窗即纯关闭。无边框深色窗：ESC / Ctrl+S / 失焦 / 外点 → 关窗。
 // ============================================================
 class CalendarTodoPanel : public QWidget
 {
@@ -65,6 +80,10 @@ protected:
     bool event(QEvent *event) override;
 
 private:
+    // ---- 展示口径 ----
+    QString itemKey(int row) const;  // 展开态/动画键：id 优先，旧档空 id 回退 text
+    QString displayTitle(int row) const;
+
     // 单条目增量写入：每次都从 store 现读当日列表 → 变更 → set 落盘（缩小
     // 与 MCP 并发写的互踩窗口），再同步本地视图/重绘/通知宿主
     void mutateItems(const std::function<void(QVector<CalendarTaskItem> &)> &fn);
@@ -74,35 +93,119 @@ private:
     void toggleDone(int row);
     void removeRow(int row);
     void setRowRemind(int row, int remindMinutes); // 变更即复位 notified
+    void reorderRows(int from, int to); // 拖拽落手一次性重排（顺序落盘）
     // 提前量子菜单（右键行 / 点击行内提醒标记共用；m_menuOpen 护栏）
     void showRemindMenu(int row, const QPoint &globalPos);
-    // ---- 变高行几何（T-091：条目自动换行，行高随行数增长）----
-    int textWrapWidth() const;   // 文本换行区宽（预留右侧胶囊/× 列）
-    int wrapLines(int row) const; // 第 row 条文本换行后的行数（无上限，滚动承接）
-    int rowHeight(int row) const; // 行高 = max(单行基准, 行数×行高 + 上下留白)
-    void rebuildRows();           // m_rowTops 前缀和重建（mutateItems 后必调）
-    int contentH() const;         // 全部行总高（滚动上限）
-    int rowAt(const QPoint &pos) const; // 列表区 y → 行下标（含滚动偏移）；未命中 -1
-    QRect rowRect(int row) const;       // 行下标 → 视口矩形（滚动后，变高）
-    QRect scrollThumbRect() const;      // 滚动条滑块矩形（内容不超视口时无效）
+
+    // ---- 卡片几何（行 = 卡片 + 上下外距；动画中的行高走插值表） ----
+    int cardHeight(int row) const;        // 当前高（accordion 动画中取插值）
+    int settledCardHeight(int row) const; // 终态高（收起/展开由 m_expandedKeys）
+    int descHeight(int row) const;        // 简介换行实测高（展开附加量）
+    int descLines(int row, int *lineH = nullptr) const;
+    int rowHeight(int row) const;         // cardHeight + 上下外距（间距写行自身）
+    void rebuildRows();                   // m_rowTops 前缀和重建（几何变更必调）
+    int contentH() const;
+    int rowAt(const QPoint &pos) const;   // 视口 y → 行下标（几何位，不含位移）；-1
+    QRect rowRect(int row) const;         // 行矩形（含外距，视口系）
+    QRect cardRect(int row) const;        // 卡片矩形（行内收外距）
+    int rowShift(int row) const;          // 拖拽让位当前位移（动画插值，视口 y 向）
+    QRect scrollThumbRect() const;
     void clampScroll();
+
+    // ---- accordion（300ms ease-in-out；收起播完才摘展开键） ----
+    void toggleExpand(int row);
+    bool isExpanded(int row) const;
+    void startAccAnim(int row, int fromH, int toH, bool expanding);
+    QSet<QString> m_expandedKeys;          // 展开态键（itemKey 口径）
+    QHash<int, qreal> m_accHeights;        // 动画中的卡片高（插值当前值）
+    QHash<int, QVariantAnimation *> m_accAnims;
+
+    // ---- drag-reorder（拖动只位移；落手才重排+清位移，同帧） ----
+    void beginDrag(int row, int grabDy, bool keyboard);
+    void updateDrag(const QPoint &pos);    // 鼠标拖拽：跟手 + 让位重算
+    void startShiftAnim(int row, qreal to); // 让位动画（200ms bezier；含目标表）
+    void applyShiftTargets();              // 依 target 重算各行让位目标并动画
+    int dropIndexFor(int draggedRow) const; // 拖拽中点 → 落点预测
+    void keyboardMove(int steps);          // 键盘拿起态 ↑↓ 换位
+    void finishDrag(bool commit);          // commit=落手重排；false=取消归位
+    void clearShifts();                    // 杀让位动画+清表
+    struct DragState {
+        bool active = false;
+        int row = -1;
+        int grabDy = 0;        // 按点相对行顶偏移（鼠标态）
+        qreal dragY = 0;       // 拖起卡片顶（content 坐标）
+        int target = -1;       // 落点预测（重排后下标）
+        bool keyboard = false; // 键盘拿起（dragY 停原位，↑↓ 换 target）
+    };
+    DragState m_drag;
+    QHash<int, qreal> m_rowShift;                      // 让位当前值
+    QHash<int, qreal> m_rowShiftTarget;                // 让位目标值（变更才重启动画）
+    QHash<int, QVariantAnimation *> m_shiftAnims;
+    QVariantAnimation *m_liftAnim = nullptr;
+    qreal m_lift = 1.0;                                // 抬起缩放 1.0→1.04
+
+    // ---- swipe-dismiss（跟手无过渡；松手飞出/弹回；× 同款） ----
+    void beginSwipe(int row, const QPoint &pos);
+    void updateSwipe(const QPoint &pos);               // 意图判定 + 跟手
+    void settleSwipe();                                // 松手阈值判定
+    void startDismiss(int row, qreal fromDx);          // 飞出→收高→删（× 同款）
+    void startFlyBack();                               // 未过线弹回
+    int swipeDismissRow() const;                       // 锁定绘制中的行（dismiss/滑走）
+    qreal swipeAlphaOf(qreal dx, qreal cardW) const;   // 滑比例 → 透明度（满宽降 0.4）
+    struct SwipeState {
+        int row = -1;
+        qreal startX = 0, startY = 0;
+        qreal dx = 0;
+        bool pending = false;  // 已按下未判定
+        bool decided = false;  // 判定横滑（>6px 且 |dx|>|dy|）
+        bool abandoned = false;// 判定竖向意图（放弃横滑，交还点击/滚动）
+        qint64 lastMs = 0;     // 甩速采样（近 80ms 窗）
+        qreal lastX = 0;
+        qreal velocity = 0;    // px/ms（正 = 向右）
+    };
+    SwipeState m_swipe;
+    QVariantAnimation *m_swipeAnim = nullptr;
+    int m_dismissRow = -1;   // 飞出/收高动画中的行（绘制专用，命中跳过）
+    qreal m_flyDx = 0;
+    qreal m_flyAlpha = 1.0;
+    qreal m_collapseK = 1.0; // 收高系数 1→0（含外距一起收，删后无跳）
+    bool m_flying = false;   // true=飞出中 false=弹回中
+
+    // ---- 行内简介编辑器（展开态；失焦落盘） ----
+    void openDescEditor(int row);
+    void commitDescEditor();
+    void closeDescEditor();
+    void positionDescEditor();
+    QPlainTextEdit *m_descEditor = nullptr;
+    int m_descEditRow = -1;
+
+    // ---- 键盘与读屏 ----
+    void announce(const QString &msg); // QAccessible 尽力而为
+    int m_cursorRow = -1;              // ↑↓ 键选择行（焦点环绘制）
+
+    // ---- 减少动态 ----
+    bool reducedMotion() const;
 
     QDate m_date;
     CalendarTaskStore *m_store = nullptr;
     QString m_digestPath; // 当日日报 md 路径（空 = 不画链接）
     std::function<void()> m_onChanged;
 
-    QLineEdit *m_input = nullptr;        // 待办文本（可拖入文本/文件，T-090）
+    QLineEdit *m_input = nullptr;        // 待办标题（可拖入文本/文件，T-090）
     QToolButton *m_allDayBtn = nullptr;  // 全天/定时 切换（按下=全天默认态）
     QTimeEdit *m_timeEdit = nullptr;     // 定时模式的时分选择器（只选小时分钟）
     QVector<CalendarTaskItem> m_items; // 视图副本（写入权威在 store，见 mutateItems）
-    QVector<int> m_rowTops;            // 行顶前缀和（content 坐标；T-091 变高行）
-    QHash<int, QRect> m_remindChips;   // 行下标 → 提醒胶囊矩形（paintEvent 记表，命中查询用）
+    QVector<int> m_rowTops;            // 行顶前缀和（content 坐标；变高行）
+    QHash<int, QRect> m_remindChips;   // 行下标 → 提醒胶囊矩形（paintEvent 记表）
+    QHash<int, QRect> m_xRects;        // 行下标 → × 命中矩形（paintEvent 记表）
     int m_scrollY = 0;
     bool m_scrollDrag = false; // 滚动条滑块拖拽中（T-091）
     int m_scrollDragOff = 0;   // 按点相对滑块顶的偏移
     bool m_closing = false;
     bool m_menuOpen = false;
+
+    // 点击意图仲裁（按点；松手未判定横滑 = 点击）
+    QPoint m_pressPos;
 
     // 命中矩形（paintEvent 每帧算好，mousePress 直接查表；滚动后随行矩形走）
     QRect m_digestRect;
