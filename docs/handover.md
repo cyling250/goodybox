@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-01 22:10（T-102 新 Logo「开盒惊喜」上线 ✅ + make_ico.py resvg 回退（Edge headless 本机静默失效，P-096）——app_icon.svg/ico/exe 图标全链换新，22:10 重链；ctest 全绿） · Agent_20261201201000
+> 最后更新：2026-12-01 22:45（T-103 桌面日历外观设置 ✅ 22:41 重链——「外观」组：四套配色方案 + 底板透明度滑杆 20–100%（只降底板文字恒清晰），即时生效；旧档观感不变；ctest 94 全绿） · Agent_20261201201000
 
 ## 项目快照
 
@@ -69,6 +69,18 @@
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
 
+### T-103 桌面日历外观设置：配色方案 + 底板透明度（用户点名）
+- **执行智能体**：Agent_20261201201000
+- **结果**：✅ 先列计划获用户开工确认。①设置键：AppearanceTheme（ink/obsidian/cloud/sand，
+  旧档缺键=ink 观感不变）+ AppearanceOpacity（20–100%，加载钳制）；②新 core/calendar/
+  CalendarTheme（四套 token：底板色+基准 alpha/文字三级/节气绿/链接/暖强调/网格/气泡/
+  代办等待色——浅色主题等待字改深灰保对比），渲染器硬编码 QColor 全部 token 化；透明度
+  只缩放底板 alpha（文字恒不透明），与毛玻璃开关正交；③设置 → 桌面日历页新增「外观」组：
+  配色下拉（底板色色卡图标）+ 透明度滑杆（实时 %），connectInstant 加 QSlider 分支，
+  commitSettings 沿用 calendarApplySettings → reloadSettings 即时生效链。ctest 94 全绿
+  （新增 calendar_settings_appearance：往返/缺键兼容/钳制/token 锚点/浅色等待字亮度）；
+  22:41 重链拉起
+- **相关坑**：— ｜ 需求：计划确认后开工（本条含计划全文，无独立需求单）｜ 本条自足
 ### T-102 新 Logo「开盒惊喜」上线 + 图标管线 resvg 回退
 - **执行智能体**：Agent_20261201201000
 - **结果**：✅ 用户要求换 logo（旧图还是截图时代蓝色取景框语言，与暗色玻璃 UI 脱节）。设计两向
@@ -79,6 +91,7 @@
   生效）→ 重链 22:10 拉起。**管线修复**：Edge headless 在本机静默失效（退出码 0 无产物，连
   仓库原管线都挂），make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境 resvg 兜底）
 - **相关坑**：P-096 ｜ 需求：对话委托（无独立需求单）｜ 本条自足
+
 ### T-100 追加：提醒设置下沉输入区 + 卡片胶囊改纯展示
 - **执行智能体**：Agent_20261201201000
 - **结果**：✅ 用户批注：卡片上的「全天/提醒」胶囊也改成在底部操作，行右键提醒菜单保留
@@ -125,20 +138,8 @@
   重链 20:05 拉起，活档 involved 全空验证
 - **相关坑**：— ｜ 需求：对话批注（无独立需求单）｜ 本条自足
 
-### T-099 托管任务投递目标修正：new_once → new（每次投递新建会话）+ 三 prompt 新版 + P-093 断链修复
-- **执行智能体**：Agent_20261201194000
-- **结果**：✅ 用户查证「执行位置仍是当前关联会话」——读桌面端 app.asar schema 证实 new_once
-  语义为「仅首次新建后复用」（T-098 误用，三任务首跑即被桌面端钉死单会话）。修正：注入 target
-  改 `new` + `create.cwd` 关联 GoodyBox 默认工作区（injectManagedTask / injectDailyDigestSchedule
-  两处）；三个 upgrade 函数加 target 托管升级（new_once / 钉死 session → new；prompt 逐字认托管
-  身份，用户改造不动）；prompt 推进 日报 v6 / 月报 v3 / 待办 v4（撤 step-0 补丁——投递天然落在
-  新会话，「跑完删除本会话」保留）；待办版本链补录 T-089 真实原始种子（P-093 断链——本机活档停
-  在该版从未升级，本次一并带到 v4）。DeepSeek-flash 无需改：cordis.patch.yml agent-default-model
-  已钉死 deepseek-flash，调度新会话继承桌面端默认。ctest 全绿（注入/升级/待办三测试加 target
-  断言）；双目标重链 19:41 拉起，schedule.json 三任务 19:40 验证已同步为 new
-- **相关坑**：P-093 ｜ 需求：对话查证（无独立需求单）｜ 本条自足
 
-
+> 更早：T-099 → [handover/archive/tasks-099.md](handover/archive/tasks-099.md)
 > 更早：T-097~T-098 → [handover/archive/tasks-097-098.md](handover/archive/tasks-097-098.md)
 > ｜ T-095~T-096 → [handover/archive/tasks-095-096.md](handover/archive/tasks-095-096.md)
 > ｜ T-093~T-094 → [handover/archive/tasks-093-094.md](handover/archive/tasks-093-094.md)
@@ -438,6 +439,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 22:45 | Agent_20261201201000 | 头部 / 历史任务(T-103) / 台账 / core(CalendarSettings 新键+CalendarTheme 新模块+CMake) / ui(CalendarRenderer token 化+SettingsDialog 外观组) / tests(+calendar_settings_appearance) / 本机(22:41 重链拉起) / git(本笔提交推送) | T-103 桌面日历外观设置：四套配色方案（墨玉/曜石/云白/暖沙）+ 底板透明度滑杆（只降底板文字不透明），即时生效；旧档缺键观感不变 | ctest 94 全绿；用户数据与默认观感无损 |
 | 2026-12-01 22:10 | Agent_20261201201000 | 头部 / 历史任务(T-102) / 踩坑记录(P-096) / 台账 / resources(app_icon.svg 新 logo) / packaging(GoodyBox.ico 7 帧重出) / scripts(make_ico.py resvg 回退) / 本机(22:10 重链拉起) / git(本笔提交推送) | T-102 新 Logo「开盒惊喜」+ 图标管线 resvg 回退（Edge headless 本机静默失效） | ctest 全绿；7 帧 ico 校验过；B 方案 SVG 留档可切换 |
 | 2026-12-01 21:05 | Agent_20261201201000 | 头部 / 历史任务(T-101) / 踩坑记录(P-094/P-095) / 台账 / docs(全库洗名 45 文件 348 处+病句修复) / 全仓代码(命名空间/CMake 目标/工具前缀/窗口类/SHM/hook DLL 名/prompt/任务 id/基线/路径/ini/自启/单测名/QR 夹具) / 本机(数据根 656MB 改名+调度+工作区+patch+会话目录人工迁移+桌面端重启) / git(本笔提交推送) | T-101 全库洗名 + 数据身份统一：零旧名口径（含注释与交接文档），迁移代码不保留（本机一次性人工落地） | ctest 92 全绿；用户数据无损验证；全库文本 grep 零命中 |
 | 2026-12-01 20:10 | Agent_20261201201000 | 头部 / 历史任务(T-100) / 当前任务(验证块补 T-100) / 台账 / ui(CalendarTodoPanel 输入区两行+✏ 编辑+浮层编辑器摘除+面板 520 / SettingsDialog 导航滚动条根修) / dsh(DshProvision target 升级清 involvedSessionIds) / 本机(20:05 双目标重链拉起+三旧会话清理) / git(本笔提交推送) | T-100：代办编辑下沉输入区（卡片只读 + ✏ 回填，回车原位替换保序保勾选）+ 输入区两行（标题 ≤10 字/简介 4 行/回车确认 Shift+Enter 换行）+ 设置页导航滚动条根修（nav 吃满纵向+滚动条常关）+ 三钉死旧会话文件层清理 | ctest 全绿；活档 involved 全空验证 |

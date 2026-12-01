@@ -4,6 +4,7 @@
 #include "ToggleSwitch.h"
 #include "app/AppServices.h"
 #include "core/calendar/CalendarSettings.h"
+#include "core/calendar/CalendarTheme.h"
 #include "core/hotkey/HotKeyNames.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
@@ -21,13 +22,17 @@
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyleHints>
@@ -132,6 +137,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
         m_dirEdit, m_monEnabledSwitch, m_monOcrSwitch, m_monIdleSpin, m_monRetentionSpin,
         m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch, m_calGlassSwitch,
         m_calGuideSwitch, m_calListSwitch, m_calFontSpin, m_calRemindSpin,
+        m_calThemeCombo, m_calOpacitySlider,
     };
     for (QWidget *w : instantControls)
         connectInstant(w);
@@ -174,6 +180,8 @@ void SettingsDialog::connectInstant(QWidget *w)
         connect(c, &QComboBox::currentIndexChanged, this, &SettingsDialog::commitSettings);
     else if (auto *sp = qobject_cast<QSpinBox *>(w))
         connect(sp, &QSpinBox::valueChanged, this, &SettingsDialog::commitSettings);
+    else if (auto *sl = qobject_cast<QSlider *>(w))
+        connect(sl, &QSlider::valueChanged, this, &SettingsDialog::commitSettings);
     else if (auto *le = qobject_cast<QLineEdit *>(w))
         connect(le, &QLineEdit::editingFinished, this, &SettingsDialog::commitSettings);
     else if (auto *pe = qobject_cast<QPlainTextEdit *>(w))
@@ -185,7 +193,8 @@ void SettingsDialog::connectInstant(QWidget *w)
 void SettingsDialog::commitSettings()
 {
     // 控件齐套防御：任何分页控件为空说明构建未完成，不落盘
-    if (!m_formatCombo || !m_calFontSpin || !m_calRemindSpin)
+    if (!m_formatCombo || !m_calFontSpin || !m_calRemindSpin || !m_calThemeCombo
+        || !m_calOpacitySlider)
         return;
 
     Settings &s = Settings::instance();
@@ -205,7 +214,7 @@ void SettingsDialog::commitSettings()
     // 悬浮球开关已随球退役，本页无 dsh 写盘项
     s.endBatch(); // 批量写收口：一次整 INI sync（其后日历 JSON 与广播不变）
 
-    // 桌面日历：load→改→save 只覆写本页暴露的 8 个字段；几何(x/y/width/height)
+    // 桌面日历：load→改→save 只覆写本页暴露的字段；几何(x/y/width/height)
     // 与 showNextMonthPill 取磁盘最新值。写入 JSON 后经能力槽通知宿主重载重绘
     CalendarSettings cal = CalendarSettings::load();
     cal.showLunar = m_calLunarSwitch->isChecked();
@@ -216,6 +225,8 @@ void SettingsDialog::commitSettings()
     cal.hidden = !m_calListSwitch->isChecked();
     cal.fontScale = m_calFontSpin->value();
     cal.remindLeadMinutes = m_calRemindSpin->value(); // T-088：全局默认提前量
+    cal.appearanceTheme = m_calThemeCombo->currentData().toString(); // T-103 外观
+    cal.appearanceOpacity = m_calOpacitySlider->value(); // 20–100（%）
     cal.save();
     if (m_services && m_services->calendarApplySettings)
         m_services->calendarApplySettings();
@@ -886,6 +897,53 @@ QWidget *SettingsDialog::buildCalendarPage()
     m_calFontSpin->setSuffix(QStringLiteral("%"));
     fontCard->setTrailingWidget(m_calFontSpin);
     displayGroup->addCard(fontCard);
+
+    // ---- 外观（T-103）：配色方案 + 底板透明度，即时生效（落盘后经能力槽
+    // 通知面板 reloadSettings 重绘） ----
+    auto *appearanceGroup = new SettingCardGroup(QStringLiteral("外观"), page);
+    lay->addWidget(appearanceGroup);
+
+    auto *themeCard = new SettingCard(QStringLiteral("配色方案"),
+                                      QStringLiteral("日历底色与文字配色，即时生效"), page);
+    m_calThemeCombo = new QComboBox(themeCard);
+    for (const QString &id : calendarThemeIds()) {
+        // 色卡小图标：取各主题底板色，下拉里一眼分辨
+        const CalendarThemeTokens tk = calendarThemeTokens(id);
+        QPixmap swatch(28, 28);
+        swatch.fill(tk.panelSolid);
+        QPainter swatchPainter(&swatch);
+        swatchPainter.setPen(QPen(QColor(255, 255, 255, 70), 2));
+        swatchPainter.drawRect(1, 1, 25, 25);
+        swatchPainter.end();
+        m_calThemeCombo->addItem(QIcon(swatch), calendarThemeTitle(id), id);
+    }
+    const qsizetype themeIdx = calendarThemeIds().indexOf(cal.appearanceTheme);
+    m_calThemeCombo->setCurrentIndex(themeIdx < 0 ? 0 : int(themeIdx));
+    m_calThemeCombo->setMinimumWidth(150);
+    themeCard->setTrailingWidget(m_calThemeCombo);
+    appearanceGroup->addCard(themeCard);
+
+    auto *opacityCard = new SettingCard(
+        QStringLiteral("底板不透明度"),
+        QStringLiteral("20%–100%；只作用于底板，文字始终清晰"), page);
+    auto *opacityRow = new QWidget(opacityCard);
+    auto *opacityLay = new QHBoxLayout(opacityRow);
+    opacityLay->setContentsMargins(0, 0, 0, 0);
+    opacityLay->setSpacing(8);
+    m_calOpacitySlider = new QSlider(Qt::Horizontal, opacityRow);
+    m_calOpacitySlider->setRange(20, 100);
+    m_calOpacitySlider->setPageStep(5);
+    m_calOpacitySlider->setValue(std::clamp(cal.appearanceOpacity, 20, 100));
+    m_calOpacitySlider->setMinimumWidth(190);
+    m_calOpacityLabel = new QLabel(
+        QStringLiteral("%1%").arg(m_calOpacitySlider->value()), opacityRow);
+    m_calOpacityLabel->setMinimumWidth(44);
+    opacityLay->addWidget(m_calOpacitySlider);
+    opacityLay->addWidget(m_calOpacityLabel);
+    opacityCard->setTrailingWidget(opacityRow);
+    connect(m_calOpacitySlider, &QSlider::valueChanged, this,
+            [this](int v) { m_calOpacityLabel->setText(QStringLiteral("%1%").arg(v)); });
+    appearanceGroup->addCard(opacityCard);
 
     // ---- 代办提醒（T-088）：全局默认提前量；单条可经代办面板/AGENT 覆盖 ----
     auto *remindGroup = new SettingCardGroup(QStringLiteral("代办提醒"), page);

@@ -20,6 +20,7 @@
 #include "core/box/BoxCatalog.h"
 #include "mcpserver/McpTools.h"
 #include "core/calendar/CalendarSettings.h"
+#include "core/calendar/CalendarTheme.h"
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/ChineseCalendar.h"
 #include "core/calendar/TodoScheduler.h"
@@ -2391,6 +2392,77 @@ private slots:
             QCOMPARE(CalendarSettings::load().x, 42);
         }
         CalendarSettings::setDataDirOverride(QString());
+    }
+
+    // ---- T-103 桌面日历外观设置：新键往返 + 旧档缺键兼容 + 透明度钳制 ----
+    void calendar_settings_appearance()
+    {
+        // JSON 直解：新键往返
+        {
+            CalendarSettings s;
+            s.appearanceTheme = QStringLiteral("cloud");
+            s.appearanceOpacity = 45;
+            const QJsonObject o = s.toJson();
+            CalendarSettings back;
+            back.fromJson(o);
+            QCOMPARE(back.appearanceTheme, QStringLiteral("cloud"));
+            QCOMPARE(back.appearanceOpacity, 45);
+        }
+        // 旧档缺键 → 默认 ink/100（观感与历史版本一致）
+        {
+            CalendarSettings back;
+            back.fromJson(QJsonObject{});
+            QCOMPARE(back.appearanceTheme, QStringLiteral("ink"));
+            QCOMPARE(back.appearanceOpacity, 100);
+        }
+        // 越界值 → 20–100 钳制；未知主题 id 由渲染端回退 ink（此处只验存储原样）
+        {
+            CalendarSettings back;
+            back.fromJson(QJsonObject{{QStringLiteral("AppearanceOpacity"), 5},
+                                      {QStringLiteral("AppearanceTheme"),
+                                       QStringLiteral("sand")}});
+            QCOMPARE(back.appearanceOpacity, 20);
+            QCOMPARE(back.appearanceTheme, QStringLiteral("sand"));
+            back.fromJson(QJsonObject{{QStringLiteral("AppearanceOpacity"), 999}});
+            QCOMPARE(back.appearanceOpacity, 100);
+        }
+        // 落盘往返（重定向下真实读写）
+        {
+            QTemporaryDir dataDir;
+            QVERIFY(dataDir.isValid());
+            CalendarSettings::setDataDirOverride(dataDir.path());
+            CalendarSettings saved;
+            saved.appearanceTheme = QStringLiteral("obsidian");
+            saved.appearanceOpacity = 70;
+            saved.save();
+            const CalendarSettings back = CalendarSettings::load();
+            QCOMPARE(back.appearanceTheme, QStringLiteral("obsidian"));
+            QCOMPARE(back.appearanceOpacity, 70);
+            CalendarSettings::setDataDirOverride(QString());
+        }
+        // 主题 token 表：四套齐全 + ink 保持历史观感锚点 + 未知 id 回退 ink
+        {
+            const QStringList ids = calendarThemeIds();
+            QCOMPARE(ids.size(), 4);
+            QVERIFY(ids.contains(QStringLiteral("ink")));
+            QVERIFY(ids.contains(QStringLiteral("obsidian")));
+            QVERIFY(ids.contains(QStringLiteral("cloud")));
+            QVERIFY(ids.contains(QStringLiteral("sand")));
+            const CalendarThemeTokens ink = calendarThemeTokens(QStringLiteral("ink"));
+            QCOMPARE(ink.panelTint, QColor(6, 6, 14));
+            QCOMPARE(ink.panelTintBaseAlpha, 182);
+            QCOMPARE(ink.textPrimary, QColor(246, 246, 246));
+            QCOMPARE(ink.accentWarm, QColor(240, 166, 72)); // warmAccent 同值
+            // 浅色主题：等待态文字必须非白（白字浅底不可读）
+            QVERIFY(calendarThemeTokens(QStringLiteral("cloud")).todoWaiting.lightness()
+                    < 128);
+            // 未知 id 回退 ink
+            const CalendarThemeTokens fallback =
+                calendarThemeTokens(QStringLiteral("whatever"));
+            QCOMPARE(fallback.id, QStringLiteral("ink"));
+            QCOMPARE(calendarThemeTokens(QStringLiteral("cloud")).id,
+                     QStringLiteral("cloud"));
+        }
     }
 
     void calendar_task_store_corrupt_file_bad_evidence()

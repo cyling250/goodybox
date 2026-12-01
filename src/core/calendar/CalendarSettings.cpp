@@ -7,6 +7,8 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 
+#include <algorithm>
+
 namespace goodybox {
 
 namespace {
@@ -44,7 +46,8 @@ QJsonObject CalendarSettings::toJson() const
         { "ShowLunar", showLunar },                       { "ShowWeekNumbers", showWeekNumbers },
         { "ShowEvents", showEvents },                     { "GlassEffect", glassEffect },
         { "FontScale", fontScale },                       { "ShowGuide", showGuide },
-        { "ShowNextMonthPill", showNextMonthPill },       { "RemindLeadMinutes", remindLeadMinutes }
+        { "ShowNextMonthPill", showNextMonthPill },       { "RemindLeadMinutes", remindLeadMinutes },
+        { "AppearanceTheme", appearanceTheme },           { "AppearanceOpacity", appearanceOpacity }
     };
 }
 
@@ -64,6 +67,10 @@ void CalendarSettings::fromJson(const QJsonObject &o)
     showGuide = o.value("ShowGuide").toBool(true);
     showNextMonthPill = o.value("ShowNextMonthPill").toBool(true);
     remindLeadMinutes = o.value("RemindLeadMinutes").toInt(15);
+    appearanceTheme = o.value("AppearanceTheme").toString(QStringLiteral("ink"));
+    // 20–100 钳制（旧档缺键 → 默认 100，观感与历史版本一致）
+    appearanceOpacity =
+        std::clamp(o.value("AppearanceOpacity").toInt(100), 20, 100);
 }
 
 CalendarSettings CalendarSettings::load()

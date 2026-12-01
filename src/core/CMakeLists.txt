@@ -21,6 +21,8 @@ add_library(goodybox_core STATIC
     calendar/CalendarLayout.h
     calendar/CalendarSettings.cpp
     calendar/CalendarSettings.h
+    calendar/CalendarTheme.cpp
+    calendar/CalendarTheme.h
     calendar/CalendarTaskStore.cpp
     calendar/CalendarTaskStore.h
     calendar/TodoScheduler.cpp

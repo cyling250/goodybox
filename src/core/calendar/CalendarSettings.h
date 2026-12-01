@@ -29,6 +29,12 @@ public:
     bool glassEffect = true;
     int fontScale = 100; // 70-160
     bool showGuide = true;
+    QString appearanceTheme = QStringLiteral("ink"); // 配色方案 id（T-103：
+                      // ink 墨玉/obsidian 曜石/cloud 云白/sand 暖沙；
+                      // CalendarTheme::tokensFor 未知 id 回退 ink）
+    int appearanceOpacity = 100; // 底板不透明度 20-100（%，仅作用于日历底板
+                                 // alpha；文字恒不透明保可读性；旧档缺键 =
+                                 // 100 观感不变）
     bool showNextMonthPill = true;
     int remindLeadMinutes = 15; // 代办提醒全局默认提前量（分钟）；0=不提醒；
                                 // 上限 720（TodoScheduler::kMaxLeadMinutes，

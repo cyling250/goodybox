@@ -2,7 +2,7 @@
 
 #include "CalendarPaintUtils.h" // 圆角矩形路径（S-03 模块内收敛）
 #include "ui/shared/DesktopSharedCanvas.h"
-#include "ui/ThemeColors.h" // overlay::warmAccent（T-071 橙收敛）
+#include "core/calendar/CalendarTheme.h" // T-103 外观主题 token（唯一取色口）
 #include "core/calendar/ChineseCalendar.h"
 
 #include <QFontMetrics>
@@ -121,6 +121,13 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
     }
 
     drawShadow(g, panel);
+    // T-103 外观主题：token 取色 + 用户透明度（20–100%）只缩放底板 alpha，
+    // 文字/图标恒不透明保可读性；毛玻璃开关与透明度正交（关玻璃=不模糊壁纸，
+    // 底板仍按透明度混色）
+    const CalendarThemeTokens tok = calendarThemeTokens(settings.appearanceTheme);
+    const QColor textMuted = [t = tok]() { QColor c = t.textSecondary; c.setAlpha(220); return c; }();
+    const qreal opacity =
+        std::clamp(settings.appearanceOpacity, 20, 100) / 100.0;
     const QPainterPath panelPath = roundedPath(QRectF(panel), 8);
     g->save();
     g->setClipPath(panelPath);
@@ -128,16 +135,20 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
         const QImage bg = m_wallpaper.blurredWallpaper();
         if (!bg.isNull())
             g->drawImage(0, 0, bg);
-        g->fillRect(panel, QColor(6, 6, 14, 182));
+        QColor tint = tok.panelTint;
+        tint.setAlpha(qRound(tok.panelTintBaseAlpha * opacity));
+        g->fillRect(panel, tint);
         QLinearGradient grad(panel.left(), panel.top(), panel.left(),
                              panel.top() + std::min(220, panel.height()));
-        grad.setColorAt(0.0, QColor(0, 0, 0, 70));
+        grad.setColorAt(0.0, QColor(0, 0, 0, qRound(70 * opacity)));
         grad.setColorAt(1.0, QColor(0, 0, 0, 0));
         g->fillRect(QRectF(panel.left(), panel.top(), panel.width(),
                            std::min(220, panel.height())),
                     grad);
     } else {
-        g->fillRect(panel, QColor(22, 24, 32, 255));
+        QColor solid = tok.panelSolid;
+        solid.setAlpha(qRound(255 * opacity));
+        g->fillRect(panel, solid);
     }
     g->restore();
 
@@ -175,18 +186,18 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             const qreal dateTextW = fm.horizontalAdvance(QString::number(date.day()));
             const QPointF datePos(cell.left() + 8, cell.top() + 3);
             drawShadowText(g, QString::number(date.day()), dateFont,
-                           QColor(246, 246, 246, 255), datePos);
+                           tok.textPrimary, datePos);
             qreal rowTextW = dateTextW; // 日期行已占宽（农历/记录标识顺次排布）
             if (!label.text.isEmpty()) {
-                QColor lc(188, 188, 188, 255);
+                QColor lc = tok.textSecondary;
                 switch (label.kind) {
-                    case DayLabelKind::SolarTerm: lc = QColor(112, 214, 138, 255); break;
+                    case DayLabelKind::SolarTerm: lc = tok.solarTerm; break;
                     case DayLabelKind::Holiday:
-                        lc = overlay::warmAccent(); // T-071 收编（日历家族暖强调，见 ThemeColors.h）
+                        lc = tok.accentWarm; // T-071 暖强调家族（T-103 起随主题）
                         lc.setAlpha(255);
                         break;
-                    case DayLabelKind::LunarMonth: lc = QColor(214, 214, 214, 255); break;
-                    default: lc = QColor(188, 188, 188, 255); break;
+                    case DayLabelKind::LunarMonth: lc = tok.textWeekHeader; break;
+                    default: lc = tok.textSecondary; break;
                 }
                 // 农历字号更小，顶锚点再下移 3px 使两行文字基线近似对齐
                 //（与 drawShadowText 顶锚语义配套）
@@ -200,7 +211,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             // 摘要/节日家族强调色，锚点下移 3px 与农历基线对齐
             if (digests.daily.contains(date)) {
                 drawShadowText(g, QStringLiteral("有记录"), lunarFont,
-                               overlay::warmAccent(),
+                               tok.accentWarm,
                                datePos + QPointF(rowTextW + 6, 3),
                                cell.right() - (datePos.x() + rowTextW + 6) - 4);
             }
@@ -243,7 +254,11 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                             break;
                         }
                         const TodoVisualState st = todoVisualState(t, date, today, nowT);
-                        QColor c = todoStateColor(st);
+                        // T-103：等待态文字随主题（浅色主题白字不可读），
+                        // 完成/超时绿红语义色保持通用
+                        QColor c = (st == TodoVisualState::Waiting)
+                                       ? QColor(tok.todoWaiting)
+                                       : todoStateColor(st);
                         c.setAlpha(255);
                         drawShadowTextInRect(
                             g, txt, f, c, QRectF(cell.left() + 8, ey, wrapW, lines * lineH),
@@ -253,7 +268,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                     if (overflow || i < tasks.size()) {
                         // 还有条目没画下 → 末行右侧省略号（灰，弱化不抢色）
                         drawShadowTextInRect(g, QStringLiteral("…"), eventFont,
-                                             QColor(150, 150, 150, 220),
+                                             textMuted,
                                              QRectF(cell.right() - 22, cell.bottom() - lineH,
                                                     20, lineH),
                                              Qt::AlignRight | Qt::AlignVCenter);
@@ -274,7 +289,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
 
     // 网格线
     {
-        QPen line(QColor(255, 255, 255, 30), 1);
+        QPen line(tok.gridLine, 1);
         g->setPen(line);
         for (int c = 1; c < 7; ++c) {
             const qreal x = layout.gridContent.left() + c * layout.cellWidth;
@@ -302,7 +317,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             const QRectF col(layout.gridContent.left() + c * layout.cellWidth,
                              layout.weekHeader.top() + 3, layout.cellWidth,
                              layout.kWeekHeaderHeight);
-            drawShadowTextInRect(g, text, weekHeaderFont, QColor(226, 226, 226, 255), col,
+            drawShadowTextInRect(g, text, weekHeaderFont, tok.textWeekHeader, col,
                                  Qt::AlignHCenter | Qt::AlignTop);
         }
     }
@@ -318,7 +333,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                              layout.gridContent.top() + r * layout.cellHeight,
                              layout.kWeekNumberWidth, layout.cellHeight);
             const bool isCurrent = week == currentWeek;
-            const QColor wc = isCurrent ? QColor(238, 160, 58, 255) : QColor(176, 176, 176, 255);
+            const QColor wc = isCurrent ? QColor(tok.accentBar) : QColor(tok.textSecondary);
             if (settings.showWeekNumbers) {
                 const qreal w = nfm.horizontalAdvance(QString::number(week));
                 drawShadowText(g, QString::number(week), weekFont, wc,
@@ -327,7 +342,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             if (isCurrent) {
                 g->fillRect(QRectF(cell.left() + 3, cell.top() + cell.height() / 3.0, 3,
                                    std::max<qreal>(10, cell.height() / 3.0)),
-                            QColor(240, 150, 40, 235));
+                            tok.accentBar);
             }
         }
     }
@@ -339,7 +354,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
         const qreal w = tfm.horizontalAdvance(title);
         const qreal tx = panel.left() + (panel.width() - w) / 2.0;
         const qreal ty = panel.top() + (layout.kTitleHeight - tfm.height()) / 2.0;
-        drawShadowText(g, title, titleFont, QColor(250, 250, 250, 255), QPointF(tx, ty));
+        drawShadowText(g, title, titleFont, tok.textPrimary, QPointF(tx, ty));
     }
 
     // 月报链接（头部左上角留白区，T-067）：有月报才绘制；悬停底色同头部
@@ -351,7 +366,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             g->fillPath(roundedPath(QRectF(r.adjusted(-1, -1, 1, 1)), 4),
                         QColor(255, 255, 255, 34));
         drawShadowTextInRect(g, QStringLiteral("%1月工作摘要»").arg(month), pillFont,
-                             hov ? QColor(120, 200, 255, 255) : QColor(158, 210, 255, 225),
+                             hov ? tok.linkHover : tok.link,
                              QRectF(r), Qt::AlignLeft | Qt::AlignVCenter);
     }
 
@@ -376,13 +391,13 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
         if (!hint.isEmpty()) {
             const QRect pillRect = layout.guidePill;
             const QPainterPath pill = roundedPath(QRectF(pillRect), 8);
-            g->fillPath(pill, QColor(18, 20, 26, 225));
-            g->setPen(QPen(QColor(255, 255, 255, 52), 1));
+            g->fillPath(pill, tok.pillBg);
+            g->setPen(QPen(tok.pillBorder, 1));
             g->setBrush(Qt::NoBrush);
             g->drawPath(pill);
             const QFontMetrics &pfm = fontMetricsFor(pillFont);
             const qreal w = pfm.horizontalAdvance(hint);
-            drawShadowText(g, hint, pillFont, QColor(240, 240, 240, 255),
+            drawShadowText(g, hint, pillFont, tok.pillText,
                            QPointF(pillRect.left() + (pillRect.width() - w) / 2.0,
                                    pillRect.top() + (pillRect.height() - pfm.height()) / 2.0));
         }

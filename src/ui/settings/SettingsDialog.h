@@ -14,6 +14,7 @@ class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QSlider;
 class QSpinBox;
 class QStackedWidget;
 class QToolButton;
@@ -119,6 +120,9 @@ private:
     ToggleSwitch *m_calListSwitch = nullptr;    // 显示日历清单（=hidden 取反）
     QSpinBox *m_calFontSpin = nullptr;          // 字号 70-160%
     QSpinBox *m_calRemindSpin = nullptr;        // 代办提醒全局默认提前量（分钟，0=不提醒）
+    QComboBox *m_calThemeCombo = nullptr;       // 配色方案（T-103 外观：墨玉/曜石/云白/暖沙）
+    QSlider *m_calOpacitySlider = nullptr;      // 底板不透明度 20-100%（T-103 外观）
+    QLabel *m_calOpacityLabel = nullptr;        // 透明度当前值标签
 };
 
 } // namespace goodybox
