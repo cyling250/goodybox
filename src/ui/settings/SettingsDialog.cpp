@@ -46,7 +46,13 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
 {
     setWindowTitle("GoodyBox 设置");
     setMinimumSize(880, 600);
-    resize(920, 660);
+    // 尺寸随主屏可用区域自适应（T-098 用户反馈：固定 920×660 在 150% DPI
+    // 高分屏上对桌面日历/快捷键等长页面偏紧，页面滚动条频繁出现）：按可用
+    // 高度 ~86% / 宽度 ~72% 放宽，钳上限 1120×880、下限维持 920×660 设计
+    // 基准（物理小屏不受影响，最小尺寸兜底）
+    const QRect avail = QGuiApplication::primaryScreen()->availableGeometry();
+    resize(qBound(920, int(avail.width() * 0.72), 1120),
+           qBound(660, int(avail.height() * 0.86), 880));
     setObjectName("settingsDialog");
 
     // 主题化（跟随系统明暗）：P-022——自定义类一律 objectName ID 选择器；
