@@ -103,13 +103,7 @@ private:
     // 矩形等比重映射（物理 rect 相同而视觉占屏比变化）
     void onDprChanged();
     QPoint logicalPos(const QPoint &physical) const; // 物理 → Qt 逻辑
-    // 线程池壁纸成品回主线程（30s 定时器异步路径尾段）：装缓存 + 重绘（T-068）
-    void onWallpaperComputed(const QImage &img);
-    // 壁纸重算异步踢发（duty 启动即踢一次 + 30s 定时器 + 设置重载共用）：
-    // refreshNeeded 探测（签名未变免算）→ 线程池 computeBlurred → 回主线程
-    // adoptWallpaper（T-071：壁纸重算全链离主线程，渲染取图只回缓存）
-    void kickWallpaperRefresh();
-    void openEditor(const QDate &date, const QRect &cell); // 双击格子 → 当日代办面板
+        void openEditor(const QDate &date, const QRect &cell); // 双击格子 → 当日代办面板
     // 模态信息框（trackModal 托管，show 后再居中）
     void showInfo(const QString &title, const QString &text);
     // 悬停按语义目标重绘（P-063）：仅头部按钮下标/胶囊文案变化才 render
@@ -146,8 +140,6 @@ private:
     bool m_previewPending = false; // 节流补帧定时器在飞
     QPointer<QWidget> m_modalWidget;
     QTimer *m_clock = nullptr;
-    QTimer *m_wallpaperTimer = nullptr;
-    bool m_wallpaperBusy = false; // 壁纸线程池重算在飞（30s 定时器重入护栏，T-068）
     GlobalMouseHook *m_editorHook = nullptr; // 日程编辑器外点关闭兜底（随编辑器装卸）
     std::function<QString(int, int, int)> m_digestQuery; // Goody 查询槽转发（可空）
     std::function<QString(int, int)> m_monthlyQuery;

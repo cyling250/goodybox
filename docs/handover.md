@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-01 23:15（T-103 再追加 ✅——磨砂力度取中（轮廓可辨认）+「毛玻璃关=清晰透视桌面」双模式语义；几何排查对位无错；ctest 全绿 23:11 重链） · Agent_20261201201000
+> 最后更新：2026-12-01 23:4x（T-103 终案 ✅——删除毛玻璃特效只留透明度：纯透明直透真实桌面，CalendarRenderer/Panel/SettingsDialog 三处玻璃链路全拆（glassEffect 字段留 MCP 兼容），provider 类留收纳盒；ctest 全绿重链拉起） · Agent_20261201201000
 
 ## 项目快照
 
@@ -103,6 +103,17 @@
   仓库原管线都挂），make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境 resvg 兜底）
 - **相关坑**：P-096 ｜ 需求：对话委托（无独立需求单）｜ 本条自足
 
+### T-103 再追加（终案）：删除毛玻璃特效，只保留透明度（用户裁决）
+- **执行智能体**：Agent_20261201201000
+- **结果**：✅ 用户复验两轮后裁决：毛玻璃不是重点，删。①CalendarRenderer 毛玻璃分支
+  整链摘除（壁纸绘制/渐变罩/玻璃开关分支），渲染只剩「主题底板色 × 用户透明度」直接
+  透出真实桌面壁纸（画布=整屏物理像素与桌面 1:1 对位，左下红瓣如实透出）；②CalendarPanel
+  壁纸重算机器全拆（30s 定时器/线程池踢发/成品回装/忙碌护栏），CalendarRenderer 壁纸
+  转发三件套与成员摘除；③设置页「毛玻璃特效」卡删除（instantControls/commitSettings/成员
+  同步），CalendarSettings.glassEffect 字段保留（MCP calendar_settings 工具 schema 兼容，
+  渲染不再消费）；DesktopWallpaperProvider 类保留（收纳盒 BoxRenderer 仍用）。透明度滑杆
+  即「看清楚桌面」的唯一权威：100% 实底、20% 全透。ctest 全绿；23:4x 重链拉起
+- **相关坑**：— ｜ 需求：对话裁决 ｜ 本条自足
 ### T-100 追加：提醒设置下沉输入区 + 卡片胶囊改纯展示
 - **执行智能体**：Agent_20261201201000
 - **结果**：✅ 用户批注：卡片上的「全天/提醒」胶囊也改成在底部操作，行右键提醒菜单保留
@@ -115,28 +126,9 @@
   改 fromUtf8，21:26 重链拉起
 - **相关坑**：— ｜ 需求：对话批注（无独立需求单）｜ 本条自足
 
-### T-100 代办编辑下沉输入区 + 输入区两行改版 + 设置导航滚动条根修
-- **执行智能体**：Agent_20261201201000
-- **结果**：✅ 用户批注三项：①卡片只能建不能改——卡片只读化 + 右上 ✏ 编辑钮
-  （× 左邻）：点击回填标题/简介/时间到输入区（placeholder 转「正在编辑」+ 卡片
-  accent 描边），回车保存 = 同 id 原位替换（保序保勾选，时间变更才复位 notified，
-  等效删旧写新；AI 代决——用户原话「删除原有的待办」以原位更新落实，位置与完成
-  态不丢），Esc 取消（标题/简介控件与面板级三路），编辑行被删/滑走自动退编辑态；
-  ②输入区两行化——第一行标题（maxLength=10 硬限，与 AI 口径一致）+ 全天/定时 +
-  时分，第二行简介固定 4 行滚动块（DescEditor 类转正为输入区构件，浮层编辑器
-  openDescEditor/commitDescEditor 全链摘除，卡片简介区只读展示）；标题行与简介行
-  回车都确认、Shift+Enter 换行；面板 420→520（输入区 kInputBlockH=144）；③设置
-  页导航滚动条根修——nav QListWidget 只拿 sizeHint（~250px）而 QSS 条目实际
-  ~360px：`addWidget(m_nav,1)` 吃满纵向 + 纵向滚动条 AlwaysOff（7 固定分类永不
-  需滚）。附带：T-099 target 升级同步清空 involvedSessionIds + 三个钉死旧会话
-  文件层清理（桌面端 API 有 session_delete 但 UI 只露归档，用户批注不会删——
-  宿主目录会话本体 + projcache + involved 引用三处全清）。ctest 全绿；双目标
-  重链 20:05 拉起，活档 involved 全空验证
-- **相关坑**：— ｜ 需求：对话批注（无独立需求单）｜ 本条自足
-
-
 > 更早：T-101 → [handover/archive/tasks-101.md](handover/archive/tasks-101.md)
-> 更早：T-099 → [handover/archive/tasks-099.md](handover/archive/tasks-099.md)
+> 更早：T-100 → [handover/archive/tasks-100.md](handover/archive/tasks-100.md)
+> ｜ T-099 → [handover/archive/tasks-099.md](handover/archive/tasks-099.md)
 > 更早：T-097~T-098 → [handover/archive/tasks-097-098.md](handover/archive/tasks-097-098.md)
 > ｜ T-095~T-096 → [handover/archive/tasks-095-096.md](handover/archive/tasks-095-096.md)
 > ｜ T-093~T-094 → [handover/archive/tasks-093-094.md](handover/archive/tasks-093-094.md)
@@ -437,6 +429,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 23:4x | Agent_20261201201000 / 历史(T-103 再追加终案) / ui(CalendarRenderer 玻璃分支摘除+CalendarPanel 壁纸机器全拆+SettingsDialog 毛玻璃卡删除) / 本机(重链拉起) / git(本笔提交推送) | T-103 终案：删毛玻璃特效只留透明度（纯透明直透桌面；glassEffect 字段留 MCP 兼容不消费；provider 类留收纳盒） | ctest 全绿 |
 | 2026-12-01 23:10 | Agent_20261201201000 / ui(DesktopWallpaperProvider 强模糊降饱和提亮) / core(CalendarTheme 曜石→松烟+obsidian 别名) / tests(别名断言) / 本机(23:10 重链拉起) / git(本笔提交推送) | T-103 追加：毛玻璃对齐 Fluent acrylic 配方（强模糊+降饱和提亮，脏斑→色雾）+ 曜石重铸松烟（Everforest） | ctest 全绿；新旧配方对照图验证 |
 | 2026-12-01 22:45 | Agent_20261201201000 | 头部 / 历史任务(T-103) / 台账 / core(CalendarSettings 新键+CalendarTheme 新模块+CMake) / ui(CalendarRenderer token 化+SettingsDialog 外观组) / tests(+calendar_settings_appearance) / 本机(22:41 重链拉起) / git(本笔提交推送) | T-103 桌面日历外观设置：四套配色方案（墨玉/曜石/云白/暖沙）+ 底板透明度滑杆（只降底板文字不透明），即时生效；旧档缺键观感不变 | ctest 94 全绿；用户数据与默认观感无损 |
 | 2026-12-01 22:10 | Agent_20261201201000 | 头部 / 历史任务(T-102) / 踩坑记录(P-096) / 台账 / resources(app_icon.svg 新 logo) / packaging(GoodyBox.ico 7 帧重出) / scripts(make_ico.py resvg 回退) / 本机(22:10 重链拉起) / git(本笔提交推送) | T-102 新 Logo「开盒惊喜」+ 图标管线 resvg 回退（Edge headless 本机静默失效） | ctest 全绿；7 帧 ico 校验过；B 方案 SVG 留档可切换 |

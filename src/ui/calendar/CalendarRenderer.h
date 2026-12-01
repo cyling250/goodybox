@@ -10,7 +10,6 @@
 #include "core/calendar/CalendarLayout.h"
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTaskStore.h"
-#include "ui/shared/DesktopWallpaperProvider.h"
 
 class QPainter;
 
@@ -49,14 +48,6 @@ public:
                           const QPoint &hover, const QString &hoverHint, bool adjusting,
                           const CalendarDigestView &digests = CalendarDigestView());
 
-    // T-068 异步壁纸三件套：尺寸查询（线程池任务入参）/ 是否需重算（签名未变
-    // 免算）/ 主线程收成品。重算本体 DesktopWallpaperProvider::computeBlurred
-    // 是静态函数，由面板经线程池调度（T-071：同步 refresh 已删，重算一律
-    // 走宿主 kick 的异步池路径，渲染取图只回缓存）
-    QSize wallpaperSize() const { return m_wallpaper.canvasSize(); }
-    bool wallpaperRefreshNeeded() { return m_wallpaper.refreshNeeded(); }
-    void adoptWallpaper(const QImage &img) { m_wallpaper.adoptFrom(img); }
-
 private:
     // C# 字号是磅值（96dpi 下 px = pt*4/3），画布为物理像素，再乘 DPR 折算（缓存）
     QFont font(qreal pointSize, bool bold = false) const;
@@ -85,7 +76,6 @@ private:
     // qrc 加载并转 ARGB32_Premultiplied，失败返回空图
     static QImage loadAsset(const QString &qrcPath);
 
-    DesktopWallpaperProvider m_wallpaper;
     QImage m_cellBg;
     QImage m_cellBgDark;
     QImage m_breakBg;

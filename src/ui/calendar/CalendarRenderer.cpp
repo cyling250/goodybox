@@ -15,8 +15,7 @@
 namespace goodybox {
 
 CalendarRenderer::CalendarRenderer(int width, int height, qreal dpr)
-    : m_wallpaper(width, height)
-    , m_width(width)
+    : m_width(width)
     , m_height(height)
     , m_dpr(dpr)
 {
@@ -121,36 +120,16 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
     }
 
     drawShadow(g, panel);
-    // T-103 外观主题：token 取色 + 用户透明度（20–100%）只缩放底板 alpha，
-    // 文字/图标恒不透明保可读性；毛玻璃开关与透明度正交（关玻璃=不模糊壁纸，
-    // 底板仍按透明度混色）
+    // T-103 终案（用户裁决删毛玻璃）：纯透明度模式——底板色 × 用户透明度，
+    // 透明区直接透出真实桌面壁纸（画布与屏幕 1:1 对位，文字/图标恒不透明）
     const CalendarThemeTokens tok = calendarThemeTokens(settings.appearanceTheme);
     const QColor textMuted = [t = tok]() { QColor c = t.textSecondary; c.setAlpha(220); return c; }();
     const qreal opacity =
         std::clamp(settings.appearanceOpacity, 20, 100) / 100.0;
     const QPainterPath panelPath = roundedPath(QRectF(panel), 8);
-    g->save();
-    g->setClipPath(panelPath);
-    if (settings.glassEffect) {
-        const QImage bg = m_wallpaper.blurredWallpaper();
-        if (!bg.isNull())
-            g->drawImage(0, 0, bg);
-        QColor tint = tok.panelTint;
-        tint.setAlpha(qRound(tok.panelTintBaseAlpha * opacity));
-        g->fillRect(panel, tint);
-        QLinearGradient grad(panel.left(), panel.top(), panel.left(),
-                             panel.top() + std::min(220, panel.height()));
-        grad.setColorAt(0.0, QColor(0, 0, 0, qRound(70 * opacity)));
-        grad.setColorAt(1.0, QColor(0, 0, 0, 0));
-        g->fillRect(QRectF(panel.left(), panel.top(), panel.width(),
-                           std::min(220, panel.height())),
-                    grad);
-    } else {
-        QColor solid = tok.panelSolid;
-        solid.setAlpha(qRound(255 * opacity));
-        g->fillRect(panel, solid);
-    }
-    g->restore();
+    QColor panelColor = tok.panelSolid;
+    panelColor.setAlpha(qRound(255 * opacity));
+    g->fillPath(panelPath, panelColor);
 
     const float scale = std::clamp(settings.fontScale, 70, 160) / 100.0f;
     const QFont dateFont = font(11.0f * scale);

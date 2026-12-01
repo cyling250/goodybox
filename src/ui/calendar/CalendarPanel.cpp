@@ -77,7 +77,6 @@ void CalendarPanel::onDprChanged()
     const QRect screen = m_surface->screenPhysical();
     m_renderer = std::make_unique<CalendarRenderer>(screen.width(), screen.height(),
                                                     newDpr);
-    kickWallpaperRefresh(); // 壁纸缓存随旧 renderer 丢失
     clampSettings(); // savedDpr→curDpr 等比换算 + 归属屏重解析 + 屏内钳制（内部落盘）
     render();
 }
@@ -113,7 +112,6 @@ void CalendarPanel::onScreenLayoutChanged()
     m_settings.height = int(std::max<qint64>(420, oldRect.height() * target.height() / oh));
     clampSettings(); // 归属屏重解析 + 屏内钳制（m_screenNative 刷新）
     m_settings.save();
-    kickWallpaperRefresh(); // 归属屏可能换了：毛玻璃壁纸按新屏重算（异步）
     render();
 }
 
@@ -156,55 +154,12 @@ void CalendarPanel::onDutyStarted()
         connect(m_clock, &QTimer::timeout, this, &CalendarPanel::tickClock);
     }
     m_clock->start();
-    if (!m_wallpaperTimer) {
-        m_wallpaperTimer = new QTimer(this);
-        m_wallpaperTimer->setInterval(30000);
-        connect(m_wallpaperTimer, &QTimer::timeout, this,
-                [this] { kickWallpaperRefresh(); });
-    }
-    m_wallpaperTimer->start();
-    kickWallpaperRefresh(); // duty 启动即踢一次（冷启动首帧异步取壁纸，
-                            // 渲染取图只回缓存，不再同步重算——T-071）
-}
-
-// 壁纸重算异步踢发（T-068 定时器体抽方法 + T-071 duty 启动/设置重载共用）：
-// 重算（磁盘整图解码 + 两遍盒模糊，100~200ms 级）全链离主线程——主线程挂着
-// WH_MOUSE_LL/WH_KEYBOARD_LL 低级钩子，主线程停摆=全系统鼠标排队；签名未变时
-// refreshNeeded 内部已续时基免算，只有真换壁纸才进线程池
-void CalendarPanel::kickWallpaperRefresh()
-{
-    if (!m_renderer || m_wallpaperBusy)
-        return;
-    if (!m_renderer->wallpaperRefreshNeeded())
-        return;
-    m_wallpaperBusy = true;
-    const QSize sz = m_renderer->wallpaperSize();
-    QPointer<CalendarPanel> self(this);
-    QThreadPool::globalInstance()->start([self, sz] {
-        const QImage img = DesktopWallpaperProvider::computeBlurred(sz.width(), sz.height());
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, img] {
-            if (self)
-                self->onWallpaperComputed(img);
-        }, Qt::QueuedConnection);
-    });
-}
-
-// 线程池壁纸成品回主线程：装缓存并整帧重绘（30s 定时器异步路径的尾段）
-void CalendarPanel::onWallpaperComputed(const QImage &img)
-{
-    m_wallpaperBusy = false;
-    if (img.isNull() || !m_renderer)
-        return;
-    m_renderer->adoptWallpaper(img);
-    render();
 }
 
 void CalendarPanel::onDutyStopped()
 {
     if (m_clock)
         m_clock->stop();
-    if (m_wallpaperTimer)
-        m_wallpaperTimer->stop();
 }
 
 void CalendarPanel::clampSettings()
@@ -275,7 +230,6 @@ void CalendarPanel::reloadSettings()
     m_settings = CalendarSettings::load();
     m_store = CalendarTaskStore::load();
     clampSettings();
-    kickWallpaperRefresh(); // T-071：同步 refresh 已删，重载走异步踢发
     render();
 }
 

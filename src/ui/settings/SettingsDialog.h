@@ -115,7 +115,6 @@ private:
     ToggleSwitch *m_calLunarSwitch = nullptr;   // 显示农历 / 节气 / 节日
     ToggleSwitch *m_calWeekNumSwitch = nullptr; // 显示周数
     ToggleSwitch *m_calEventsSwitch = nullptr;  // 显示日程内容
-    ToggleSwitch *m_calGlassSwitch = nullptr;   // 毛玻璃特效
     ToggleSwitch *m_calGuideSwitch = nullptr;   // 显示首次使用提示
     ToggleSwitch *m_calListSwitch = nullptr;    // 显示日历清单（=hidden 取反）
     QSpinBox *m_calFontSpin = nullptr;          // 字号 70-160%

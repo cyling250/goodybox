@@ -135,7 +135,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     const std::initializer_list<QWidget *> instantControls = {
         m_formatCombo, m_urlEdit, m_keyEdit, m_modelEdit, m_domainEdit, m_termsEdit,
         m_dirEdit, m_monEnabledSwitch, m_monOcrSwitch, m_monIdleSpin, m_monRetentionSpin,
-        m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch, m_calGlassSwitch,
+        m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch,
         m_calGuideSwitch, m_calListSwitch, m_calFontSpin, m_calRemindSpin,
         m_calThemeCombo, m_calOpacitySlider,
     };
@@ -219,8 +219,7 @@ void SettingsDialog::commitSettings()
     CalendarSettings cal = CalendarSettings::load();
     cal.showLunar = m_calLunarSwitch->isChecked();
     cal.showWeekNumbers = m_calWeekNumSwitch->isChecked();
-    cal.showEvents = m_calEventsSwitch->isChecked();
-    cal.glassEffect = m_calGlassSwitch->isChecked();
+    cal.showEvents = m_calEventsSwitch->isChecked();
     cal.showGuide = m_calGuideSwitch->isChecked();
     cal.hidden = !m_calListSwitch->isChecked();
     cal.fontScale = m_calFontSpin->value();
@@ -871,13 +870,6 @@ QWidget *SettingsDialog::buildCalendarPage()
     eventsCard->setTrailingWidget(m_calEventsSwitch);
     displayGroup->addCard(eventsCard);
 
-    auto *glassCard = new SettingCard(QStringLiteral("毛玻璃特效"),
-                                      QStringLiteral("开 = 磨砂模糊壁纸；关 = 清晰透视桌面壁纸"
-                                                     "（透明度滑杆两种模式都生效）"), page);
-    m_calGlassSwitch = new ToggleSwitch(glassCard);
-    m_calGlassSwitch->setChecked(cal.glassEffect);
-    glassCard->setTrailingWidget(m_calGlassSwitch);
-    displayGroup->addCard(glassCard);
 
     auto *listCard = new SettingCard(QStringLiteral("显示日历清单"),
                                      QStringLiteral("取消勾选即从桌面隐藏日历"), page);
