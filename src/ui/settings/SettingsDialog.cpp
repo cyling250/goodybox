@@ -872,7 +872,8 @@ QWidget *SettingsDialog::buildCalendarPage()
     displayGroup->addCard(eventsCard);
 
     auto *glassCard = new SettingCard(QStringLiteral("毛玻璃特效"),
-                                      QStringLiteral("模糊壁纸背景"), page);
+                                      QStringLiteral("开 = 磨砂模糊壁纸；关 = 清晰透视桌面壁纸"
+                                                     "（透明度滑杆两种模式都生效）"), page);
     m_calGlassSwitch = new ToggleSwitch(glassCard);
     m_calGlassSwitch->setChecked(cal.glassEffect);
     glassCard->setTrailingWidget(m_calGlassSwitch);

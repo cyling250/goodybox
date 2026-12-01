@@ -49,14 +49,14 @@ bool DesktopWallpaperProvider::refreshNeeded()
     return true;
 }
 
-// 完整重算（磁盘解码 → 铺排 → 1/8 降采样 → 降饱和提亮 → 三遍盒模糊 →
+// 完整重算（磁盘解码 → 铺排 → 1/6 降采样 → 降饱和 20% → 两遍盒模糊 →
 // 放大）。无共享状态，线程池可调——宿主 30s 定时器经线程池调用本函数，
 // 成品回主线程 adoptFrom 安装（T-068 停摆根治）
-// T-103 追加：旧配方（1/4 + 半径10×2遍）模糊力不足，壁纸大色块（如金瓣）
-// 糊不开，低透明度下成「不明意义脏斑」。对齐 Fluent acrylic 配方（强模糊
-// ~30px 等效 + 降饱和 + luminosity 提亮 + 色罩）：1/8 降采样 + 半径12×3遍
-// （等效全尺寸 ~288px 强模糊）+ 降饱和 30% + 提亮 6%，玻璃呈平滑色雾而非
-// 色斑（配方来源：Microsoft Learn「Acrylic material」/ Fluent 实现复刻）
+// T-103 追加两轮打磨：用户要的是「透明度=看清桌面」。磨砂模式力度取中——
+// 1/6 降采样 + 半径10×2遍（等效全尺寸 ~120px）：雕塑轮廓仍可辨认（对齐
+// DesktopCal 磨砂观感），又不至于糊成强色雾；降饱和 20% 压住壁纸强色块
+//（金瓣）在低透明度下的脏感。纯透明模式（毛玻璃开关关）不走本函数，
+// 直接透视真实壁纸
 QImage DesktopWallpaperProvider::computeBlurred(int width, int height, QString *pathOut)
 {
     const QString path = wallpaperPath();
@@ -69,25 +69,24 @@ QImage DesktopWallpaperProvider::computeBlurred(int width, int height, QString *
             src = QImage();
     }
     QImage composed = renderWallpaper(src, width, height);
-    const int sw = std::max(1, width / 8);
-    const int sh = std::max(1, height / 8);
+    const int sw = std::max(1, width / 6);
+    const int sh = std::max(1, height / 6);
     QImage small = composed.scaled(sw, sh, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                        .convertToFormat(QImage::Format_ARGB32);
     composed = QImage();
-    // 降饱和 30%（向亮度收敛）+ 提亮 6%：acrylic 的 desat/luminosity 简化式，
-    // 壁纸强色块在玻璃里化为柔和色雾
+    // 降饱和 20%：压住壁纸强色块在磨砂里的脏感（acrylic desat 步骤简化式）
     for (int y = 0; y < small.height(); ++y) {
         QRgb *row = reinterpret_cast<QRgb *>(small.scanLine(y));
         for (int x = 0; x < small.width(); ++x) {
             const QRgb px = row[x];
             const int lum = qGray(px);
-            const int r = std::min(255, (qRed(px) + (lum - qRed(px)) * 30 / 100) * 106 / 100);
-            const int gn = std::min(255, (qGreen(px) + (lum - qGreen(px)) * 30 / 100) * 106 / 100);
-            const int b = std::min(255, (qBlue(px) + (lum - qBlue(px)) * 30 / 100) * 106 / 100);
+            const int r = qRed(px) + (lum - qRed(px)) * 20 / 100;
+            const int gn = qGreen(px) + (lum - qGreen(px)) * 20 / 100;
+            const int b = qBlue(px) + (lum - qBlue(px)) * 20 / 100;
             row[x] = qRgba(r, gn, b, 255);
         }
     }
-    QImage blurred = boxBlur(small, 12, 3);
+    QImage blurred = boxBlur(small, 10, 2);
     return blurred.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                   .convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
