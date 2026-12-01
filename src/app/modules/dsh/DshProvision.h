@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QString>
+#include <optional>
 
 namespace goodybox {
 
@@ -45,6 +46,11 @@ public:
 
     // schedule.json v2 自举骨架
     static QJsonObject scheduleRegistrySkeleton();
+    // schedule.json 原始字节判定（ensureScheduledTasksOnDisk 抽纯，单测直测）：
+    // 空字节（文件不存在/空文件）→ 空表骨架；字节可解析但缺合法 unit 头
+    //（坏档/异构/截断，含 "{}"）→ nullopt（调用方本跳过不写：坏档不碰）；
+    // 合法 → 原样解析结果
+    static std::optional<QJsonObject> parseScheduleDoc(const QByteArray &raw);
     // 空任务表注入日报 cron 任务：返回是否注入。unit 头缺失（坏档/异构）
     // 或已有任何任务一律不动；scheduledAt = 下一整点（T-089 起全天每小时
     // 0 * * * *，本机时区即 Asia/Shanghai 口径），由 now 确定性推导，测试

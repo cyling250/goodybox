@@ -7,13 +7,6 @@
 #include "ui/ThemeColors.h" // overlay::warmAccent（T-071 橙收敛）
 #include "ui/theming/FluentTheme.h"
 
-#include <QtGlobal> // Q_OS_WIN（减少动态探测的分平台底座）
-#ifdef Q_OS_WIN
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h> // SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)
-#endif
-
 #include <QAccessible>
 #include <QAction>
 #include <QDateTime>
@@ -34,6 +27,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTimeEdit>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QVariantAnimation>
@@ -364,16 +358,10 @@ QString CalendarTodoPanel::displayTitle(int row) const
 
 bool CalendarTodoPanel::reducedMotion() const
 {
-    // 系统"减少动态"（Windows = 「在 Windows 中显示动画」关，SPI_GETCLIENTAREAANIMATION
-    // 为其权威开关）：全部动画直达终态，功能不阉割。Qt 6.8.3 的 QStyleHints
-    // 无对应属性，走 Win32 原生口径
-#ifdef Q_OS_WIN
-    BOOL enabled = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
-    return enabled == FALSE;
-#else
-    return false;
-#endif
+    // 系统"减少动态"（全部动画直达终态，功能不阉割）：口径已收编至
+    // FluentTheme::fluent::clientAreaAnimationEnabled() 单一出处
+    //（探测失败按允许动画，与 TranslateCard/OcrPanel 先例同口径）
+    return !fluent::clientAreaAnimationEnabled();
 }
 
 void CalendarTodoPanel::announce(const QString &msg)
@@ -419,9 +407,24 @@ void CalendarTodoPanel::confirmInput()
                              ? m_timeEdit->time().toString(QStringLiteral("HH:mm"))
                              : QString();
     const int remind = m_inputRemind;
+    // 空标题拦截的可见反馈：占位文案临时换提示 + errText 占位色，2s 后还原
+    //（announce 只达读屏，普通用户需要看得见的解释）
+    const auto showTitleRequired = [this] {
+        const QString ph = m_input->placeholderText();
+        const QString css = m_input->styleSheet();
+        const FluentTokens t = fluentTheme(systemSchemeDark());
+        m_input->setStyleSheet(css + QStringLiteral(
+            "QLineEdit#calendarTodoInput { placeholder-color: %1; }").arg(t.errText));
+        m_input->setPlaceholderText(QStringLiteral("标题不能为空"));
+        QTimer::singleShot(2000, m_input, [input = m_input, ph, css] {
+            input->setPlaceholderText(ph);
+            input->setStyleSheet(css);
+        });
+    };
     if (m_editingRow >= 0) {
         if (s.isEmpty()) {
             announce(QStringLiteral("标题不能为空，按 Esc 取消编辑"));
+            showTitleRequired();
             m_input->setFocus();
             return;
         }
@@ -444,8 +447,10 @@ void CalendarTodoPanel::confirmInput()
     if (s.isEmpty()) {
         if (desc.trimmed().isEmpty())
             requestClose(); // 全空回车 = 快速关闭
-        else
+        else {
             announce(QStringLiteral("标题不能为空"));
+            showTitleRequired();
+        }
         return;
     }
     mutateItems([&s, &desc, &time, remind](QVector<CalendarTaskItem> &items) {
@@ -1355,7 +1360,8 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                                  card.height() - kCardH);
             g.setFont(descFont);
             if (it.description.isEmpty()) {
-                g.setPen(QColor(t.textPrimary).darker(220));
+                // 占位引导文字：darker(160)≈#9F9F9F 对卡底 5.1:1（AA），原 darker(220) 仅 2.9:1 接近隐形
+                g.setPen(QColor(t.textPrimary).darker(160));
                 g.drawText(descArea.adjusted(0, 4, 0, -4),
                            Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
                            QStringLiteral("简介为空——点右上 ✏ 填写标题与简介"));

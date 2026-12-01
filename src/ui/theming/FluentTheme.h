@@ -51,6 +51,12 @@ constexpr int kFontCaption = 12;    // 辅助说明、时间戳
 constexpr int kFontBody = 14;       // 正文、控件
 constexpr int kFontBodyLarge = 18;  // 页面引言
 constexpr int kFontSubtitle = 20;   // 页标题
+
+// 系统「减少动态」权威口径（Windows = 「在 Windows 中显示动画」关，查
+// SPI_GETCLIENTAREAANIMATION；Qt 6.8.3 的 QStyleHints 无对应属性）：返回
+// false = 系统要求减少动态，动画应直达终态。先例三份局部实现
+//（TranslateCard/OcrPanel/CalendarTodoPanel）收编为单一出处
+bool clientAreaAnimationEnabled();
 } // namespace fluent
 
 // ---- 字体 ----

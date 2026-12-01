@@ -36,6 +36,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyleHints>
+#include <QTimer>
 #include <QUrl>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -406,15 +407,23 @@ QWidget *SettingsDialog::buildHotkeysPage()
         connect(btn, &HotkeyButton::keyChanged, page,
                 [this, name, btn](quint32 vk, quint32 mods) {
                     QString err;
+                    // 语义色与「测试连接」状态行同口径：失败红字（errText），
+                    // 成功/中性灰档（textTertiary）——原先统一灰档，失败与
+                    // 普通提示视觉权重相同，用户易漏看
+                    const FluentTokens t = fluentTheme(systemSchemeDark());
                     if (m_services && m_services->rebindHotKey(name, vk, mods, &err)) {
                         saveHotkeySetting(name, vk, mods); // 失败不落盘，绑定居旧键位
                         m_hotkeyStatus->setText(
                             QStringLiteral("已生效：%1").arg(btn->text()));
+                        m_hotkeyStatus->setStyleSheet(
+                            QStringLiteral("color: %1;").arg(t.textTertiary));
                     } else {
                         const auto before = m_hotkeyBefore.value(name);
                         btn->setKey(before.first, before.second); // 回显旧键位
                         m_hotkeyStatus->setText(
                             QStringLiteral("改键失败：%1").arg(err));
+                        m_hotkeyStatus->setStyleSheet(
+                            QStringLiteral("color: %1;").arg(t.errText));
                     }
                 });
         card->setTrailingWidget(btn);
@@ -453,9 +462,13 @@ QWidget *SettingsDialog::buildHotkeysPage()
                 failed << err;
             }
         }
+        // 语义色同「测试连接」状态行口径（部分失败红字，全成灰档）
+        const FluentTokens t = fluentTheme(systemSchemeDark());
         m_hotkeyStatus->setText(failed.isEmpty()
                                     ? QStringLiteral("已恢复默认键位")
                                     : QStringLiteral("部分失败：%1").arg(failed.join(QStringLiteral("；"))));
+        m_hotkeyStatus->setStyleSheet(
+            QStringLiteral("color: %1;").arg(failed.isEmpty() ? t.textTertiary : t.errText));
     });
     resetCard->setTrailingWidget(resetBtn);
     group->addCard(resetCard);
@@ -481,6 +494,11 @@ QWidget *SettingsDialog::buildHotkeysPage()
     statusLay->addWidget(engineStatusLabel);
     auto *statusRefreshBtn = new QPushButton(QStringLiteral("刷新"), statusRow);
     connect(statusRefreshBtn, &QPushButton::clicked, statusRow, refreshEngineStatus);
+    // 重建索引是分钟级后台操作：状态行 1s 轮询与搜索框底部的实时状态对齐
+    //（引擎状态 = 进程内字符串读取，代价可忽略）
+    auto *statusTimer = new QTimer(statusRow);
+    connect(statusTimer, &QTimer::timeout, statusRow, refreshEngineStatus);
+    statusTimer->start(1000);
     statusLay->addWidget(statusRefreshBtn);
     statusCard->setTrailingWidget(statusRow);
     searchGroup->addCard(statusCard);
@@ -761,7 +779,7 @@ QWidget *SettingsDialog::buildMonitorPage()
     // 正斜杠形式，记事本/资源管理器均可识别）
     lay->addWidget(makeHint(QStringLiteral(
         "日志位置：%1/<日期>/（JSONL 文本，可用记事本打开）。\n"
-        "托盘菜单可一键启停。")
+        "监控启停开关即本页顶部开关。")
         .arg(Paths::monitorDir())));
     lay->addStretch();
     return page;

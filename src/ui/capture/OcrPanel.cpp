@@ -23,10 +23,6 @@
 #include <QClipboard>
 #include <QTimer>
 
-#ifdef Q_OS_WIN
-#include <windows.h> // SPI_GETCLIENTAREAANIMATION（系统"关闭动画效果"检查）
-#endif
-
 namespace goodybox {
 
 namespace {
@@ -42,18 +38,6 @@ QString editSheet(const QString &textColor, const QString &bg, const QString &bo
         "  border-radius: 4px; padding: 4px; font-size: 13px; }"
         "QTextEdit:focus { border-color: %4; }").arg(textColor, bg, border, focusBorder);
 }
-
-#ifdef Q_OS_WIN
-// 系统"关闭动画效果"（辅助功能：在窗口内显示动画元素）关闭时跳过入场淡入；
-// 查询失败按开启处理——宁可照常淡入，不因误判把面板卡在半透明
-bool clientAreaAnimationEnabled()
-{
-    BOOL enabled = TRUE;
-    if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
-        return true;
-    return enabled != FALSE;
-}
-#endif
 
 } // namespace
 
@@ -304,10 +288,9 @@ void OcrPanel::setBusy(bool busy)
 // 渲染开销。只动 opacity，不阻塞交互；系统"关闭动画效果"时整体跳过
 void OcrPanel::startFadeIn()
 {
-#ifdef Q_OS_WIN
-    if (!clientAreaAnimationEnabled())
+    // 口径收编至 FluentTheme（探测失败按允许动画，与原局部实现逐字同语义）
+    if (!fluent::clientAreaAnimationEnabled())
         return;
-#endif
     if (m_fadeAnim) {
         // 快速重复打开时掐掉上一轮：运行中 stop() 同步触发 finished 槽
         //（撤 effect + deleteLater + 指针清空），已停止则手动补清理

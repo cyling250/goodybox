@@ -12,6 +12,9 @@
 
 #include <QtTest/QtTest>
 
+#include <cstring>
+#include <cwchar>
+#include <functional>
 #include <memory>
 #include <vector>
 #include "core/annotation/AnnotationCanvas.h"
@@ -50,7 +53,9 @@
 #include "ui/capture/OutputController.h" // 保存默认文件名纯逻辑用例
 #include "core/search/FileIndex.h"       // T-093 全盘秒搜域逻辑
 #include "core/search/SearchQuery.h"
+#include "core/search/SearchEngine.h"    // 批 2：reconcileVolumes 纯函数直测
 #include "core/search/SnapshotSearcher.h"
+#include "core/search/UsnJournal.h"      // 批 1：usn_detail 解析纯函数直测
 
 #include <QDir>
 #include <QFile>
@@ -1337,7 +1342,8 @@ private slots:
     {
         if (!qr::available())
             QSKIP("zxing-cpp 未安装（tools/zxing 缺失），跳过");
-        QImage img(QStringLiteral("fixtures/qr_test.png"));
+        QImage img(QCoreApplication::applicationDirPath()
+                   + QStringLiteral("/fixtures/qr_test.png"));
         QVERIFY(!img.isNull());
         const QStringList codes = qr::scan(img);
         QCOMPARE(codes.size(), 1);
@@ -3419,6 +3425,1259 @@ private slots:
         // vk 越界回退默认
         s.setPinHotKey(0x00FF, 0);
         QCOMPARE(s.pinHotKeyVk(), 0x72u);
+    }
+
+    // ============================================================
+    // /optimize 批 1：测试保护网（USN 解析纯函数 / 查询与路径口径 /
+    // 热键矩阵 / 托管任务升级 / 调度顺序 / 主题 token 完整性）
+    // ============================================================
+
+    // 守护 parseRecord 双布局解析：V4 形与经典 V2 的字段抽取、FRN 低 48 位
+    // 掩码、end 紧贴缓冲尾边界，以及全部拒绝分支
+    void usn_parse_record_layouts()
+    {
+        auto putU16 = [](quint8 *p, quint16 v) { memcpy(p, &v, sizeof(v)); };
+        auto putU32 = [](quint8 *p, quint32 v) { memcpy(p, &v, sizeof(v)); };
+        auto putU64 = [](quint8 *p, quint64 v) { memcpy(p, &v, sizeof(v)); };
+
+        // V4 形（FileNameOffset@58 == 60）：rl=80，名字恰好顶到缓冲尾
+        std::vector<quint8> v4(80, 0);
+        putU32(v4.data(), 80);                        // RecordLength@0
+        putU64(v4.data() + 8, 0xABC1000000000065ULL); // FRN@8（高 16 位序号非零）
+        putU64(v4.data() + 16, 0x0005000000000005ULL); // parent@16（低 48 位=5）
+        putU32(v4.data() + 40, 0x00000100);           // reason@40（FileCreate）
+        putU32(v4.data() + 52, 0x20);                 // attrs@52
+        putU16(v4.data() + 56, 20);                   // nameLen@56（字节数）
+        putU16(v4.data() + 58, 60);                   // FileNameOffset@58 == 60 → V4
+        memcpy(v4.data() + 60, L"report.txt", 20);    // name@60
+        usn_detail::ParsedRecord r;
+        // end 恰好等于 p+rl：紧贴缓冲尾的正常记录
+        QVERIFY(usn_detail::parseRecord(v4.data(), v4.data() + v4.size(), r));
+        QCOMPARE(r.frn, quint64(0x65)); // 低 48 位掩码后 = 101
+        QCOMPARE(r.parent, quint64(5));
+        QCOMPARE(r.reason, quint32(0x00000100));
+        QCOMPARE(r.attrs, quint32(0x20));
+        QCOMPARE(r.nameLen, 10);
+        QCOMPARE(QString::fromWCharArray(r.name, r.nameLen),
+                 QStringLiteral("report.txt"));
+
+        // 经典 V2（FRN@12/parent@20/reason@44/attrs@56/nameLen@60/nameOff@62）
+        std::vector<quint8> v2(74, 0);
+        putU32(v2.data(), 74);
+        putU64(v2.data() + 12, 0x7FFF0000000000C8ULL); // FRN@12（低 48 位=200）
+        putU64(v2.data() + 20, 0x0001000000000064ULL); // parent@20（低 48 位=100）
+        putU32(v2.data() + 44, 0x00002000);            // reason@44（RenameNewName）
+        putU32(v2.data() + 56, 0x10);                  // attrs@56（目录）
+        putU16(v2.data() + 60, 10);                    // nameLen@60（字节数）
+        putU16(v2.data() + 62, 64);                    // nameOff@62
+        memcpy(v2.data() + 64, L"notes", 10);          // name@nameOff
+        QVERIFY(usn_detail::parseRecord(v2.data(), v2.data() + v2.size(), r));
+        QCOMPARE(r.frn, quint64(0xC8));
+        QCOMPARE(r.parent, quint64(0x64));
+        QCOMPARE(r.reason, quint32(0x00002000));
+        QCOMPARE(r.attrs, quint32(0x10));
+        QCOMPARE(r.nameLen, 5);
+        QCOMPARE(QString::fromWCharArray(r.name, r.nameLen), QStringLiteral("notes"));
+
+        // 拒绝：缓冲不足 60 字节
+        QVERIFY(!usn_detail::parseRecord(v4.data(), v4.data() + 59, r));
+        // 拒绝：rl < 60
+        putU32(v4.data(), 59);
+        QVERIFY(!usn_detail::parseRecord(v4.data(), v4.data() + v4.size(), r));
+        // 拒绝：p + rl 越过 end
+        putU32(v4.data(), 200);
+        QVERIFY(!usn_detail::parseRecord(v4.data(), v4.data() + v4.size(), r));
+        putU32(v4.data(), 80); // 恢复
+        // 拒绝：nameLen == 0
+        putU16(v4.data() + 56, 0);
+        QVERIFY(!usn_detail::parseRecord(v4.data(), v4.data() + v4.size(), r));
+        // 拒绝：名字越出记录长度（60 + 24 > 80）
+        putU16(v4.data() + 56, 24);
+        QVERIFY(!usn_detail::parseRecord(v4.data(), v4.data() + v4.size(), r));
+    }
+
+    // 守护 applyUsaFixups：USA 校验值换回真实数据的原地修复与全部拒绝分支
+    void usn_apply_usa_fixups()
+    {
+        auto putU16 = [](quint8 *p, quint16 v) { memcpy(p, &v, sizeof(v)); };
+        auto tailU16 = [](std::vector<quint8> &rec, quint32 off) {
+            quint16 v = 0;
+            memcpy(&v, rec.data() + off, 2);
+            return v;
+        };
+        // 1024 字节 = 2 扇区：usaOffset=0x30、usaCount=3、USA=[3,0xAAAA,0xBBBB]，
+        // 两扇区尾（偏移 510/1022）预置 USA[0]=3
+        auto makeRec = [&putU16](quint16 tail0, quint16 tail1) {
+            std::vector<quint8> rec(1024, 0);
+            memcpy(rec.data(), "FILE", 4);      // 签名 'FILE'
+            putU16(rec.data() + 4, 0x30);       // usaOffset@4
+            putU16(rec.data() + 6, 3);          // usaCount@6
+            putU16(rec.data() + 0x30, 3);       // USA[0] 校验值
+            putU16(rec.data() + 0x32, 0xAAAA);  // USA[1] → 扇区 1 真值
+            putU16(rec.data() + 0x34, 0xBBBB);  // USA[2] → 扇区 2 真值
+            putU16(rec.data() + 510, tail0);
+            putU16(rec.data() + 1022, tail1);
+            return rec;
+        };
+
+        auto rec = makeRec(3, 3);
+        QVERIFY(usn_detail::applyUsaFixups(rec.data(), quint32(rec.size())));
+        QCOMPARE(tailU16(rec, 510), quint16(0xAAAA)); // 扇区尾换回真实数据
+        QCOMPARE(tailU16(rec, 1022), quint16(0xBBBB));
+
+        // 拒绝：签名错
+        auto bad = makeRec(3, 3);
+        memcpy(bad.data(), "FILO", 4);
+        QVERIFY(!usn_detail::applyUsaFixups(bad.data(), quint32(bad.size())));
+        // 拒绝：usaOffset < 48
+        bad = makeRec(3, 3);
+        putU16(bad.data() + 4, 32);
+        QVERIFY(!usn_detail::applyUsaFixups(bad.data(), quint32(bad.size())));
+        // 拒绝：usaCount 与 recLen/512 不符（1024 字节需 3）
+        bad = makeRec(3, 3);
+        putU16(bad.data() + 6, 2);
+        QVERIFY(!usn_detail::applyUsaFixups(bad.data(), quint32(bad.size())));
+        // 拒绝：扇区尾陈旧（≠USA[0]）
+        bad = makeRec(4, 3);
+        QVERIFY(!usn_detail::applyUsaFixups(bad.data(), quint32(bad.size())));
+    }
+
+    // 守护 parseDataRuns：多 run 解析（长度字段 1–2 字节、负偏移单字节
+    // 0xFF 符号扩展为 -1 使 LCN 递减）与全部拒绝分支
+    void usn_parse_data_runs()
+    {
+        auto putU16 = [](quint8 *p, quint16 v) { memcpy(p, &v, sizeof(v)); };
+        // 属性缓冲 64 字节：偏移 0x20 处放 u16 runlist 偏移，其后跟 runlist
+        //（runlist 起点取 0x24，避开 0x20-0x21 的偏移字段本身）
+        auto makeAttr = [&putU16](quint16 runListOffset) {
+            std::vector<quint8> attr(64, 0);
+            putU16(attr.data() + 0x20, runListOffset);
+            return attr;
+        };
+
+        // 两个 run：[1,1]=+5 簇@LCN2；[2,1]=256 簇、偏移单字节 0xFF → 符号
+        // 扩展为 -1 → LCN 递减到 1
+        auto attr = makeAttr(0x24);
+        attr[0x24] = 0x11;          // 头字节：lenBytes=1, offBytes=1
+        attr[0x25] = 5;             // clusters
+        attr[0x26] = 2;             // delta +2
+        attr[0x27] = 0x12;          // 头字节：lenBytes=2, offBytes=1
+        attr[0x28] = 0x00;
+        attr[0x29] = 0x01;          // clusters = 0x0100 = 256
+        attr[0x2A] = quint8(0xFF);  // delta = -1（符号扩展）
+        std::vector<usn_detail::DataRun> runs;
+        QVERIFY(usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+        QCOMPARE(runs.size(), qsizetype(2));
+        QCOMPARE(runs[0].lcn, quint64(2));
+        QCOMPARE(runs[0].clusters, quint64(5));
+        QCOMPARE(runs[1].lcn, quint64(1)); // 2 + (-1)：负偏移递减
+        QCOMPARE(runs[1].clusters, quint64(256));
+
+        // 拒绝：runlist 偏移为 0
+        attr = makeAttr(0);
+        runs.clear();
+        QVERIFY(!usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+        // 拒绝：偏移 ≥ attrLen
+        attr = makeAttr(64);
+        runs.clear();
+        QVERIFY(!usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+        // 拒绝：lenBytes == 0（头字节 0x10）
+        attr = makeAttr(0x24);
+        attr[0x24] = 0x10;
+        runs.clear();
+        QVERIFY(!usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+        // 拒绝：lenBytes > 8（头字节 0x09）
+        attr = makeAttr(0x24);
+        attr[0x24] = 0x09;
+        runs.clear();
+        QVERIFY(!usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+        // 拒绝：runlist 截断（p + lenBytes + offBytes > attr 末尾）
+        attr = makeAttr(62);
+        attr[62] = 0x24; // lenBytes=4, offBytes=2，但只剩 1 字节
+        runs.clear();
+        QVERIFY(!usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+        // 拒绝：空 runlist（首字节 0 = 终止符）
+        attr = makeAttr(0x24);
+        attr[0x24] = 0;
+        runs.clear();
+        QVERIFY(!usn_detail::parseDataRuns(attr.data(), quint32(attr.size()), runs));
+    }
+
+    // 守护 harvestRecordNames：$FILE_NAME 提取（parent 低 48 位/isDir 按
+    // flagsFn & 0x10000000/realSize/名字）、DOS 8.3 别名跳过与拒绝分支
+    void usn_harvest_record_names()
+    {
+        auto putU16 = [](quint8 *p, quint16 v) { memcpy(p, &v, sizeof(v)); };
+        auto putU32 = [](quint8 *p, quint32 v) { memcpy(p, &v, sizeof(v)); };
+        auto putU64 = [](quint8 *p, quint64 v) { memcpy(p, &v, sizeof(v)); };
+        // 常驻 $FILE_NAME 属性（type 0x30、无属性名）：返回 8 对齐属性长度
+        auto putFileNameAttr = [&](std::vector<quint8> &rec, quint32 off,
+                                   quint64 parentRaw, quint32 flagsFn,
+                                   quint64 realSize, const wchar_t *name,
+                                   quint8 nsId) {
+            const quint32 nameChars = quint32(wcslen(name));
+            const quint32 valueOff = 0x18; // 常驻属性头 24 字节后即值
+            const quint32 valueLen = 66 + nameChars * 2; // 结构 66 字节 + 名字
+            const quint32 attrLen = (valueOff + valueLen + 7) & ~7u;
+            putU32(rec.data() + off, 0x30);            // type = $FILE_NAME
+            putU32(rec.data() + off + 4, attrLen);     // length
+            rec[off + 8] = 0;                          // nonResident = 常驻
+            rec[off + 9] = 0;                          // nameLength = 无属性名
+            putU32(rec.data() + off + 0x10, valueLen); // valueLength
+            putU16(rec.data() + off + 0x14, quint16(valueOff)); // valueOffset
+            quint8 *fn = rec.data() + off + valueOff;
+            putU64(fn, parentRaw);      // parentFrn
+            putU64(fn + 48, realSize);  // realSize（times/allocatedSize 留 0）
+            putU32(fn + 56, flagsFn);   // flagsFn：0x10000000 = 目录
+            fn[64] = quint8(nameChars); // nameLength（字符数）
+            fn[65] = nsId;              // namespaceId：2 = DOS 8.3
+            for (quint32 i = 0; i < nameChars; ++i) // WCHAR 名字紧随结构
+                putU16(fn + 66 + i * 2, quint16(name[i]));
+            return attrLen;
+        };
+        auto makeRec = [&](quint16 flags) {
+            std::vector<quint8> rec(176, 0);
+            memcpy(rec.data(), "FILE", 4);
+            putU16(rec.data() + 20, 32);    // firstAttributeOffset@20
+            putU16(rec.data() + 22, flags); // flags@22：bit0 = in use
+            const quint32 len = putFileNameAttr(rec, 32, 0x0007000000000064ULL,
+                                                0x20, 1234, L"report.txt", 1);
+            putU32(rec.data() + 32 + len, 0xFFFFFFFFu); // 属性终止符
+            return rec;
+        };
+
+        // 正常记录：首个非 DOS 名被取出；parent 掩码/isDir/realSize 齐全
+        auto rec = makeRec(1);
+        usn_detail::Harvested hv;
+        QVERIFY(usn_detail::harvestRecordNames(rec.data(), quint32(rec.size()), hv));
+        QCOMPARE(hv.parent, quint64(0x64)); // 0x0007_0000_0000_0064 → 100
+        QVERIFY(!hv.isDir);
+        QCOMPARE(hv.realSize, quint64(1234));
+        QCOMPARE(hv.nameLen, 10);
+        QCOMPARE(QString::fromWCharArray(hv.name, hv.nameLen),
+                 QStringLiteral("report.txt"));
+
+        // DOS 8.3 别名（namespaceId==2）被跳过，取其后的 Win32 名
+        {
+            std::vector<quint8> dos(304, 0);
+            memcpy(dos.data(), "FILE", 4);
+            putU16(dos.data() + 20, 32);
+            putU16(dos.data() + 22, 1);
+            const quint32 len0 = putFileNameAttr(dos, 32, 5, 0x20, 0,
+                                                 L"REPORT~1.TXT", 2);
+            const quint32 len1 = putFileNameAttr(dos, 32 + len0, 5, 0x10000000,
+                                                 0, L"Report.txt", 1);
+            putU32(dos.data() + 32 + len0 + len1, 0xFFFFFFFFu);
+            QVERIFY(usn_detail::harvestRecordNames(dos.data(), quint32(dos.size()), hv));
+            QCOMPARE(QString::fromWCharArray(hv.name, hv.nameLen),
+                     QStringLiteral("Report.txt"));
+            QCOMPARE(hv.nameLen, 10);
+            QCOMPARE(hv.parent, quint64(5));
+            QVERIFY(hv.isDir); // flagsFn & 0x10000000 → 目录
+        }
+
+        // 拒绝：未使用记录（flags bit0 == 0，空闲/已删槽位）
+        rec = makeRec(0);
+        QVERIFY(!usn_detail::harvestRecordNames(rec.data(), quint32(rec.size()), hv));
+        // 拒绝：无 $FILE_NAME，首个属性即终止符
+        {
+            std::vector<quint8> none(64, 0);
+            memcpy(none.data(), "FILE", 4);
+            putU16(none.data() + 20, 32);
+            putU16(none.data() + 22, 1);
+            putU32(none.data() + 32, 0xFFFFFFFFu);
+            QVERIFY(!usn_detail::harvestRecordNames(none.data(), quint32(none.size()), hv));
+        }
+        // 拒绝：名字越出属性末尾（nameLength 虚大 → 名字边界检查失败）
+        {
+            std::vector<quint8> big(176, 0);
+            memcpy(big.data(), "FILE", 4);
+            putU16(big.data() + 20, 32);
+            putU16(big.data() + 22, 1);
+            putFileNameAttr(big, 32, 5, 0x20, 0, L"x", 1);
+            big[32 + 0x18 + 64] = 200; // nameLength 字段（值头 +0x40）虚写 200 字符
+            QVERIFY(!usn_detail::harvestRecordNames(big.data(), quint32(big.size()), hv));
+        }
+    }
+
+    // 守护 wildcardMatch 经典通配符语义：精确串、* 吞多段带回溯、? 恰一
+    // 字符、结尾连续 *；两侧须已折叠小写（口径见 SearchQuery.h）
+    void search_wildcard_match()
+    {
+        // 精确串
+        QVERIFY(wildcardMatch(u"report.txt", u"report.txt"));
+        // * 吞多段（含跨点段）
+        QVERIFY(wildcardMatch(u"notes.txt", u"*.txt"));
+        QVERIFY(wildcardMatch(u"a.tar.bz2", u"a*bz2"));
+        // ? 恰一字符：多了少了都不行
+        QVERIFY(wildcardMatch(u"abc", u"a?c"));
+        QVERIFY(!wildcardMatch(u"ac", u"a?c"));
+        QVERIFY(!wildcardMatch(u"abbc", u"a?c"));
+        // a*bc 回溯：失败后回退 * 重新吞段
+        QVERIFY(wildcardMatch(u"abcbc", u"a*bc"));
+        QVERIFY(!wildcardMatch(u"abcc", u"a*bc"));
+        // 结尾连续 *（含匹配空尾）
+        QVERIFY(wildcardMatch(u"abcdef", u"abc**"));
+        QVERIFY(wildcardMatch(u"abc", u"abc*"));
+        // 不匹配返回 false
+        QVERIFY(!wildcardMatch(u"notes.txt", u"*.doc"));
+        QVERIFY(!wildcardMatch(u"foo", u"bar"));
+    }
+
+    // 守护 FileIndex::pathFor 断链/循环父链的韧性：断点 "(?)" 占位不中断、
+    // 循环链由深度护栏（128 层）终止且不丢失名字
+    void file_index_path_for_broken_chain()
+    {
+        FileIndex idx;
+        idx.upsert(5, 5, QStringLiteral("."), FileIndexEntry::kAttrDirectory);
+        idx.upsert(300, 999, QStringLiteral("orphan.txt"), 0); // 父 999 不存在
+        idx.upsert(301, 300, QStringLiteral("child.txt"), 0);  // 挂在断链条目下
+        idx.upsert(200, 201, QStringLiteral("cycleA"), FileIndexEntry::kAttrDirectory);
+        idx.upsert(201, 200, QStringLiteral("cycleB"), FileIndexEntry::kAttrDirectory); // A→B→A
+
+        // 断链："(?)" 占位出现在断点，条目自身路径仍可返回
+        QCOMPARE(idx.pathFor(idx.indexOfFrn(300), QStringLiteral("Q:/")),
+                 QStringLiteral("Q:/(?)/orphan.txt"));
+        // 断链之下：占位之上仍能拼到断链条目自身名（实现口径：父链收集先于
+        // 父项检查，断链条目名字保留在占位之后）
+        QCOMPARE(idx.pathFor(idx.indexOfFrn(301), QStringLiteral("Q:/")),
+                 QStringLiteral("Q:/(?)/orphan.txt/child.txt"));
+
+        // 循环父链：护栏兜底终止；占位 + 两个名字各出现 64 次（128 层）
+        const QString cyc = idx.pathFor(idx.indexOfFrn(200), QStringLiteral("Q:/"));
+        QVERIFY(cyc.contains(QStringLiteral("(?)")));
+        QCOMPARE(cyc.count(QStringLiteral("cycleA")), qsizetype(64));
+        QCOMPARE(cyc.count(QStringLiteral("cycleB")), qsizetype(64));
+    }
+
+    // 守护 parseSearchQuery size: 边界口径（运算符/单位/区间互换/引号带
+    // 空格/过滤叠加/错误文案）；期望值全部按 SearchQuery.cpp 实现推导
+    void search_query_size_edges()
+    {
+        SearchQuery q = parseSearchQuery(QStringLiteral("size:=5kb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 5120LL);
+        QCOMPARE(q.size.maxBytes, 5120LL); // = 为精确匹配（min=max）
+        // 无运算符 = 同精确匹配
+        q = parseSearchQuery(QStringLiteral("size:5kb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 5120LL);
+        QCOMPARE(q.size.maxBytes, 5120LL);
+        // 单位带空格须引号包住（词法按空格切 token）
+        q = parseSearchQuery(QStringLiteral("size:\"5 KB\""));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 5120LL);
+        QCOMPARE(q.size.maxBytes, 5120LL);
+        QVERIFY(q.nameTerms.isEmpty());
+        // 不带引号的 "5 KB"：size:5（5 字节）+ "kb" 落成名词——token 口径如此
+        q = parseSearchQuery(QStringLiteral("size:5 kb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 5LL);
+        QCOMPARE(q.size.maxBytes, 5LL);
+        QCOMPARE(q.nameTerms, QStringList{QStringLiteral("kb")});
+        // 区间与上下界互换自动纠正
+        q = parseSearchQuery(QStringLiteral("size:1mb..10mb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 1024 * 1024LL);
+        QCOMPARE(q.size.maxBytes, 10 * 1024 * 1024LL);
+        q = parseSearchQuery(QStringLiteral("size:10mb..1mb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 1024 * 1024LL);
+        QCOMPARE(q.size.maxBytes, 10 * 1024 * 1024LL);
+        // 各运算符
+        q = parseSearchQuery(QStringLiteral("size:>=1k"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 1024LL);
+        QCOMPARE(q.size.maxBytes, -1LL);
+        q = parseSearchQuery(QStringLiteral("size:<100"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.maxBytes, 99LL); // 严格小于
+        QCOMPARE(q.size.minBytes, -1LL);
+        q = parseSearchQuery(QStringLiteral("size:<=2k"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.maxBytes, 2048LL);
+        QCOMPARE(q.size.minBytes, -1LL);
+        // 名词 AND + 过滤域叠加
+        q = parseSearchQuery(QStringLiteral("report size:>10mb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.nameTerms, QStringList{QStringLiteral("report")});
+        QCOMPARE(q.size.minBytes, 10 * 1024 * 1024LL + 1); // 严格大于
+        QCOMPARE(q.size.maxBytes, -1LL);
+        q = parseSearchQuery(QStringLiteral("path:docs ext:pdf size:>=1mb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.pathTerms, QStringList{QStringLiteral("docs")});
+        QCOMPARE(q.exts, QStringList{QStringLiteral("pdf")});
+        QCOMPARE(q.size.minBytes, 1024 * 1024LL);
+
+        // 错误文案：空值 / 未知单位 / 运算符后无数字
+        q = parseSearchQuery(QStringLiteral("size:"));
+        QVERIFY(!q.ok);
+        QVERIFY(q.error.contains(QStringLiteral("缺少")));
+        q = parseSearchQuery(QStringLiteral("size:5xy"));
+        QVERIFY(!q.ok);
+        QVERIFY(q.error.contains(QStringLiteral("不认识")));
+        q = parseSearchQuery(QStringLiteral("size:>"));
+        QVERIFY(!q.ok);
+        QVERIFY(q.error.contains(QStringLiteral("不认识")));
+        // 三连点 `1mb...10mb`（多打一个点）：S6 收紧后按多点写法报错，不再
+        // 宽容切分成 "1mb" + ".10mb" 那种 [0.1mb, 1mb] 错位区间
+        q = parseSearchQuery(QStringLiteral("size:1mb...10mb"));
+        QVERIFY(!q.ok);
+        QVERIFY(q.error.contains(QStringLiteral("区间")));
+    }
+
+    // 守护五组全局热键的默认值/合法往返/非法回退矩阵（数据驱动循环，读侧
+    // 校验口径见 Settings.cpp validHotkeyModifiers；setter 照写 INI、getter
+    // 兜底，同一实例即可验证）
+    void settings_hotkey_groups_matrix()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Settings s(dir.path() + QStringLiteral("/x.ini"));
+
+        struct Group
+        {
+            const char *name;
+            quint32 defVk, defMod;
+            std::function<quint32(const Settings &)> vk, mod;
+            std::function<void(Settings &, quint32, quint32)> set;
+        };
+        const Group groups[] = {
+            {"capture", 0x70, 0x0000,
+             [](const Settings &s) { return s.captureHotKeyVk(); },
+             [](const Settings &s) { return s.captureHotKeyModifiers(); },
+             [](Settings &s, quint32 vk, quint32 mod) {
+                 s.setCaptureHotKeyVk(vk);
+                 s.setCaptureHotKeyModifiers(mod);
+             }},
+            {"pin", 0x72, 0x0000,
+             [](const Settings &s) { return s.pinHotKeyVk(); },
+             [](const Settings &s) { return s.pinHotKeyModifiers(); },
+             [](Settings &s, quint32 vk, quint32 mod) { s.setPinHotKey(vk, mod); }},
+            {"selectionTranslate", 0x54, 0x0002,
+             [](const Settings &s) { return s.selectionTranslateHotKeyVk(); },
+             [](const Settings &s) { return s.selectionTranslateHotKeyModifiers(); },
+             [](Settings &s, quint32 vk, quint32 mod) {
+                 s.setSelectionTranslateHotKey(vk, mod);
+             }},
+            {"dsh", 0x47, 0x0002,
+             [](const Settings &s) { return s.dshHotKeyVk(); },
+             [](const Settings &s) { return s.dshHotKeyModifiers(); },
+             [](Settings &s, quint32 vk, quint32 mod) { s.setDshHotKey(vk, mod); }},
+            {"search", 0x51, 0x0002,
+             [](const Settings &s) { return s.searchHotKeyVk(); },
+             [](const Settings &s) { return s.searchHotKeyModifiers(); },
+             [](Settings &s, quint32 vk, quint32 mod) { s.setSearchHotKey(vk, mod); }},
+        };
+
+        for (const Group &g : groups) {
+            // 默认 vk 与默认修饰键
+            QCOMPARE(g.vk(s), g.defVk);
+            QCOMPARE(g.mod(s), g.defMod);
+            // set 合法值后 get 回读一致
+            g.set(s, 0x74 /* F5 */, 0x0005 /* ALT|SHIFT */);
+            QCOMPARE(g.vk(s), quint32(0x74));
+            QCOMPARE(g.mod(s), quint32(0x0005));
+            // vk=0 与 vk=0xFF 越界 → 回退默认 vk（INI 照写，读侧兜底）
+            g.set(s, 0, 0x0005);
+            QCOMPARE(g.vk(s), g.defVk);
+            QCOMPARE(g.mod(s), quint32(0x0005)); // 合法 mod 不受牵连
+            g.set(s, 0xFF, 0x0005);
+            QCOMPARE(g.vk(s), g.defVk);
+            // mod=0x10（未知位）与 mod=0xFF → 回退默认 mod
+            g.set(s, 0x74, 0x10);
+            QCOMPARE(g.mod(s), g.defMod);
+            g.set(s, 0x74, 0xFF);
+            QCOMPARE(g.mod(s), g.defMod);
+        }
+    }
+
+    // 守护三条托管任务的版本化升级矩阵（日报/待办/月报各一组）：旧版逐字
+    // 相等才升级 + target/involvedSessionIds 托管收口 + 幂等/用户改造/任务
+    // 不存在三类不动。月报旧版 prompt 无公开出口（版本表私有），旧版场景跳过
+    void dsh_provision_managed_upgrade_matrix()
+    {
+        const QString nowIso = QStringLiteral("2026-12-01T10:00:00.000Z");
+        const QLatin1String kDigest("goodybox-daily-digest");
+        const QLatin1String kTodo("goodybox-todo-automanage");
+        const QLatin1String kMonthly("goodybox-monthly-probe");
+
+        // 手工插一条托管任务（结构对照 DshProvision.cpp injectManagedTask）
+        auto makeEntry = [](const QString &title, const QString &prompt,
+                            const QString &expression, const QString &targetKind,
+                            const QJsonArray &involved) -> QJsonObject {
+            QJsonObject target{{QLatin1String("kind"), targetKind}};
+            if (targetKind == QLatin1String("new"))
+                target.insert(QLatin1String("create"),
+                              QJsonObject{{QLatin1String("cwd"),
+                                           QStringLiteral("C:/ws")}});
+            return QJsonObject{
+                {QLatin1String("record"),
+                 QJsonObject{{QLatin1String("id"), QString()},
+                             {QLatin1String("kind"), QStringLiteral("cron")},
+                             {QLatin1String("title"), title},
+                             {QLatin1String("prompt"), prompt},
+                             {QLatin1String("expression"), expression},
+                             {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
+                             {QLatin1String("scheduledAt"),
+                              QStringLiteral("2026-12-01T09:00:00.000Z")}}},
+                {QLatin1String("target"), target},
+                {QLatin1String("status"), QStringLiteral("active")},
+                {QLatin1String("involvedSessionIds"), involved},
+                {QLatin1String("createdAt"), QStringLiteral("2026-11-30T08:00:00.000Z")},
+                {QLatin1String("updatedAt"), QStringLiteral("2026-11-30T08:00:00.000Z")},
+                {QLatin1String("deliveryHistory"),
+                 QJsonObject{{QLatin1String("records"),
+                              QJsonArray{QJsonObject{
+                                  {QLatin1String("at"),
+                                   QStringLiteral("2026-11-30T09:00:00.000Z")}}}},
+                             {QLatin1String("earlierRecordsUnavailable"), false},
+                             {QLatin1String("earlierRecordsPruned"), false}}}};
+        };
+        auto putTask = [makeEntry](QJsonObject &doc, QLatin1String taskId,
+                                   QJsonObject entry) {
+            QJsonObject record = entry.value(QLatin1String("record")).toObject();
+            record.insert(QLatin1String("id"), QString(taskId)); // id 对齐任务名
+            entry.insert(QLatin1String("record"), record);
+            QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+            QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+            tasks.insert(taskId, entry);
+            tables.insert(QLatin1String("tasks"), tasks);
+            doc.insert(QLatin1String("tables"), tables);
+        };
+        auto taskEntry = [](const QJsonObject &doc, QLatin1String taskId) {
+            return doc.value(QLatin1String("tables"))
+                .toObject()
+                .value(QLatin1String("tasks"))
+                .toObject()
+                .value(taskId)
+                .toObject();
+        };
+
+        // —— 日报 (a)：旧版 prompt + new_once target + 残留 session 引用 →
+        // 全字段升级（prompt/标题/表达式/target/involvedSessionIds/updatedAt）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc, kDigest,
+                    makeEntry(QStringLiteral("旧标题"),
+                              DshProvision::schedulePromptLegacy(),
+                              QStringLiteral("0 9-21 * * *"),
+                              QStringLiteral("new_once"),
+                              QJsonArray{QStringLiteral("session-stale")}));
+            const QJsonObject before = taskEntry(doc, kDigest);
+            QVERIFY(DshProvision::upgradeManagedDigestTask(doc, nowIso));
+            const QJsonObject after = taskEntry(doc, kDigest);
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("prompt"))
+                         .toString(),
+                     DshProvision::schedulePrompt());
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("title"))
+                         .toString(),
+                     QStringLiteral("GoodyBox 日报定时归纳"));
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("expression"))
+                         .toString(),
+                     QStringLiteral("0 * * * *"));
+            const QJsonObject target = after.value(QLatin1String("target")).toObject();
+            QCOMPARE(target.value(QLatin1String("kind")).toString(),
+                     QStringLiteral("new"));
+            QVERIFY(!target.value(QLatin1String("create"))
+                          .toObject()
+                          .value(QLatin1String("cwd"))
+                          .toString()
+                          .isEmpty());
+            QVERIFY(after.value(QLatin1String("involvedSessionIds")).toArray().isEmpty());
+            QCOMPARE(after.value(QLatin1String("updatedAt")).toString(), nowIso);
+            // status 与 deliveryHistory 原样保留
+            QCOMPARE(after.value(QLatin1String("status")),
+                     before.value(QLatin1String("status")));
+            QCOMPARE(after.value(QLatin1String("deliveryHistory")),
+                     before.value(QLatin1String("deliveryHistory")));
+        }
+        // —— 日报 (b)：prompt 已最新 + 表达式已最新 + target 已 new → false
+        // 且 doc 逐键深相等
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc, kDigest,
+                    makeEntry(QStringLiteral("GoodyBox 日报定时归纳"),
+                              DshProvision::schedulePrompt(),
+                              QStringLiteral("0 * * * *"),
+                              QStringLiteral("new"), QJsonArray{}));
+            const QJsonObject before = doc;
+            QVERIFY(!DshProvision::upgradeManagedDigestTask(doc, nowIso));
+            QCOMPARE(doc, before);
+        }
+        // —— 日报专属分支：最新版 prompt 但表达式还是旧窗口 → true 且只把
+        // 表达式修成最新版（updatedAt 刷新），其余逐键不变
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc, kDigest,
+                    makeEntry(QStringLiteral("GoodyBox 日报定时归纳"),
+                              DshProvision::schedulePrompt(),
+                              QStringLiteral("0 9-21 * * *"),
+                              QStringLiteral("new"), QJsonArray{}));
+            const QJsonObject before = doc;
+            QVERIFY(DshProvision::upgradeManagedDigestTask(doc, nowIso));
+            QJsonObject expected = before;
+            {
+                QJsonObject tables = expected.value(QLatin1String("tables")).toObject();
+                QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+                QJsonObject entry = taskEntry(before, kDigest);
+                QJsonObject record = entry.value(QLatin1String("record")).toObject();
+                record.insert(QLatin1String("expression"), QStringLiteral("0 * * * *"));
+                entry.insert(QLatin1String("record"), record);
+                entry.insert(QLatin1String("updatedAt"), nowIso);
+                tasks.insert(QString(kDigest), entry);
+                tables.insert(QLatin1String("tasks"), tasks);
+                expected.insert(QLatin1String("tables"), tables);
+            }
+            QCOMPARE(doc, expected);
+        }
+        // —— 日报 (c)：prompt 被用户改造 → false，doc 深相等（target 也不碰）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc, kDigest,
+                    makeEntry(QStringLiteral("GoodyBox 日报定时归纳"),
+                              DshProvision::schedulePrompt()
+                                  + QStringLiteral("（我改过）"),
+                              QStringLiteral("0 * * * *"),
+                              QStringLiteral("new_once"),
+                              QJsonArray{QStringLiteral("session-keep")}));
+            const QJsonObject before = doc;
+            QVERIFY(!DshProvision::upgradeManagedDigestTask(doc, nowIso));
+            QCOMPARE(doc, before);
+        }
+        // —— (d)：任务不存在（用户删过）→ 三个升级函数一律 false，doc 不动
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            const QJsonObject before = doc;
+            QVERIFY(!DshProvision::upgradeManagedDigestTask(doc, nowIso));
+            QVERIFY(!DshProvision::upgradeManagedTodoTask(doc, nowIso));
+            QVERIFY(!DshProvision::upgradeManagedMonthlyProbe(doc, nowIso));
+            QCOMPARE(doc, before);
+        }
+        // —— 待办 (a)：旧版 prompt + new_once target → 升级（prompt-only
+        // 语义：表达式不属它的托管字段，保持原样）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc, kTodo,
+                    makeEntry(QStringLiteral("旧标题"),
+                              DshProvision::todoAutoManagePromptLegacy(),
+                              QStringLiteral("0 9-21 * * *"),
+                              QStringLiteral("new_once"),
+                              QJsonArray{QStringLiteral("session-todo")}));
+            QVERIFY(DshProvision::upgradeManagedTodoTask(doc, nowIso));
+            const QJsonObject after = taskEntry(doc, kTodo);
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("prompt"))
+                         .toString(),
+                     DshProvision::todoAutoManagePrompt());
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("title"))
+                         .toString(),
+                     QStringLiteral("GoodyBox 待办自动管理"));
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("expression"))
+                         .toString(),
+                     QStringLiteral("0 9-21 * * *")); // prompt-only：表达式不动
+            QCOMPARE(after.value(QLatin1String("target"))
+                         .toObject()
+                         .value(QLatin1String("kind"))
+                         .toString(),
+                     QStringLiteral("new"));
+            QVERIFY(after.value(QLatin1String("involvedSessionIds")).toArray().isEmpty());
+            QCOMPARE(after.value(QLatin1String("updatedAt")).toString(), nowIso);
+            // 待办 (b)：已最新（prompt 最新 + target 已 new）→ false 深相等
+            const QJsonObject settled = doc;
+            QVERIFY(!DshProvision::upgradeManagedTodoTask(doc, nowIso));
+            QCOMPARE(doc, settled);
+        }
+        // —— 月报：旧版 prompt 无公开出口，旧版升级场景跳过；覆盖 target
+        // 托管升级（最新版 prompt + new_once → 只升 target + 清残留引用）
+        {
+            QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc, kMonthly,
+                    makeEntry(QStringLiteral("GoodyBox 月报探查"),
+                              DshProvision::monthlyProbePrompt(),
+                              QStringLiteral("0 * * * *"),
+                              QStringLiteral("new_once"),
+                              QJsonArray{QStringLiteral("session-monthly")}));
+            QVERIFY(DshProvision::upgradeManagedMonthlyProbe(doc, nowIso));
+            const QJsonObject after = taskEntry(doc, kMonthly);
+            QCOMPARE(after.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("prompt"))
+                         .toString(),
+                     DshProvision::monthlyProbePrompt()); // prompt 原样
+            QCOMPARE(after.value(QLatin1String("target"))
+                         .toObject()
+                         .value(QLatin1String("kind"))
+                         .toString(),
+                     QStringLiteral("new"));
+            QVERIFY(after.value(QLatin1String("involvedSessionIds")).toArray().isEmpty());
+            QCOMPARE(after.value(QLatin1String("updatedAt")).toString(), nowIso);
+            // 月报 (b)：已最新 → false 深相等；(c)：用户改造 → false 深相等
+            const QJsonObject settled = doc;
+            QVERIFY(!DshProvision::upgradeManagedMonthlyProbe(doc, nowIso));
+            QCOMPARE(doc, settled);
+            QJsonObject doc2 = DshProvision::scheduleRegistrySkeleton();
+            putTask(doc2, kMonthly,
+                    makeEntry(QStringLiteral("GoodyBox 月报探查"),
+                              DshProvision::monthlyProbePrompt()
+                                  + QStringLiteral("x"),
+                              QStringLiteral("0 * * * *"),
+                              QStringLiteral("new"), QJsonArray{}));
+            const QJsonObject before2 = doc2;
+            QVERIFY(!DshProvision::upgradeManagedMonthlyProbe(doc2, nowIso));
+            QCOMPARE(doc2, before2);
+        }
+    }
+
+    // 守护 dueTodos 输入顺序稳定：同日两条提醒时间相同的代办按 JSONL 顺序
+    // 返回；提前量恰等于上限 720 分钟时照常生效（提醒点恰等于 now 仍到期）
+    void todo_scheduler_due_order_stable()
+    {
+        CalendarTaskStore store;
+        QVERIFY(store.fromJson(QStringLiteral(
+            "{\"2026-11-30\":["
+            "{\"Text\":\"第一条\",\"Done\":false,\"Time\":\"10:00\"},"
+            "{\"Text\":\"第二条\",\"Done\":false,\"Time\":\"10:00\"},"
+            "{\"Text\":\"满提前量\",\"Done\":false,\"Time\":\"22:00\",\"Remind\":720}"
+            "]}")));
+        // now=10:00：前两条同时到期（提前 15 分钟）；第三条提醒点 22:00-720min
+        // 恰为 10:00（宽限 12h 边界含，实现口径：secsTo(now) <= 12h 即提醒）
+        const QVector<TodoDue> due = TodoScheduler::dueTodos(
+            store, QDateTime(QDate(2026, 11, 30), QTime(10, 0)), 15);
+        QCOMPARE(due.size(), qsizetype(3));
+        // 同日多条保持 JSONL 顺序（同日内按下标顺序遍历）
+        QCOMPARE(due.at(0).index, 0);
+        QCOMPARE(due.at(0).text, QStringLiteral("第一条"));
+        QCOMPARE(due.at(1).index, 1);
+        QCOMPARE(due.at(1).text, QStringLiteral("第二条"));
+        QCOMPARE(due.at(0).remindAt, due.at(1).remindAt); // 提醒时间相同
+        QCOMPARE(due.at(2).index, 2);
+        // 提前量恰等于上限：720 生效，remindAt 恰等于 now（到期边界含）
+        QCOMPARE(due.at(2).remindMinutes, int(TodoScheduler::kMaxLeadMinutes));
+        QCOMPARE(due.at(2).remindAt, QDateTime(QDate(2026, 11, 30), QTime(10, 0)));
+    }
+
+    // 守护日历主题 token 表完整性：每个注册 id 的全部颜色 token 非空合法、
+    // id/标题自洽；无效 id 回退 ink（旧档手改 JSON 的兜底口径）
+    void calendar_theme_tokens_complete()
+    {
+        // 全部颜色 token 成员指针表：逐成员 isValid 守住「非空且合法」
+        const QList<QColor CalendarThemeTokens::*> colors = {
+            &CalendarThemeTokens::panelTint,      &CalendarThemeTokens::panelSolid,
+            &CalendarThemeTokens::textPrimary,    &CalendarThemeTokens::textSecondary,
+            &CalendarThemeTokens::textWeekHeader, &CalendarThemeTokens::solarTerm,
+            &CalendarThemeTokens::link,           &CalendarThemeTokens::linkHover,
+            &CalendarThemeTokens::accentWarm,     &CalendarThemeTokens::accentBar,
+            &CalendarThemeTokens::gridLine,       &CalendarThemeTokens::pillBg,
+            &CalendarThemeTokens::pillBorder,     &CalendarThemeTokens::pillText,
+            &CalendarThemeTokens::todoWaiting,
+        };
+        const QStringList ids = calendarThemeIds();
+        QCOMPARE(ids.size(), 4); // ink / pine / cloud / sand
+        for (const QString &id : ids) {
+            const CalendarThemeTokens t = calendarThemeTokens(id);
+            QCOMPARE(t.id, id); // id 自洽
+            QVERIFY(!t.title.isEmpty());
+            QCOMPARE(t.title, calendarThemeTitle(id));
+            QVERIFY(t.panelTintBaseAlpha > 0);
+            for (const auto color : colors)
+                QVERIFY2((t.*color).isValid(),
+                         qPrintable(QStringLiteral("主题 %1 存在无效颜色 token").arg(id)));
+        }
+        // 无效 id 回退 ink；旧曜石 id obsidian 别名到松烟
+        const CalendarThemeTokens fallback = calendarThemeTokens(QStringLiteral("no-such"));
+        QCOMPARE(fallback.id, QStringLiteral("ink"));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("obsidian")).id,
+                 QStringLiteral("pine"));
+    }
+
+    // ============================================================
+    // /optimize 批 2：搜索引擎修复的保护用例（盘位对账 / V2 越界守卫 /
+    // size 溢出与多点区间）
+    // ============================================================
+
+    // 守护盘位对账纯函数：在线卷保留索引与就绪态、noUsn 清旗借重扫重试、
+    // 序列号刷新、消失卷丢弃、新卷空白追加、结果顺序随 found（不触盘不触 Win32）
+    void search_engine_reconcile_volumes()
+    {
+        std::vector<search_detail::VolumeState> volumes;
+        auto seed = [&volumes](QChar drive, bool ready, bool noUsn, quint64 serial) {
+            search_detail::VolumeState v;
+            v.drive = drive;
+            v.rootPrefix = drive + QStringLiteral(":/");
+            v.serial = serial;
+            v.ready = ready;
+            v.noUsn = noUsn;
+            volumes.push_back(std::move(v));
+        };
+
+        // (a) 旧表 [C 就绪, D 不可索引]，found 同序：D 清旗重试、序列号刷新
+        seed(QLatin1Char('C'), true, false, 1);
+        seed(QLatin1Char('D'), false, true, 2);
+        SearchEngine::reconcileVolumes(volumes,
+                                       {{QLatin1Char('C'), 1}, {QLatin1Char('D'), 2}});
+        QCOMPARE(volumes.size(), size_t(2));
+        QVERIFY(volumes[0].ready);
+        QVERIFY(!volumes[0].noUsn);
+        QVERIFY(!volumes[1].noUsn); // 上一轮判不可索引的卷借重扫重试
+        QCOMPARE(volumes[1].serial, quint64(2));
+
+        // (b) found 里没有 D：消失的卷被丢弃
+        SearchEngine::reconcileVolumes(volumes, {{QLatin1Char('C'), 1}});
+        QCOMPARE(volumes.size(), size_t(1));
+        QCOMPARE(volumes[0].drive, QChar(QLatin1Char('C')));
+
+        // (c) 新卷以空白状态追加在末尾
+        SearchEngine::reconcileVolumes(volumes,
+                                       {{QLatin1Char('C'), 1}, {QLatin1Char('E'), 3}});
+        QCOMPARE(volumes.size(), size_t(2));
+        QCOMPARE(volumes[1].drive, QChar(QLatin1Char('E')));
+        QCOMPARE(volumes[1].rootPrefix, QStringLiteral("E:/"));
+        QVERIFY(!volumes[1].ready);
+        QVERIFY(!volumes[1].noUsn);
+        QCOMPARE(volumes[1].serial, quint64(3));
+
+        // (d) 已就绪卷序列号变化（重格式化）：就绪态保持，序列号刷新——快照
+        // 自然失配重建
+        SearchEngine::reconcileVolumes(volumes,
+                                       {{QLatin1Char('C'), 99}, {QLatin1Char('E'), 3}});
+        QCOMPARE(volumes.size(), size_t(2));
+        QVERIFY(volumes[0].ready);
+        QCOMPARE(volumes[0].serial, quint64(99));
+
+        // (e) 结果顺序随 found：与旧表相反也照排，就绪态跟随卷本身
+        SearchEngine::reconcileVolumes(volumes,
+                                       {{QLatin1Char('E'), 3}, {QLatin1Char('C'), 99}});
+        QCOMPARE(volumes.size(), size_t(2));
+        QCOMPARE(volumes[0].drive, QChar(QLatin1Char('E')));
+        QCOMPARE(volumes[1].drive, QChar(QLatin1Char('C')));
+        QVERIFY(volumes[1].ready);
+    }
+
+    // 守护经典 V2 分支的越界读守卫（S4）：记录长度不足 64 字节（nameLen/nameOff
+    // 在 @60/@62）时拒绝而非读到缓冲尾之外；合法 V2 紧贴缓冲尾仍解析成功
+    void usn_parse_record_truncated_v2_tail()
+    {
+        auto putU16 = [](quint8 *p, quint16 v) { memcpy(p, &v, sizeof(v)); };
+        auto putU32 = [](quint8 *p, quint32 v) { memcpy(p, &v, sizeof(v)); };
+        auto putU64 = [](quint8 *p, quint64 v) { memcpy(p, &v, sizeof(v)); };
+        usn_detail::ParsedRecord r;
+
+        // rl == 60、缓冲恰 60 字节：旧实现会在 @60/@62 越界读缓冲尾
+        std::vector<quint8> r60(60, 0);
+        putU32(r60.data(), 60);     // RecordLength@0
+        putU16(r60.data() + 58, 0); // FileNameOffset@58 != 60 → 走经典 V2 分支
+        QVERIFY(!usn_detail::parseRecord(r60.data(), r60.data() + r60.size(), r));
+
+        // rl == 62、缓冲恰 62 字节：同样不足 64
+        std::vector<quint8> r62(62, 0);
+        putU32(r62.data(), 62);
+        putU16(r62.data() + 58, 0);
+        QVERIFY(!usn_detail::parseRecord(r62.data(), r62.data() + r62.size(), r));
+
+        // 合法 V2（rl = 64 + 2×名字字符数 = 70，名字 "abc"）紧贴缓冲尾
+        std::vector<quint8> ok(70, 0);
+        putU32(ok.data(), 70);
+        putU64(ok.data() + 12, 0x1234);     // FRN@12
+        putU64(ok.data() + 20, 0x5678);     // parent@20
+        putU32(ok.data() + 44, 0x00000100); // reason@44（FileCreate）
+        putU32(ok.data() + 56, 0x20);       // attrs@56
+        putU16(ok.data() + 60, 6);          // nameLen@60（字节数）
+        putU16(ok.data() + 62, 64);         // nameOff@62
+        memcpy(ok.data() + 64, L"abc", 6);  // name@64
+        QVERIFY(usn_detail::parseRecord(ok.data(), ok.data() + ok.size(), r));
+        QCOMPARE(r.frn, quint64(0x1234));
+        QCOMPARE(r.parent, quint64(0x5678));
+        QCOMPARE(r.reason, quint32(0x00000100));
+        QCOMPARE(r.attrs, quint32(0x20));
+        QCOMPARE(r.nameLen, 3);
+        QCOMPARE(QString::fromWCharArray(r.name, r.nameLen), QStringLiteral("abc"));
+    }
+
+    // 守护 size: 解析的溢出守卫（S5）与多点区间报错（S6）：边界内可表示、
+    // 边界上拒绝、天文数字拒绝（改前是 UB）；多打一个点报错而非静默错位
+    void search_query_size_overflow_and_range_typos()
+    {
+        // 8388607tb = (2^23−1)×2^40 = 2^63−2^40：double 精确表示、qint64 可容，
+        // 严格大于后 +1 恰卡在可表示上界
+        SearchQuery q = parseSearchQuery(QStringLiteral("size:>8388607tb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 9223370937343148033LL);
+        // 8388608tb = 2^63：double→qint64 窄化会越界（UB），守卫拒绝
+        q = parseSearchQuery(QStringLiteral("size:>8388608tb"));
+        QVERIFY(!q.ok);
+        // 天文数字：乘出单位远超 2^63（inf/nan 同被 !(x<y) 挡住）
+        q = parseSearchQuery(QStringLiteral("size:>99999999999999999999tb"));
+        QVERIFY(!q.ok);
+        // 多打一个点：旧实现静默解析成错位区间 [0.1mb, 1mb]，现报错
+        q = parseSearchQuery(QStringLiteral("size:1mb...10mb"));
+        QVERIFY(!q.ok);
+        QVERIFY(q.error.contains(QStringLiteral("区间")));
+        // 正常两点区间不受影响
+        q = parseSearchQuery(QStringLiteral("size:1mb..10mb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.size.minBytes, 1024 * 1024LL);
+        QCOMPARE(q.size.maxBytes, 10 * 1024 * 1024LL);
+    }
+
+    // 守护 CalendarSettings 坏档自愈（与 calendar_task_store_corrupt_file_bad_evidence
+    // 同法）：save 改走 QSaveFile 原子写后，settings.json 解析失败不再静默
+    // 回默认——原档改名 .bad 留证后空载；后续 save 新档合法且不删旧证
+    void calendar_settings_corrupt_file_bad_evidence()
+    {
+        // 数据目录重定向到临时目录，绝不写真实用户数据
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        // 正常 save：合法档可 load 往返，且无 .bad 残留
+        {
+            CalendarSettings s;
+            s.x = 100;
+            s.appearanceOpacity = 60;
+            s.save();
+            const CalendarSettings back = CalendarSettings::load();
+            QCOMPARE(back.x, 100);
+            QCOMPARE(back.appearanceOpacity, 60);
+            QVERIFY(!QFileInfo::exists(CalendarSettings::settingsPath()
+                                       + QStringLiteral(".bad")));
+        }
+        // 覆写成坏 JSON：load 返回默认值，.bad 留证且内容 = 坏档原文
+        const QString badJson = QStringLiteral("{ broken");
+        {
+            QFile bad(CalendarSettings::settingsPath());
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            bad.write(badJson.toUtf8());
+            bad.close();
+            const CalendarSettings recovered = CalendarSettings::load();
+            QCOMPARE(recovered.x, 640); // 默认几何
+            QCOMPARE(recovered.appearanceOpacity, 100); // 默认透明度
+            QCOMPARE(recovered.appearanceTheme, QStringLiteral("ink")); // 默认主题
+            const QString badPath =
+                CalendarSettings::settingsPath() + QStringLiteral(".bad");
+            QVERIFY(QFileInfo::exists(badPath));
+            QFile evidence(badPath);
+            QVERIFY(evidence.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromUtf8(evidence.readAll()), badJson);
+        }
+        // 留证后再 save：新档合法可 load，.bad 仍在（不删证）
+        {
+            CalendarSettings s;
+            s.x = 200;
+            s.save();
+            const CalendarSettings back = CalendarSettings::load();
+            QCOMPARE(back.x, 200);
+            QVERIFY(QFileInfo::exists(CalendarSettings::settingsPath()
+                                      + QStringLiteral(".bad")));
+        }
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
+    // ---- 批 4（/optimize #2 P1）：schedule.json 原始字节判定纯函数 ----
+    // 空字节/空白 → 骨架（照旧种子）；坏档/异构/截断（含 "{}"）→ nullopt
+    //（调用方跳过不写，坏档不碰）；合法 → 原样解析结果
+    void dsh_provision_schedule_doc_parse()
+    {
+        const QJsonObject skeleton = DshProvision::scheduleRegistrySkeleton();
+        // 合法骨架字节 → 原样解析，逐键深相等
+        const QByteArray skeletonBytes =
+            QJsonDocument(skeleton).toJson(QJsonDocument::Compact);
+        const auto legal = DshProvision::parseScheduleDoc(skeletonBytes);
+        QVERIFY(legal.has_value());
+        QCOMPARE(*legal, skeleton);
+        // 空字节 / 仅空白字节（文件不存在/空文件语义）→ 返回骨架
+        const auto empty = DshProvision::parseScheduleDoc(QByteArray());
+        QVERIFY(empty.has_value());
+        QCOMPARE(*empty, skeleton);
+        const auto blank =
+            DshProvision::parseScheduleDoc(QByteArrayLiteral("  \r\n\t  "));
+        QVERIFY(blank.has_value());
+        QCOMPARE(*blank, skeleton);
+        // 坏档/异构/截断（含 "{}"）→ nullopt
+        QVERIFY(!DshProvision::parseScheduleDoc(QByteArrayLiteral("{}")).has_value());
+        QVERIFY(!DshProvision::parseScheduleDoc(QByteArrayLiteral("[]")).has_value()); // 顶层非对象字面 → 同坏档
+        QVERIFY(!DshProvision::parseScheduleDoc(QByteArrayLiteral("{ broken"))
+                    .has_value());
+        // 合法 JSON 但缺 unit 头 → 同坏档口径
+        QVERIFY(!DshProvision::parseScheduleDoc(QByteArrayLiteral("{\"global\":null}"))
+                    .has_value());
+        // 骨架 + 自造任务 → 解析回含该任务的完整对象
+        QJsonObject withTask = skeleton;
+        QJsonObject tables = withTask.value(QLatin1String("tables")).toObject();
+        QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+        tasks.insert(QStringLiteral("goodybox-selftest"),
+                     QJsonObject{{QLatin1String("record"),
+                                  QJsonObject{{QLatin1String("id"),
+                                               QStringLiteral("goodybox-selftest")}}}});
+        tables.insert(QLatin1String("tasks"), tasks);
+        withTask.insert(QLatin1String("tables"), tables);
+        const auto parsed = DshProvision::parseScheduleDoc(
+            QJsonDocument(withTask).toJson(QJsonDocument::Compact));
+        QVERIFY(parsed.has_value());
+        QCOMPARE(*parsed, withTask);
+    }
+
+    // ---- 批 5（/optimize #2 M1）：截图临时目录保留上限 ----
+    void mcp_capture_screenshot_prune()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // 12 张 png（13 位递增毫秒戳，与 runCaptureScreenshot 命名同口径）
+        // + 1 张同前缀不同后缀 jpg + 1 张完全无关 png
+        const qint64 baseMs = QDateTime::currentMSecsSinceEpoch();
+        const QString pngName = QStringLiteral("goodybox_mcp_capture_%1.png");
+        const QString jpgName = QStringLiteral("goodybox_mcp_capture_%1.jpg");
+        for (int i = 0; i < 12; ++i) {
+            QFile f(dir.path() + QLatin1Char('/') + pngName.arg(baseMs + i, 13, 10, QLatin1Char('0')));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("png");
+        }
+        const QString jpgPath = dir.path() + QLatin1Char('/') + jpgName.arg(baseMs, 13, 10, QLatin1Char('0'));
+        QFile jpg(jpgPath);
+        QVERIFY(jpg.open(QIODevice::WriteOnly));
+        jpg.write("jpg");
+        const QString otherPath = dir.path() + QStringLiteral("/unrelated.png");
+        QFile other(otherPath);
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.write("png");
+
+        // 12 保留 10 → 删最旧 2 张，返回 2
+        QCOMPARE(goodybox::pruneMcpCaptureTempPngs(dir.path(), 10), 2);
+        const QStringList left = QDir(dir.path())
+                                     .entryList(QStringList{QStringLiteral("goodybox_mcp_capture_*.png")},
+                                                QDir::Files);
+        QCOMPARE(left.size(), 10);
+        // 最旧两张（baseMs / baseMs+1）已删，最新一张（baseMs+11）还在
+        QVERIFY(!QFileInfo::exists(dir.path() + QLatin1Char('/') + pngName.arg(baseMs, 13, 10, QLatin1Char('0'))));
+        QVERIFY(!QFileInfo::exists(dir.path() + QLatin1Char('/') + pngName.arg(baseMs + 1, 13, 10, QLatin1Char('0'))));
+        QVERIFY(QFileInfo::exists(dir.path() + QLatin1Char('/') + pngName.arg(baseMs + 11, 13, 10, QLatin1Char('0'))));
+        // 后缀不同 / 不同前缀：零误伤
+        QVERIFY(QFileInfo::exists(jpgPath));
+        QVERIFY(QFileInfo::exists(otherPath));
+
+        // 10 保留 3 → 删 7 张
+        QCOMPARE(goodybox::pruneMcpCaptureTempPngs(dir.path(), 3), 7);
+        QCOMPARE(QDir(dir.path())
+                     .entryList(QStringList{QStringLiteral("goodybox_mcp_capture_*.png")}, QDir::Files)
+                     .size(),
+                 3);
+        // 无超额（数量 ≤ keep）→ 删 0 张
+        QCOMPARE(goodybox::pruneMcpCaptureTempPngs(dir.path(), 10), 0);
+    }
+
+    // ---- 批 5（/optimize #2 M2）：T-103 外观字段进 MCP 读写面 ----
+    void mcp_domain_calendar_appearance()
+    {
+        // 数据目录重定向到临时目录，绝不写真实用户数据
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        McpToolResult r;
+        // 写路径：合法主题 sand + 越界不透明度 150 → 落 sand、钳制 100
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_set"),
+                QJsonObject{{"appearance_theme", QStringLiteral("sand")},
+                            {"appearance_opacity", 150}}, &r));
+        QVERIFY(!r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("ok")).toBool(), true);
+        QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("appearance_theme")).toString(),
+                 QStringLiteral("sand"));
+        QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("appearance_opacity")).toDouble(),
+                 100.0);
+        // 持久化一致：绕过 MCP 直读设置档
+        {
+            const CalendarSettings persisted = CalendarSettings::load();
+            QCOMPARE(persisted.appearanceTheme, QStringLiteral("sand"));
+            QCOMPARE(persisted.appearanceOpacity, 100);
+        }
+        // 非法主题：主题不变（合法值全集外整段忽略），note 说明「无效已忽略」
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_set"),
+                QJsonObject{{"appearance_theme", QStringLiteral("nope")}}, &r));
+        QVERIFY(!r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("appearance_theme")).toString(),
+                 QStringLiteral("sand"));
+        QVERIFY(r.payload.value(QStringLiteral("note")).toString()
+                    .contains(QStringLiteral("无效已忽略")));
+        {
+            const CalendarSettings persisted = CalendarSettings::load();
+            QCOMPARE(persisted.appearanceTheme, QStringLiteral("sand"));
+        }
+        // 读路径：settings 含外观两键
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_get"), QJsonObject{}, &r));
+        QVERIFY(!r.isError);
+        const QJsonObject settings = r.payload.value(QStringLiteral("settings")).toObject();
+        QVERIFY(settings.contains(QStringLiteral("appearance_theme")));
+        QVERIFY(settings.contains(QStringLiteral("appearance_opacity")));
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
+    // ---- 批 5（/optimize #2 M3）：协议帧处理纯函数逐分支矩阵 ----
+    void mcp_protocol_frame_matrix()
+    {
+        // stub onCall：记录 name/args，回固定 payload，isError 可切换
+        QStringList seenNames;
+        QList<QJsonObject> seenArgs;
+        bool stubIsError = false;
+        const std::function<QJsonObject(const QString &, const QJsonObject &, bool *)> stub =
+            [&](const QString &name, const QJsonObject &args, bool *isError) {
+                seenNames << name;
+                seenArgs << args;
+                *isError = stubIsError;
+                return QJsonObject{{"ok", true}};
+            };
+        QJsonArray fakeTools;
+        fakeTools.append(QJsonObject{{"name", QStringLiteral("t1")}});
+        fakeTools.append(QJsonObject{{"name", QStringLiteral("t2")}});
+
+        // 每条应答原文：单行（不含 '\n'）且带 "jsonrpc":"2.0" 信封
+        const auto checkEnvelope = [](const QByteArray &out) -> bool {
+            return !out.contains('\n') && out.contains("\"jsonrpc\":\"2.0\"");
+        };
+
+        QByteArray out;
+        // 1) initialize 无版本 → 缺省 2025-06-18 + serverInfo goodybox
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+                           "\"params\":{}}"),
+            fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        {
+            const QJsonObject resp = QJsonDocument::fromJson(out).object();
+            QCOMPARE(resp.value(QStringLiteral("id")).toDouble(), 1.0);
+            QCOMPARE(resp.value(QStringLiteral("result")).toObject()
+                         .value(QStringLiteral("protocolVersion")).toString(),
+                     QStringLiteral("2025-06-18"));
+            QCOMPARE(resp.value(QStringLiteral("result")).toObject()
+                         .value(QStringLiteral("serverInfo")).toObject()
+                         .value(QStringLiteral("name")).toString(),
+                     QStringLiteral("goodybox"));
+            QVERIFY(resp.value(QStringLiteral("result")).toObject()
+                        .value(QStringLiteral("capabilities")).toObject()
+                        .contains(QStringLiteral("tools")));
+        }
+        // 2) initialize 带版本 → 原样回显
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\","
+                           "\"params\":{\"protocolVersion\":\"1999-01-01\"}}"),
+            fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        QCOMPARE(QJsonDocument::fromJson(out).object()
+                     .value(QStringLiteral("result")).toObject()
+                     .value(QStringLiteral("protocolVersion")).toString(),
+                 QStringLiteral("1999-01-01"));
+        // 3) ping → result 为空对象
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}"),
+            fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        {
+            const QJsonValue rv = QJsonDocument::fromJson(out).object()
+                                      .value(QStringLiteral("result"));
+            QCOMPARE(rv.isObject(), true);
+            QVERIFY(rv.toObject().isEmpty());
+        }
+        // 4) notifications/initialized（通知）→ 无应答
+        out.clear();
+        QVERIFY(!goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"),
+            fakeTools, stub, &out));
+        QVERIFY(out.isEmpty());
+        // 5) tools/list → 工具全集原样回传（2 项假数组）
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/list\"}"),
+            fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        QCOMPARE(QJsonDocument::fromJson(out).object()
+                     .value(QStringLiteral("result")).toObject()
+                     .value(QStringLiteral("tools")).toArray().size(),
+                 2);
+        // 6) tools/call → content[0] text 为 stub payload 的 compact 单行
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\","
+                           "\"params\":{\"name\":\"goodybox_demo\",\"arguments\":"
+                           "{\"k\":\"v\"}}}"),
+            fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        {
+            const QJsonObject result = QJsonDocument::fromJson(out).object()
+                                           .value(QStringLiteral("result")).toObject();
+            QCOMPARE(result.value(QStringLiteral("isError")).toBool(), false);
+            const QJsonObject block = result.value(QStringLiteral("content")).toArray()
+                                          .at(0).toObject();
+            QCOMPARE(block.value(QStringLiteral("type")).toString(), QStringLiteral("text"));
+            // 花括号初始化的 QJsonObject 内含裸逗号，进 QCOMPARE 宏会被预处理
+            // 拆参（C4002 连锁 C1075），先落局部量再比较
+            const QJsonObject stubPayload{{"ok", true}};
+            QCOMPARE(QJsonDocument::fromJson(
+                         block.value(QStringLiteral("text")).toString().toUtf8()).object(),
+                     stubPayload);
+            // stub 确实收到 name/args
+            QCOMPARE(seenNames.last(), QStringLiteral("goodybox_demo"));
+            const QJsonObject stubArgs{{"k", QStringLiteral("v")}};
+            QCOMPARE(seenArgs.last(), stubArgs);
+        }
+        // 7) tools/call isError → result.isError=true 透传
+        stubIsError = true;
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\","
+                           "\"params\":{\"name\":\"goodybox_demo\",\"arguments\":{}}}"),
+            fakeTools, stub, &out));
+        stubIsError = false;
+        QVERIFY(checkEnvelope(out));
+        QCOMPARE(QJsonDocument::fromJson(out).object()
+                     .value(QStringLiteral("result")).toObject()
+                     .value(QStringLiteral("isError")).toBool(),
+                 true);
+        // 8) 坏 JSON（非空行）→ -32700 且 id 为 null
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{ broken"), fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        {
+            const QJsonObject resp = QJsonDocument::fromJson(out).object();
+            QCOMPARE(resp.value(QStringLiteral("error")).toObject()
+                         .value(QStringLiteral("code")).toDouble(),
+                     -32700.0);
+            QVERIFY(resp.value(QStringLiteral("id")).isNull());
+        }
+        // 9) 未知方法带 id=7 → -32601 且 id==7
+        QVERIFY(goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"bogus/method\"}"),
+            fakeTools, stub, &out));
+        QVERIFY(checkEnvelope(out));
+        {
+            const QJsonObject resp = QJsonDocument::fromJson(out).object();
+            QCOMPARE(resp.value(QStringLiteral("error")).toObject()
+                         .value(QStringLiteral("code")).toDouble(),
+                     -32601.0);
+            QCOMPARE(resp.value(QStringLiteral("id")).toDouble(), 7.0);
+        }
+        // 10) 未知方法无 id（通知）→ 无应答
+        out.clear();
+        QVERIFY(!goodybox::mcpHandleFrame(
+            QStringLiteral("{\"jsonrpc\":\"2.0\",\"method\":\"bogus/notify\"}"),
+            fakeTools, stub, &out));
+        QVERIFY(out.isEmpty());
+        // 11) 空行/纯空白 → 无应答
+        out.clear();
+        QVERIFY(!goodybox::mcpHandleFrame(QStringLiteral("   \t"), fakeTools, stub, &out));
+        QVERIFY(out.isEmpty());
+        QVERIFY(!goodybox::mcpHandleFrame(QString(), fakeTools, stub, &out));
+        QVERIFY(out.isEmpty());
     }
 };
 

@@ -4,6 +4,8 @@
 #include <QString>
 #include <functional>
 
+#include <vector>
+
 #include "FileIndex.h"
 
 namespace goodybox {
@@ -82,5 +84,50 @@ private:
     quint64 m_nextUsn = 0;
     quint64 m_maxUsn = 0;
 };
+
+// 记录解析纯函数，供 domain_tests 直测；$MFT 直读与 USN 增量的解析核心。
+// 函数定义在 UsnJournal.cpp（原匿名命名空间原样搬出：内部链接测试够不着）；
+// 三个参数结构完整定义在此——测试要实例化它们
+namespace usn_detail {
+
+struct DataRun
+{
+    quint64 lcn;
+    quint64 clusters;
+};
+
+// Update Sequence Array fixup：把每扇区尾两字节的校验值换回真实数据（原地）
+bool applyUsaFixups(quint8 *rec, quint32 recLen);
+
+// 非常驻 $DATA 的 runlist 解析（压缩/稀疏 $MFT 的关键；实测真卷常碎成多 run）
+bool parseDataRuns(const quint8 *attr, quint32 attrLen, std::vector<DataRun> &runs);
+
+struct Harvested
+{
+    quint64 parent = 0;
+    bool isDir = false;
+    quint64 realSize = 0;
+    const wchar_t *name = nullptr;
+    int nameLen = 0;
+};
+
+// 从一条 fixup 完毕的 FILE 记录提取 $FILE_NAME（父 FRN + 首个非 DOS 名）。
+// 硬链接的多名字只取首个（路径重建走父链，别名条目对搜索价值有限）
+bool harvestRecordNames(const quint8 *rec, quint32 recLen, Harvested &out);
+
+// ---- USN 记录双布局解析（fastfind parseRecord 原样移植）----
+// 实测两种布局并存：经典 V2（FRN@12/parent@20/reason@44/attrs@56/names@60/62）
+// 与 Win11 "V4 形"（FRN@8/parent@16/reason@40/attrs@52/names@56，nameOff 恒 60）
+struct ParsedRecord
+{
+    quint64 frn = 0, parent = 0;
+    quint32 reason = 0, attrs = 0;
+    const wchar_t *name = nullptr;
+    int nameLen = 0;
+};
+
+bool parseRecord(const quint8 *p, const quint8 *end, ParsedRecord &out);
+
+} // namespace usn_detail
 
 } // namespace goodybox

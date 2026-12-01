@@ -28,6 +28,8 @@ ToggleSwitch::ToggleSwitch(QWidget *parent)
     // toggled 后动画从当前位置滑向目标态（双向复用同一动画）
     connect(this, &QAbstractButton::toggled, this, [this](bool checked) {
         m_anim.stop();
+        if (!fluent::clientAreaAnimationEnabled())
+            return; // 系统「减少动态」：滑块直达终态（thumbPos 无动画运行时读 isChecked）
         m_anim.setStartValue(m_anim.currentValue().isValid()
                                  ? m_anim.currentValue().toReal()
                                  : (checked ? 0.0 : 1.0));

@@ -10,6 +10,9 @@
 
 namespace goodybox {
 
+// 解析纯函数在 usn_detail（头文件声明，domain_tests 直测）；本 TU 内按原名直呼
+using namespace usn_detail;
+
 namespace {
 
 // ---- Win32 结构与常量（fastfind 的 pack(1) 自带定义：绕开 SDK 版本差异，
@@ -112,11 +115,12 @@ bool readAligned(HANDLE h, quint64 byteOffset, void *dst, quint32 bytes)
     return true;
 }
 
-struct DataRun
-{
-    quint64 lcn;
-    quint64 clusters;
-};
+} // namespace
+
+namespace usn_detail {
+
+// DataRun/Harvested/ParsedRecord 三个参数结构的定义在 UsnJournal.h
+//（domain_tests 直测需要完整类型；字段注释随头文件）
 
 // Update Sequence Array fixup：把每扇区尾两字节的校验值换回真实数据（原地）
 bool applyUsaFixups(quint8 *rec, quint32 recLen)
@@ -173,15 +177,6 @@ bool parseDataRuns(const quint8 *attr, quint32 attrLen, std::vector<DataRun> &ru
     return !runs.empty();
 }
 
-struct Harvested
-{
-    quint64 parent = 0;
-    bool isDir = false;
-    quint64 realSize = 0;
-    const wchar_t *name = nullptr;
-    int nameLen = 0;
-};
-
 // 从一条 fixup 完毕的 FILE 记录提取 $FILE_NAME（父 FRN + 首个非 DOS 名）。
 // 硬链接的多名字只取首个（路径重建走父链，别名条目对搜索价值有限）
 bool harvestRecordNames(const quint8 *rec, quint32 recLen, Harvested &out)
@@ -237,14 +232,6 @@ bool harvestRecordNames(const quint8 *rec, quint32 recLen, Harvested &out)
 // ---- USN 记录双布局解析（fastfind parseRecord 原样移植）----
 // 实测两种布局并存：经典 V2（FRN@12/parent@20/reason@44/attrs@56/names@60/62）
 // 与 Win11 "V4 形"（FRN@8/parent@16/reason@40/attrs@52/names@56，nameOff 恒 60）
-struct ParsedRecord
-{
-    quint64 frn = 0, parent = 0;
-    quint32 reason = 0, attrs = 0;
-    const wchar_t *name = nullptr;
-    int nameLen = 0;
-};
-
 bool parseRecord(const quint8 *p, const quint8 *end, ParsedRecord &out)
 {
     if (p + 60 > end)
@@ -260,6 +247,7 @@ bool parseRecord(const quint8 *p, const quint8 *end, ParsedRecord &out)
         out.attrs = *reinterpret_cast<const quint32 *>(p + 52);
         out.nameLen = int(*reinterpret_cast<const quint16 *>(p + 56)) / 2;
     } else { // 经典 V2
+        if (rl < 64) return false; // V2 的 nameLen/nameOff 在 @60/@62，记录长度不足 64 字节时会在缓冲尾越界读
         out.frn = *reinterpret_cast<const quint64 *>(p + 12) & kFrnMask;
         out.parent = *reinterpret_cast<const quint64 *>(p + 20) & kFrnMask;
         out.reason = *reinterpret_cast<const quint32 *>(p + 44);
@@ -270,6 +258,10 @@ bool parseRecord(const quint8 *p, const quint8 *end, ParsedRecord &out)
     out.name = reinterpret_cast<const wchar_t *>(p + noff);
     return out.nameLen > 0 && noff + out.nameLen * 2 <= rl;
 }
+
+} // namespace usn_detail
+
+namespace {
 
 // 增量语义（对 fastfind 的刻意偏差）：DELETE → 摘除；CREATE/NEW_NAME → 覆盖
 // 插入；OLD_NAME 不动，等 NEW_NAME 覆盖——跨批次分裂（改名对被 256KB 缓冲

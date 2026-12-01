@@ -116,6 +116,25 @@ QString fluentScrollBarQss(const FluentTokens &t)
         .arg(t.scrollThumb, t.scrollThumbHover);
 }
 
+// 系统「减少动态」探测的单一出处（声明见 FluentTheme.h fluent 区）。
+// 收编 TranslateCard/OcrPanel/CalendarTodoPanel 三份逐字同构的局部实现，
+// 探测失败口径与三处先例一致：按允许动画，不因误判卡死终态
+namespace fluent {
+
+bool clientAreaAnimationEnabled()
+{
+#ifdef Q_OS_WIN
+    BOOL enabled = TRUE;
+    if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        return true; // 探测失败按允许动画（三处先例一致口径）
+    return enabled != FALSE;
+#else
+    return false;
+#endif
+}
+
+} // namespace fluent
+
 void applyFluentWindowChrome(QWidget *window, bool dark)
 {
 #ifdef Q_OS_WIN

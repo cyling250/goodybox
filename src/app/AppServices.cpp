@@ -14,20 +14,6 @@ AppServices::AppServices(QObject *parent)
 {
 }
 
-QAction *AppServices::addTrayAction(const QString &text, std::function<void()> triggered)
-{
-    if (!trayMenu)
-        return nullptr;
-    QAction *action = trayMenu->addAction(text);
-    // context 对象用 action 自身：动作销毁时连接自动断开
-    connect(action, &QAction::triggered, action,
-            [triggered = std::move(triggered)](bool) {
-                if (triggered)
-                    triggered();
-            });
-    return action;
-}
-
 int AppServices::registerHotKey(quint32 vk, quint32 modifiers,
                                 std::function<void()> triggered, const QString &name)
 {

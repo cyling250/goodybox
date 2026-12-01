@@ -4,6 +4,7 @@
 #include <QFileInfo>
 
 #include <algorithm>
+#include <limits>
 
 namespace goodybox {
 
@@ -36,7 +37,12 @@ bool parseSizeBytes(const QString &spec, qint64 *out)
         mul = 1024LL * 1024 * 1024 * 1024;
     else
         return false;
-    *out = qint64(num * double(mul) + 0.5);
+    const double bytes = num * double(mul) + 0.5;
+    // 输入经 MCP 工具与搜索框可由外部文本控制：double→qint64 超范围是未定义
+    // 行为（inf/nan 也一并在 !(x<y) 里挡住），先在窄化之前拒掉
+    if (!(bytes < double(std::numeric_limits<qint64>::max())))
+        return false;
+    *out = qint64(bytes);
     return true;
 }
 
@@ -49,6 +55,12 @@ bool parseSizeSpec(const QString &spec, SizeRange *out, QString *error)
         return false;
     }
     if (s.contains(QLatin1String(".."))) {
+        // 多点写法（如 1mb...10mb 多打一个点）会被 split 切出 ".10mb" 这类
+        // 尾巴，静默解析成错位区间——除恰好一个分隔点外一律报错
+        if (s.count(QLatin1String("..")) != 1) {
+            *error = QStringLiteral("size: 区间写法应为 1mb..10mb");
+            return false;
+        }
         const QStringList parts = s.split(QStringLiteral(".."));
         if (parts.size() != 2) {
             *error = QStringLiteral("size: 区间写法应为 1mb..10mb");

@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTime>
@@ -386,13 +387,24 @@ void ensureDefaultWorkspaceRegistered()
     if (!DshProvision::injectDefaultWorkspace(
             rootObj, QUuid::createUuid().toString(QUuid::WithoutBraces), canon, now))
         return;
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-        QFile markerFile(marker);
-        if (markerFile.open(QIODevice::WriteOnly))
-            markerFile.close();
-        qInfo("DshModule: 默认工作区已预置 %s", qUtf8Printable(canon));
+    // QSaveFile 原子替换（对齐 CalendarTaskStore::save 先例）：open/commit
+    // 失败 qWarning 留痕，且失败路径不写种子标记——「已预置」以落盘成功为准
+    QSaveFile out(registryPath);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qWarning("DshProvision: 打开 %s 失败：%s", qPrintable(out.fileName()),
+                 qPrintable(out.errorString()));
+        return;
     }
+    out.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
+    if (!out.commit()) {
+        qWarning("DshProvision: 提交 %s 失败：%s", qPrintable(out.fileName()),
+                 qPrintable(out.errorString()));
+        return;
+    }
+    QFile markerFile(marker);
+    if (markerFile.open(QIODevice::WriteOnly))
+        markerFile.close();
+    qInfo("DshModule: 默认工作区已预置 %s", qUtf8Printable(canon));
 }
 
 // 托管任务 target.create.cwd：GoodyBox 默认工作区目录（T-083 预置的同一
@@ -444,6 +456,65 @@ void injectManagedTask(QJsonObject &doc, const char *taskId, const QString &titl
                       {QLatin1String("earlierRecordsPruned"), false}}}});
     tables.insert(QLatin1String("tasks"), tasks);
     doc.insert(QLatin1String("tables"), tables);
+}
+
+// 三处托管任务升级共用主体（日报/待办/月报，P2-2 版本化逐字比对）：
+// 仅与已知旧版逐字相等才升级（用户改造/任务不存在→false 不动）；已最新且
+// target 已是 new → 幂等 false；升级时 target 收口 new + 清 involvedSessionIds
+//（T-099/T-100）；expression 非空 = 托管表达式钉板（日报专属 T-089 全天窗口：
+// 已最新但表达式旧 → 只补表达式）
+bool upgradeManagedTaskByPromptVersions(QJsonObject &doc, const char *taskId,
+                                        const QStringList &versions,
+                                        const QString &latestTitle,
+                                        const QString &nowIso,
+                                        const char *expression)
+{
+    if (versions.size() < 2)
+        return false; // 无历史版本即无可升级
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    const QString id = QString::fromLatin1(taskId);
+    if (!tasks.contains(id))
+        return false; // 任务不存在（用户删过）：跟随用户，不复活
+    QJsonObject entry = tasks.value(id).toObject();
+    QJsonObject record = entry.value(QLatin1String("record")).toObject();
+    const QString prompt = record.value(QLatin1String("prompt")).toString();
+    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
+                                      [&prompt](const QString &v) { return v == prompt; });
+    if (!knownOld && prompt != versions.last())
+        return false; // 已是最新版或用户改造：不动（先于一切改动）
+    bool changed = false;
+    if (knownOld) {
+        record.insert(QLatin1String("prompt"), versions.last());
+        record.insert(QLatin1String("title"), latestTitle);
+        changed = true;
+    }
+    // expression 非空 = 托管表达式钉板（日报专属，T-089）：已知旧版升级随带
+    // 钉到全天窗口；prompt 已最新而表达式旧 → 只补表达式产品升级
+    if (expression && record.value(QLatin1String("expression")).toString()
+                      != QLatin1String(expression)) {
+        record.insert(QLatin1String("expression"), QLatin1String(expression));
+        changed = true;
+    }
+    // T-099：target 同属托管字段——历史种子 new_once / 首跑后被桌面端钉死
+    // 的 session 一律升到 new（每次投递新建会话）；prompt 认不出（用户改造）
+    // 时 target 一并跟随不动，托管身份以 prompt 逐字为准。T-100 追加：升级
+    // 时同步清空 involvedSessionIds（钉死旧会话的残留引用；new 语义下投递
+    // 会话不入册，桌面端随后自行维护）
+    if (entry.value(QLatin1String("target")).toObject()
+            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
+        entry.insert(QLatin1String("target"), managedTaskTarget());
+        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
+        changed = true;
+    }
+    if (!changed)
+        return false;
+    entry.insert(QLatin1String("record"), record);
+    entry.insert(QLatin1String("updatedAt"), nowIso);
+    tasks.insert(id, entry);
+    tables.insert(QLatin1String("tasks"), tasks);
+    doc.insert(QLatin1String("tables"), tables);
+    return true;
 }
 
 // 下一整点（全天每小时任务的 scheduledAt 推导）
@@ -567,30 +638,36 @@ void DshProvision::ensureScheduledTasksOnDisk(bool todoAutoManage)
         Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
     const QString monthlyMarker =
         Paths::digestDir() + QStringLiteral("/dsh-schedule.monthly.seeded");
-    QFile f(path);
-    QJsonObject rootObj;
-    bool haveDoc = false;
-    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        rootObj = QJsonDocument::fromJson(f.readAll()).object();
-        f.close();
-        haveDoc = !rootObj.isEmpty();
+    QJsonObject rootObj = DshProvision::scheduleRegistrySkeleton();
+    {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            auto parsed = parseScheduleDoc(f.readAll());
+            f.close();
+            if (!parsed) {
+                // 坏档不碰（头注释承诺）：解析失败/缺 unit 头一律跳过本次
+                // 写入，不静默重建成骨架（否则用户坏档被覆盖且丢任务），交
+                // 官方自愈；种子标记未落，下次运行自然重试
+                qWarning("DshProvision: schedule.json 坏档（解析失败/缺 unit 头），"
+                         "本次跳过不写（交官方自愈）");
+                return;
+            }
+            rootObj = std::move(*parsed);
+        }
     }
-    if (!haveDoc)
-        rootObj = DshProvision::scheduleRegistrySkeleton();
 
     bool changed = false;
     bool monthlyInjected = false;
+    bool seedNow = false;
     if (!QFileInfo::exists(seededMarker)) {
-        // 未种过 → 种子路径（空表注入三件套）
+        // 未种过 → 种子路径（空表注入三件套）；标记不在此落盘——它是
+        // 「已成功落盘」的凭证，必须后置于 commit（否则 save 失败即假已种，
+        // 日报任务永不补种），见下方 commit 成功分支
         changed = injectDefaultSchedules(rootObj, todoAutoManage,
                                          QDateTime::currentDateTime());
         if (changed) {
             monthlyInjected = true;
-            QFile markerFile(seededMarker);
-            if (markerFile.open(QIODevice::WriteOnly))
-                markerFile.close();
-            qInfo("DshModule: 托管定时任务已预置（记录/月报探查%s）",
-                  todoAutoManage ? "/待办自动管理" : "");
+            seedNow = true;
         }
     } else {
         // 已种过 → 增量同步（日报版本化升级 + 月报首注 + 待办开关增删）
@@ -604,15 +681,33 @@ void DshProvision::ensureScheduledTasksOnDisk(bool todoAutoManage)
     }
     if (!changed)
         return;
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-        if (monthlyInjected) {
-            QFile m(monthlyMarker);
-            if (m.open(QIODevice::WriteOnly))
-                m.close();
-        }
-        qInfo("DshModule: 托管定时任务 schedule.json 已同步");
+    // QSaveFile 原子替换（对齐 CalendarTaskStore::save 先例）；commit 失败
+    // 路径两个标记都不写，下次运行自然重试种子/同步
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qWarning("DshProvision: 打开 %s 失败：%s", qPrintable(out.fileName()),
+                 qPrintable(out.errorString()));
+        return;
     }
+    out.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
+    if (!out.commit()) {
+        qWarning("DshProvision: 提交 %s 失败：%s", qPrintable(out.fileName()),
+                 qPrintable(out.errorString()));
+        return;
+    }
+    if (seedNow) {
+        QFile markerFile(seededMarker);
+        if (markerFile.open(QIODevice::WriteOnly))
+            markerFile.close();
+        qInfo("DshModule: 托管定时任务已预置（记录/月报探查%s）",
+              todoAutoManage ? "/待办自动管理" : "");
+    }
+    if (monthlyInjected) {
+        QFile m(monthlyMarker);
+        if (m.open(QIODevice::WriteOnly))
+            m.close();
+    }
+    qInfo("DshModule: 托管定时任务 schedule.json 已同步");
 }
 
 QString DshProvision::agentsBaseline() { return agentsBaselineText(); }
@@ -881,6 +976,23 @@ QJsonObject DshProvision::scheduleRegistrySkeleton()
          QJsonObject{{QLatin1String("tasks"), QJsonObject{}}}}};
 }
 
+std::optional<QJsonObject> DshProvision::parseScheduleDoc(const QByteArray &raw)
+{
+    // 空字节（文件不存在/空文件/仅空白）→ 空表骨架照旧种子
+    if (raw.trimmed().isEmpty())
+        return scheduleRegistrySkeleton();
+    const QJsonDocument parsed = QJsonDocument::fromJson(raw);
+    // 解析失败或顶层非对象（截断/异构）→ 坏档信号，调用方本跳过不写
+    if (parsed.isNull() || !parsed.isObject())
+        return std::nullopt;
+    const QJsonObject obj = parsed.object();
+    // 缺合法 unit 头（含 "{}"）→ 同坏档口径（validScheduleDoc 同款判定）：
+    // 交官方自愈，不静默重建成骨架
+    if (!validScheduleDoc(obj))
+        return std::nullopt;
+    return obj;
+}
+
 bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &now)
 {
     // 单位头不在（坏档/异构）→ 不动，交官方自愈
@@ -896,86 +1008,24 @@ bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &
     QDateTime next = now;
     next.setTime(QTime(now.time().hour(), 0, 0, 0));
     next = next.addSecs(3600);
-    tasks.insert(QString::fromLatin1(kDigestTaskId), QJsonObject{
-        {QLatin1String("record"),
-         QJsonObject{{QLatin1String("id"), QString::fromLatin1(kDigestTaskId)},
-                      {QLatin1String("kind"), QStringLiteral("cron")},
-                      {QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳")},
-                      {QLatin1String("prompt"), schedulePromptVersions().last()},
-                      {QLatin1String("expression"), QLatin1String(kDigestExpression)},
-                      {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
-                      {QLatin1String("scheduledAt"),
-                       next.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'hh:mm:ss.zzzZ"))}}},
-        {QLatin1String("target"), managedTaskTarget()},
-        {QLatin1String("status"), QStringLiteral("active")},
-        {QLatin1String("involvedSessionIds"), QJsonArray{}},
-        {QLatin1String("createdAt"),
-         now.toUTC().toString(Qt::ISODateWithMs)},
-        {QLatin1String("updatedAt"),
-         now.toUTC().toString(Qt::ISODateWithMs)},
-        {QLatin1String("deliveryHistory"),
-         QJsonObject{{QLatin1String("records"), QJsonArray{}},
-                      {QLatin1String("earlierRecordsUnavailable"), false},
-                      {QLatin1String("earlierRecordsPruned"), false}}}});
-    tables.insert(QLatin1String("tasks"), tasks);
-    doc.insert(QLatin1String("tables"), tables);
+    // record/target/status/history 全套结构收口 injectManagedTask（其内部
+    // 已回插 tables/doc，此处不再重复回插）
+    injectManagedTask(doc, kDigestTaskId, QStringLiteral("GoodyBox 日报定时归纳"),
+                      schedulePromptVersions().last(), QLatin1String(kDigestExpression),
+                      next, now.toUTC().toString(Qt::ISODateWithMs));
     return true;
 }
 
 bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &nowIso)
 {
-    const QStringList &versions = schedulePromptVersions();
-    if (versions.size() < 2)
-        return false; // 无历史版本即无可升级
-    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
-    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-    const QString taskId = QString::fromLatin1(kDigestTaskId);
-    if (!tasks.contains(taskId))
-        return false; // 任务不存在（用户删过）：跟随用户，不复活
-    QJsonObject entry = tasks.value(taskId).toObject();
-    QJsonObject record = entry.value(QLatin1String("record")).toObject();
-    const QString prompt = record.value(QLatin1String("prompt")).toString();
-    // 只升级与已知旧版逐字相等的托管任务；其余一律视为用户改造，不动
-    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
-                                      [&prompt](const QString &v) { return v == prompt; });
-    bool changed = false;
-    if (knownOld) {
-        // prompt + 触发表达式一并升级（T-089：全天窗口是产品行为变更，
-        // 托管任务的 expression 属托管字段——只改过 expression 未动 prompt
-        // 的用户随升级回到全天，改过 prompt 的不受影响）
-        record.insert(QLatin1String("prompt"), versions.last());
-        record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 日报定时归纳"));
-        record.insert(QLatin1String("expression"), QLatin1String(kDigestExpression));
-        changed = true;
-    } else if (prompt == versions.last()) {
-        // prompt 已最新：只补表达式产品升级（旧种子 0 9-21 → 全天）
-        if (record.value(QLatin1String("expression")).toString()
-            != QLatin1String(kDigestExpression)) {
-            record.insert(QLatin1String("expression"), QLatin1String(kDigestExpression));
-            changed = true;
-        }
-    } else {
-        return false; // 用户改造：不动
-    }
-    // T-099：target 同属托管字段——历史种子 new_once / 首跑后被桌面端钉死
-    // 的 session 一律升到 new（每次投递新建会话）；prompt 认不出（用户改造）
-    // 时 target 一并跟随不动，托管身份以 prompt 逐字为准。T-100 追加：升级
-    // 时同步清空 involvedSessionIds（钉死旧会话的残留引用；new 语义下投递
-    // 会话不入册，桌面端随后自行维护）
-    if (entry.value(QLatin1String("target")).toObject()
-            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
-        entry.insert(QLatin1String("target"), managedTaskTarget());
-        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
-        changed = true;
-    }
-    if (!changed)
-        return false;
-    entry.insert(QLatin1String("record"), record);
-    entry.insert(QLatin1String("updatedAt"), nowIso);
-    tasks.insert(taskId, entry);
-    tables.insert(QLatin1String("tasks"), tasks);
-    doc.insert(QLatin1String("tables"), tables);
-    return true;
+    // 只升级与已知旧版逐字相等的托管任务；其余一律视为用户改造，不动。
+    // prompt + 触发表达式一并升级（T-089：全天窗口是产品行为变更，托管任务
+    // 的 expression 属托管字段——只改过 expression 未动 prompt 的用户随升级
+    // 回到全天，改过 prompt 的不受影响）
+    return upgradeManagedTaskByPromptVersions(doc, kDigestTaskId,
+                                              schedulePromptVersions(),
+                                              QStringLiteral("GoodyBox 日报定时归纳"),
+                                              nowIso, kDigestExpression);
 }
 
 // 待办自动管理任务的版本化升级（T-095：25 字 → 标题 ≤10 字 + desc 简介口径；
@@ -983,44 +1033,10 @@ bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &now
 // 相等的托管任务，用户改造/已最新/任务不存在（用户删过）→ 不动）
 bool DshProvision::upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIso)
 {
-    const QStringList &versions = todoPromptVersions();
-    if (versions.size() < 2)
-        return false; // 无历史版本即无可升级
-    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
-    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-    const QString taskId = QString::fromLatin1(kTodoAutoManageTaskId);
-    if (!tasks.contains(taskId))
-        return false; // 任务不存在（用户删过）：跟随用户，不复活
-    QJsonObject entry = tasks.value(taskId).toObject();
-    QJsonObject record = entry.value(QLatin1String("record")).toObject();
-    const QString prompt = record.value(QLatin1String("prompt")).toString();
-    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
-                                      [&prompt](const QString &v) { return v == prompt; });
-    if (!knownOld && prompt != versions.last())
-        return false; // 已是最新版或用户改造：不动
-    bool changed = false;
-    if (knownOld) {
-        record.insert(QLatin1String("prompt"), versions.last());
-        record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 待办自动管理"));
-        changed = true;
-    }
-    // T-099：target 同属托管字段（语义见 upgradeManagedDigestTask）——
-    // new_once / 被钉死的 session 一律升到 new；用户改造不动。T-100 追加：
-    // 升级时同步清空 involvedSessionIds（钉死旧会话残留引用）
-    if (entry.value(QLatin1String("target")).toObject()
-            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
-        entry.insert(QLatin1String("target"), managedTaskTarget());
-        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
-        changed = true;
-    }
-    if (!changed)
-        return false;
-    entry.insert(QLatin1String("record"), record);
-    entry.insert(QLatin1String("updatedAt"), nowIso);
-    tasks.insert(taskId, entry);
-    tables.insert(QLatin1String("tasks"), tasks);
-    doc.insert(QLatin1String("tables"), tables);
-    return true;
+    return upgradeManagedTaskByPromptVersions(doc, kTodoAutoManageTaskId,
+                                              todoPromptVersions(),
+                                              QStringLiteral("GoodyBox 待办自动管理"),
+                                              nowIso, nullptr);
 }
 
 // 月报探查任务版本化升级（T-098：机制同 upgradeManagedTodoTask 的
@@ -1028,44 +1044,10 @@ bool DshProvision::upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIs
 // 不存在（用户删过）→ 不动）
 bool DshProvision::upgradeManagedMonthlyProbe(QJsonObject &doc, const QString &nowIso)
 {
-    const QStringList &versions = monthlyProbePromptVersions();
-    if (versions.size() < 2)
-        return false; // 无历史版本即无可升级
-    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
-    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-    const QString taskId = QString::fromLatin1(kMonthlyProbeTaskId);
-    if (!tasks.contains(taskId))
-        return false; // 任务不存在（用户删过）：跟随用户，不复活
-    QJsonObject entry = tasks.value(taskId).toObject();
-    QJsonObject record = entry.value(QLatin1String("record")).toObject();
-    const QString prompt = record.value(QLatin1String("prompt")).toString();
-    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
-                                      [&prompt](const QString &v) { return v == prompt; });
-    if (!knownOld && prompt != versions.last())
-        return false; // 已是最新版或用户改造：不动
-    bool changed = false;
-    if (knownOld) {
-        record.insert(QLatin1String("prompt"), versions.last());
-        record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 月报探查"));
-        changed = true;
-    }
-    // T-099：target 同属托管字段（语义见 upgradeManagedDigestTask）——
-    // new_once / 被钉死的 session 一律升到 new；用户改造不动。T-100 追加：
-    // 升级时同步清空 involvedSessionIds（钉死旧会话残留引用）
-    if (entry.value(QLatin1String("target")).toObject()
-            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
-        entry.insert(QLatin1String("target"), managedTaskTarget());
-        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
-        changed = true;
-    }
-    if (!changed)
-        return false;
-    entry.insert(QLatin1String("record"), record);
-    entry.insert(QLatin1String("updatedAt"), nowIso);
-    tasks.insert(taskId, entry);
-    tables.insert(QLatin1String("tasks"), tasks);
-    doc.insert(QLatin1String("tables"), tables);
-    return true;
+    return upgradeManagedTaskByPromptVersions(doc, kMonthlyProbeTaskId,
+                                              monthlyProbePromptVersions(),
+                                              QStringLiteral("GoodyBox 月报探查"),
+                                              nowIso, nullptr);
 }
 
 // ---- 桌面端集成预置装配（init 一次性，全部幂等） ----

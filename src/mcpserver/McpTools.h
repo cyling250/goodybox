@@ -1,8 +1,11 @@
 #pragma once
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QString>
+
+#include <functional>
 
 namespace goodybox {
 
@@ -48,6 +51,11 @@ McpToolResult runWriteMonthlyDigest(const QString &dshBaseDir, const QJsonObject
 McpToolResult runReadMonthlyDigest(const QString &dshBaseDir, const QJsonObject &args);
 // 截图（整虚拟桌面拼图，PNG 落临时目录，返回路径供 dsh 读图/OCR）
 McpToolResult runCaptureScreenshot(const QJsonObject &args);
+// MCP 截图临时文件清理（runCaptureScreenshot 落盘前调用；单测直测）：
+// 删除 dir 下 goodybox_mcp_capture_*.png 按文件名升序（名字内嵌 13 位毫秒
+// 时间戳，字典序即时间序）最旧的 (数量-keep) 张，返回删除张数。其余文件
+//（不同前缀/后缀）一律不动
+int pruneMcpCaptureTempPngs(const QString &dir, int keep = 10);
 
 // ---- 域工具扩展（T-074 M2.5「全功能交底」）：日历/活动设置/收纳盒/翻译/
 // 系统/上下文管理。runDomainTool 未命中时返回 false（协议层回落核心工具），
@@ -57,5 +65,21 @@ bool runDomainTool(const QString &monitorBaseDir, const QString &dataRoot,
                    const QString &name, const QJsonObject &args, McpToolResult *out);
 // 心跳触碰：每次 tools/call 由协议层调（写 dataRoot/mcp.heartbeat，失败忽略）
 void touchMcpHeartbeat(const QString &dataRoot);
+
+// MCP stdio 协议帧处理（纯函数，单测直测）：解析一条请求原文并产出应答。
+// 返回 true = 需要应答，*lineOut 为应答单行 JSON（compact、不含换行）；
+// 返回 false = 无应答（通知/空行）。tools = tools/list 应答用的工具全集。
+// onCall = tools/call 执行回调（调用方注入心跳与分发），返回 payload 与 isError。
+// 分支语义与原 main.cpp handleMessage 逐条等价：坏 JSON（非空行）→ -32700
+// id=null；initialize → 协议版本回显（缺省 2025-06-18）+ capabilities.tools{}
+// + serverInfo goodybox/1.0.0；notifications/ 前缀 → 无应答（initialize 先于
+// 通知判断的现行顺序保持不变）；ping → 空结果；tools/list → {"tools": tools}；
+// tools/call → content[0]={type:text,text:payload compact}+isError；
+// 未知方法 → 非通知才回 -32601
+bool mcpHandleFrame(const QString &line, const QJsonArray &tools,
+                    const std::function<QJsonObject(const QString &name,
+                                                    const QJsonObject &args,
+                                                    bool *isError)> &onCall,
+                    QByteArray *lineOut);
 
 } // namespace goodybox

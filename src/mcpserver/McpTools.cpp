@@ -5,10 +5,13 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QStandardPaths>
+
+#include <functional>
 
 namespace goodybox {
 
@@ -253,6 +256,24 @@ McpToolResult runReadMonthlyDigest(const QString &dshBaseDir, const QJsonObject 
             false};
 }
 
+int pruneMcpCaptureTempPngs(const QString &dir, int keep)
+{
+    // 名字内嵌 13 位毫秒时间戳（runCaptureScreenshot 的命名口径），字典序即
+    // 时间序，按名升序 = 由旧到新
+    const QStringList names = QDir(dir).entryList(
+        QStringList{QStringLiteral("goodybox_mcp_capture_*.png")},
+        QDir::Files, QDir::Name);
+    const int excess = names.size() - qMax(0, keep);
+    int removed = 0;
+    // 只删超额的最旧部分；remove 失败不计成功也不中断（下次截图再试，
+    // 不因单张文件被占用而放弃整轮清理）
+    for (int i = 0; i < excess; ++i) {
+        if (QFile::remove(QDir(dir).filePath(names.at(i))))
+            ++removed;
+    }
+    return removed;
+}
+
 McpToolResult runCaptureScreenshot(const QJsonObject &args)
 {
     Q_UNUSED(args);
@@ -272,8 +293,10 @@ McpToolResult runCaptureScreenshot(const QJsonObject &args)
         painter.drawPixmap(s->geometry().topLeft() - virtualGeo.topLeft(), pm);
     }
     painter.end();
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                         + QStringLiteral("/goodybox_mcp_capture_%1.png")
+    const QString tempRoot = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    // 防高频调用累积 GB 级临时残留：落盘前先清理超出保留上限的最旧截图
+    pruneMcpCaptureTempPngs(tempRoot, 10);
+    const QString path = tempRoot + QStringLiteral("/goodybox_mcp_capture_%1.png")
                                .arg(QDateTime::currentMSecsSinceEpoch());
     if (!canvas.save(path, "PNG"))
         return {err(QStringLiteral("PNG 保存失败")), true};
@@ -283,6 +306,87 @@ McpToolResult runCaptureScreenshot(const QJsonObject &args)
                         {"height", canvas.height()},
                         {"note", QStringLiteral("已截取整虚拟桌面；可用本机工具打开或对路径做 OCR")}},
             false};
+}
+
+bool mcpHandleFrame(const QString &line, const QJsonArray &tools,
+                    const std::function<QJsonObject(const QString &name,
+                                                    const QJsonObject &args,
+                                                    bool *isError)> &onCall,
+                    QByteArray *lineOut)
+{
+    // 应答封包（原 main.cpp sendResult/sendError 移入）：jsonrpc 包装 +
+    // Compact 序列化。Compact 不带换行，补换行由调用方 writeLine 统一做
+    const auto reply = [lineOut](const QJsonValue &id, const QJsonObject &result) {
+        QJsonObject r{{"jsonrpc", QStringLiteral("2.0")}, {"id", id}, {"result", result}};
+        *lineOut = QJsonDocument(r).toJson(QJsonDocument::Compact);
+        return true;
+    };
+    const auto replyError = [lineOut](const QJsonValue &id, int code,
+                                      const QString &message) {
+        QJsonObject r{{"jsonrpc", QStringLiteral("2.0")},
+                      {"id", id},
+                      {"error", QJsonObject{{"code", code}, {"message", message}}}};
+        *lineOut = QJsonDocument(r).toJson(QJsonDocument::Compact);
+        return true;
+    };
+
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(line.toUtf8(), &parseError);
+    if (doc.isNull() || !doc.isObject()) {
+        if (!line.trimmed().isEmpty())
+            return replyError(QJsonValue(), -32700, // 解析错误：id 恒 null（MCP 规范）
+                              QStringLiteral("JSON 解析失败：%1").arg(parseError.errorString()));
+        return false; // 空行/纯空白：静默
+    }
+    const QJsonObject req = doc.object();
+    const QString method = req.value(QStringLiteral("method")).toString();
+    const QJsonValue id = req.value(QStringLiteral("id"));
+    const bool isNotification = id.isUndefined();
+    const QJsonObject params = req.value(QStringLiteral("params")).toObject();
+
+    if (method == QLatin1String("initialize")) {
+        const QString requested =
+            params.value(QStringLiteral("protocolVersion")).toString();
+        // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
+        QJsonObject serverInfo;
+        serverInfo.insert(QStringLiteral("name"), QStringLiteral("goodybox"));
+        serverInfo.insert(QStringLiteral("version"), QStringLiteral("1.0.0"));
+        QJsonObject capabilities;
+        capabilities.insert(QStringLiteral("tools"), QJsonObject{});
+        QJsonObject result;
+        result.insert(QStringLiteral("protocolVersion"),
+                      requested.isEmpty() ? QStringLiteral("2025-06-18") : requested);
+        result.insert(QStringLiteral("capabilities"), capabilities);
+        result.insert(QStringLiteral("serverInfo"), serverInfo);
+        return reply(id, result);
+    }
+    if (method.startsWith(QLatin1String("notifications/")))
+        return false; // 通知无应答（initialize 先于本判断的现行顺序保持不变）
+    if (method == QLatin1String("ping"))
+        return reply(id, QJsonObject{});
+    if (method == QLatin1String("tools/list"))
+        return reply(id, QJsonObject{{"tools", tools}});
+    if (method == QLatin1String("tools/call")) {
+        const QString name = params.value(QStringLiteral("name")).toString();
+        const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
+        bool isError = false;
+        const QJsonObject payload = onCall(name, args, &isError);
+        // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，原实现同教训）
+        QJsonObject contentBlock;
+        contentBlock.insert(QStringLiteral("type"), QStringLiteral("text"));
+        contentBlock.insert(QStringLiteral("text"),
+                            QString::fromUtf8(QJsonDocument(payload).toJson(
+                                QJsonDocument::Compact)));
+        QJsonArray content;
+        content.append(contentBlock);
+        QJsonObject result;
+        result.insert(QStringLiteral("content"), content);
+        result.insert(QStringLiteral("isError"), isError);
+        return reply(id, result);
+    }
+    if (!isNotification)
+        return replyError(id, -32601, QStringLiteral("未知方法：%1").arg(method));
+    return false; // 未知通知：静默
 }
 
 } // namespace goodybox

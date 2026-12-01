@@ -29,6 +29,48 @@ static bool validHotkeyModifiers(quint32 mod)
     return mod != 0 && (mod & ~0xFu) == 0;
 }
 
+// ---- 五组热键（capture/pin/selectionTranslate/dsh/search）同构读写的统一
+// 模板：此前每组各抄一份校验回退（约 150 行），第 6 个热键再抄 15 行；
+// 收拢后新增热键只写单行转发 ----
+
+// 热键 vk 统一读取：0/越界回退默认（vk=0 传进 RegisterHotKey 必然失败，
+// 且失败提示会误导为“快捷键被占用”——原 captureVk 注释口径，五键同）
+static quint32 readHotkeyVk(const QSettings &s, const char *key, quint32 def)
+{
+    const quint32 vk = s.value(key, def).toUInt();
+    return (vk >= 0x01 && vk <= 0xFE) ? vk : def;
+}
+
+// 热键修饰键统一读取：非法（0 或含未知位）回退默认并 qWarning 留痕。
+// 日志口径（相对改前）：原仅 selectionTranslate 告警（T-097 遗留不对称），
+// 统一后五键同款告警（带各自 key 名）——默认修饰键为 0 的 capture/pin
+// 在 INI 无键按缺省读时豁免告警（合法缺省，见函数内），行为值不变
+static quint32 readHotkeyMods(const QSettings &s, const char *key, quint32 def)
+{
+    const quint32 mod = s.value(key, def).toUInt();
+    // capture/pin 的默认修饰键就是 0（合法缺省）：全新安装 INI 无键按默认
+    // 读不应打「回退默认」告警（恢复改前静默）
+    if (mod == 0 && def == 0)
+        return mod;
+    if (!validHotkeyModifiers(mod)) {
+        qWarning("Settings: 非法热键修饰键 %s=0x%x，回退默认", key, mod);
+        return def;
+    }
+    return mod;
+}
+
+// 热键双键写（vkKey/modKey 可传 nullptr 只写单键，capture 分离 setter 用）；
+// 立即落盘由调用方 syncChecked() 完成——批量延后口径（beginBatch）依赖
+// Settings 私有状态，文件级函数无权访问
+static void writeHotkey(QSettings &s, const char *vkKey, const char *modKey,
+                        quint32 vk, quint32 mods)
+{
+    if (vkKey)
+        s.setValue(vkKey, vk);
+    if (modKey)
+        s.setValue(modKey, mods);
+}
+
 Settings &Settings::instance()
 {
     static Settings inst;
@@ -70,83 +112,72 @@ void Settings::endBatch()
 quint32 Settings::captureHotKeyVk() const
 {
     // 手改 INI 写入非法值（0/越界）时回退默认：vk=0 传进 RegisterHotKey
-    // 必然失败，且失败提示会误导为"快捷键被占用"
-    const quint32 vk = m_s.value("hotkey/captureVk", 0x70 /* F1 */).toUInt(); // VK_F1 = 0x70
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x70;
+    // 必然失败，且失败提示会误导为“快捷键被占用”（统一走 readHotkeyVk）
+    return readHotkeyVk(m_s, "hotkey/captureVk", 0x70 /* F1 */); // VK_F1 = 0x70
 }
 
 void Settings::setCaptureHotKeyVk(quint32 vk)
 {
-    m_s.setValue("hotkey/captureVk", vk);
+    writeHotkey(m_s, "hotkey/captureVk", nullptr, vk, 0);
     syncChecked(); // 立即落盘，异常退出也不丢配置
 }
 
 quint32 Settings::captureHotKeyModifiers() const
 {
-    const quint32 mod = m_s.value("hotkey/captureMod", 0).toUInt();
-    return validHotkeyModifiers(mod) ? mod : 0;
+    return readHotkeyMods(m_s, "hotkey/captureMod", 0);
 }
 
 void Settings::setCaptureHotKeyModifiers(quint32 mod)
 {
-    m_s.setValue("hotkey/captureMod", mod);
+    writeHotkey(m_s, nullptr, "hotkey/captureMod", 0, mod);
     syncChecked();
 }
 
 quint32 Settings::pinHotKeyVk() const
 {
-    const quint32 vk = m_s.value("hotkey/pinVk", 0x72 /* F3 */).toUInt();
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x72;
+    return readHotkeyVk(m_s, "hotkey/pinVk", 0x72 /* F3 */);
 }
 
 quint32 Settings::pinHotKeyModifiers() const
 {
-    const quint32 mod = m_s.value("hotkey/pinMod", 0).toUInt();
-    return validHotkeyModifiers(mod) ? mod : 0;
+    return readHotkeyMods(m_s, "hotkey/pinMod", 0);
 }
 
 void Settings::setPinHotKey(quint32 vk, quint32 mod)
 {
-    m_s.setValue("hotkey/pinVk", vk);
-    m_s.setValue("hotkey/pinMod", mod);
+    writeHotkey(m_s, "hotkey/pinVk", "hotkey/pinMod", vk, mod);
     syncChecked();
 }
 
 quint32 Settings::dshHotKeyVk() const
 {
-    const quint32 vk = m_s.value("hotkey/dshVk", 0x47 /* G */).toUInt();
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x47;
+    return readHotkeyVk(m_s, "hotkey/dshVk", 0x47 /* G */);
 }
 
 quint32 Settings::dshHotKeyModifiers() const
 {
-    const quint32 mod = m_s.value("hotkey/dshMod", 0x0002 /* MOD_CONTROL */).toUInt();
-    return validHotkeyModifiers(mod) ? mod : 0x0002;
+    return readHotkeyMods(m_s, "hotkey/dshMod", 0x0002 /* MOD_CONTROL */);
 }
 
 void Settings::setDshHotKey(quint32 vk, quint32 mod)
 {
-    m_s.setValue("hotkey/dshVk", vk);
-    m_s.setValue("hotkey/dshMod", mod);
+    writeHotkey(m_s, "hotkey/dshVk", "hotkey/dshMod", vk, mod);
     syncChecked();
 }
 
 quint32 Settings::searchHotKeyVk() const
 {
-    const quint32 vk = m_s.value("hotkey/searchVk", 0x51 /* Q */).toUInt();
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x51;
+    return readHotkeyVk(m_s, "hotkey/searchVk", 0x51 /* Q */);
 }
 
 quint32 Settings::searchHotKeyModifiers() const
 {
-    const quint32 mod = m_s.value("hotkey/searchMod", 0x0002 /* MOD_CONTROL */).toUInt();
-    return validHotkeyModifiers(mod) ? mod : 0x0002;
+    return readHotkeyMods(m_s, "hotkey/searchMod", 0x0002 /* MOD_CONTROL */);
 }
 
 void Settings::setSearchHotKey(quint32 vk, quint32 mod)
 {
-    m_s.setValue("hotkey/searchVk", vk);
-    m_s.setValue("hotkey/searchMod", mod);
+    writeHotkey(m_s, "hotkey/searchVk", "hotkey/searchMod", vk, mod);
     syncChecked();
 }
 
@@ -302,26 +333,20 @@ void Settings::setAutoStartEnabled(bool on)
 // 用户拍板，原 Ctrl+Alt+Shift+X 退役）
 quint32 Settings::selectionTranslateHotKeyVk() const
 {
-    const quint32 vk = m_s.value("hotkey/selectionTranslateVk", 0x54 /* T */).toUInt();
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x54; // 非法值回退默认（同 captureVk）
+    // 非法值回退默认（同 captureVk）
+    return readHotkeyVk(m_s, "hotkey/selectionTranslateVk", 0x54 /* T */);
 }
 
 quint32 Settings::selectionTranslateHotKeyModifiers() const
 {
-    const quint32 mod =
-        m_s.value("hotkey/selectionTranslateMod", 0x0002 /* MOD_CONTROL */).toUInt();
-    if (!validHotkeyModifiers(mod)) {
-        qWarning("Settings: 非法热键修饰键 hotkey/selectionTranslateMod=0x%x，回退默认",
-                 mod);
-        return 0x0002;
-    }
-    return mod;
+    return readHotkeyMods(m_s, "hotkey/selectionTranslateMod",
+                          0x0002 /* MOD_CONTROL */); // 非法 qWarning 留痕已统一
 }
 
 void Settings::setSelectionTranslateHotKey(quint32 vk, quint32 modifiers)
 {
-    m_s.setValue("hotkey/selectionTranslateVk", vk);
-    m_s.setValue("hotkey/selectionTranslateMod", modifiers);
+    writeHotkey(m_s, "hotkey/selectionTranslateVk", "hotkey/selectionTranslateMod",
+                vk, modifiers);
     syncChecked();
 }
 

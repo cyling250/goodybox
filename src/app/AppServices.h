@@ -34,7 +34,6 @@ public:
     // ---- 共享服务（组合根在 initAll 前注入并持有所有权） ----
     GlobalHotKey *hotkey = nullptr;   // 全局热键注册器
     RapidOcrService *ocr = nullptr;  // 共享 OCR 引擎（子进程昂贵，全局唯一）
-    QMenu *trayMenu = nullptr;        // 托盘菜单（模块经 addTrayAction 贡献菜单项）
     // 桌面表面（T-059：注入通道 + 共享画布 + 面板事件路由；贴壁纸类面板共用，
     // 日历/收纳盒模块 registerPanel 到它上面）
     DesktopSurfaceHost *desktopSurface = nullptr;
@@ -84,11 +83,6 @@ public:
     // ---- 贡献点：全盘秒搜（SearchModule 发布；设置页消费，T-097） ----
     std::function<QString()> searchEngineStatus; // 引擎状态行（索引进度/各卷计数）
     std::function<void()> searchEngineRebuild;   // 清快照并全量重建索引
-
-    // ---- 贡献点 ----
-    // 向托盘菜单追加动作（模块在 init 中调用；组合根的系统项在其后追加，
-    // 故菜单顺序 = 模块注册顺序）
-    QAction *addTrayAction(const QString &text, std::function<void()> triggered);
 
     // 托盘气泡通知（组合根注入 tray->showMessage 实现）。
     // 模块用于非交互结果反馈（如贴图 OCR 完成/失败），不打断用户当前操作

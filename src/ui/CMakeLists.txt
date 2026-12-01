@@ -190,7 +190,7 @@ target_include_directories(goodybox_ui_box PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/.
 # ---- dsh 常驻窗（T-074：dsh 原样移植——WebView2 宿主 + sidecar 运行时） ----
 # （T-078 M1）原 goodybox_ui_dsh（DshWindow/WebView2Host/DshRuntime/
 # DshUpdateService 嵌入壳）随主界面切换 dsh 官方 Electron 桌面端退役；
-# goody 悬浮球库改名 goodybox_ui_dsh 承接（见上方 Goody→dsh 重命名）。
+# 库名现由安装向导沿用（见上方 goodybox_ui_dsh 段）。
 
 # ---- 全盘文件秒搜（T-093）：Spotlight 迷你搜索框（引擎在 goodybox_core） ----
 add_library(goodybox_ui_search STATIC
@@ -237,7 +237,6 @@ target_link_libraries(goodybox_ui INTERFACE
     goodybox_ui_translate
     goodybox_ui_calendar
     goodybox_ui_box
-    goodybox_ui_dsh
     goodybox_ui_dsh
     goodybox_ui_search
     goodybox_ui_settings

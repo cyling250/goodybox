@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTextLayout>
 
 namespace goodybox {
 
@@ -15,6 +16,38 @@ namespace {
 constexpr int kBtnH = 30;
 constexpr int kBtnW = 96;
 constexpr int kBtnGap = 8;
+
+// 两行折行省略：QTextLayout 按宽断行，≤2 行装得下返回全文；装不下取前两行、
+// 第二行末补省略号（画侧仍 WordWrap——两行均不超宽不会二次折行）
+QString elidedTwoLines(const QString &text, const QFont &font, qreal width)
+{
+    QTextLayout layout(text, font);
+    QTextOption opt;
+    opt.setWrapMode(QTextOption::WordWrap);
+    layout.setTextOption(opt);
+
+    layout.beginLayout();
+    for (int i = 0; i < 2; ++i) {
+        QTextLine line = layout.createLine();
+        if (!line.isValid())
+            break;
+        line.setLineWidth(width);
+    }
+    layout.endLayout();
+
+    // 不设 boundingRect 时末行 textLength 为已消费长度：第二行 textStart +
+    // textLength < 全文长度（行数 ≥2 且未覆盖全文）即还有剩余，需补省略号
+    if (layout.lineCount() < 2)
+        return text;
+    const QTextLine first = layout.lineAt(0);
+    const QTextLine second = layout.lineAt(1);
+    if (second.textStart() + second.textLength() >= text.length())
+        return text;
+    const QString firstLine = text.mid(first.textStart(), first.textLength());
+    const QString secondLine = text.mid(second.textStart(), second.textLength());
+    return firstLine + QLatin1Char('\n')
+           + QFontMetrics(font).elidedText(secondLine, Qt::ElideRight, width);
+}
 } // namespace
 
 TodoAlertDialog::TodoAlertDialog(const QDate &date, const QTime &time, const QString &text,
@@ -69,15 +102,14 @@ void TodoAlertDialog::paintEvent(QPaintEvent *)
                                       : QString());
     g.drawText(QPoint(16, 38 + QFontMetrics(metaFont).ascent()), meta);
 
-    // 内容（两行折行省略）
+    // 内容：两行折行省略（原单行 elide 后永不换行，两行容量形同虚设）
     QFont textFont;
     textFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
     textFont.setPixelSize(15);
     g.setFont(textFont);
     g.setPen(QColor(t.textPrimary));
     const QRect textRect(16, 64, width() - 32, 48);
-    const QString elided = QFontMetrics(textFont)
-                               .elidedText(m_text, Qt::ElideRight, textRect.width());
+    const QString elided = elidedTwoLines(m_text, textFont, textRect.width());
     g.drawText(textRect, Qt::AlignLeft | Qt::TextWordWrap, elided);
 
     // 按钮行：标记完成（暖橙底）/ 稍后 10 分钟 / 关闭（描边）

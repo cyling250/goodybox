@@ -664,19 +664,34 @@ SmartRectDetector::SmartRectDetector(QObject *parent)
     // 整套 COM/UIA 检测会滞留 GUI 线程执行（线程形同虚设）
     , m_worker(new Worker(nullptr))
 {
-    m_worker->moveToThread(&m_thread);
-    connect(&m_thread, &QThread::started, m_worker, &Worker::init);
-    connect(&m_thread, &QThread::finished, m_worker, &Worker::cleanup);
+    // T-047-FIX(P2-2)（UiaTextReader 同款）：QThread 改堆上无 parent——
+    // 值成员在线程运行中被析构会连带销毁运行中的 QThread（崩溃）
+    m_thread = new QThread();
+    m_worker->moveToThread(m_thread);
+    // COM/UIA 会话在线程启动时建立，线程退出时 cleanup 关闭
+    connect(m_thread, &QThread::started, m_worker, &Worker::init);
+    connect(m_thread, &QThread::finished, m_worker, &Worker::cleanup);
     connect(m_worker, &Worker::found, this, &SmartRectDetector::found);
-    m_thread.start();
+    // 正常退出路径由线程对象自清理（finished → deleteLater）
+    connect(m_thread, &QThread::finished, m_thread, &QThread::deleteLater);
+    m_thread->start();
 }
 
 SmartRectDetector::~SmartRectDetector()
 {
-    m_thread.quit();
-    m_thread.wait(); // finished 已发射，cleanup 已在工作线程执行完毕
-    delete m_worker; // 无 parent，显式回收（线程已停，无并发访问）
-    m_worker = nullptr;
+    m_thread->quit();
+    // T-047-FIX(P2-2)（UiaTextReader 同款）：join 有上限（原 wait() 无限等）。
+    // worker 卡在跨进程 UIA COM 调用上时（目标进程挂起），无限 join 会把
+    // 退出整体挂死。超时即放弃 join 并泄漏 worker/QThread——绝不 delete
+    // 运行中的 QThread；cleanup 仍挂在 finished 上，线程真正结束时执行
+    if (m_thread->wait(2000)) {
+        delete m_worker; // 线程已停：cleanup 已执行完，无并发访问
+    } else {
+        qWarning("SmartRectDetector: worker 线程 2s 未退出（UIA COM 被挂起进程阻塞），"
+                 "放弃 join（有意泄漏）");
+    }
+    m_worker = nullptr; // 正常路径已 delete；超时路径有意泄漏
+    m_thread = nullptr; // deleteLater 自清理或泄漏
 }
 
 void SmartRectDetector::submit(const QPoint &physPos, qreal dpr, quint64 gen, void *excludeHwnd)

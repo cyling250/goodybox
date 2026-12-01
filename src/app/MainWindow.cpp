@@ -57,7 +57,6 @@ MainWindow::MainWindow(QObject *parent)
     m_services = new AppServices(this);
     m_services->hotkey = &m_hotKey;
     m_services->ocr = m_ocr;
-    m_services->trayMenu = m_menu;
     // 桌面表面：注入通道 + 共享画布 + 面板事件路由（日历/收纳盒等贴壁纸
     // 面板共用；本体只有隐藏 1x1 窗，重活在 startDuty，由模块延迟触发）
     m_desktopSurface = new DesktopSurfaceHost();
@@ -106,7 +105,7 @@ MainWindow::MainWindow(QObject *parent)
     if (!m_services->captureIntercept)
         qWarning("CaptureModule 未提供 captureIntercept 能力槽，贴图定位退化为剪贴板模式");
 
-    // ---- 外壳自有菜单项（排在模块贡献之后） ----
+    // ---- 外壳自有菜单项（T-069b 起托盘仅设置/关于/退出，模块不再贡献菜单项） ----
     m_menu->addSeparator();
     m_menu->addAction("设置...", this, &MainWindow::onShowSettings);
     m_menu->addSeparator();
@@ -115,10 +114,11 @@ MainWindow::MainWindow(QObject *parent)
         box.setWindowTitle(QStringLiteral("关于 GoodyBox"));
         // 构建时间用于辨别安装的是哪一版包（多轮修复期间包名相同易混淆）
         box.setText(QStringLiteral("GoodyBox v" GOODYBOX_VERSION "\n\n"
-                                   "全场景截图软件：区域截图 + OCR 识别 + 翻译\n\n"
-                                   "快捷键：F1 截图\n"
+                                   "Windows 全局实用小工具箱：区域截图 + OCR + 划词翻译 + 贴图\n"
+                                   "+ 活动监控 + 桌面日历/代办 + 收纳盒 + 全盘秒搜\n\n"
+                                   "快捷键：F1 截图 · F3 贴图 · Ctrl+T 划词翻译 · Ctrl+G 桌面端 · Ctrl+Q 全盘秒搜\n"
                                    "OCR 引擎：RapidOCR（本地离线）\n"
-                                   "翻译：OpenAI 兼容大模型 API（可配置）\n\n"
+                                   "翻译：OpenAI 兼容 / Anthropic 双协议大模型 API（可配置）\n\n"
                                    "构建时间：%1 %2")
                         .arg(QLatin1String(__DATE__), QLatin1String(__TIME__)));
         // 标准按钮 + setButtonText（绕开 QAbstractButton* 判定，exec 返回值判定）

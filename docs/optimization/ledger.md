@@ -57,4 +57,47 @@
 - **待用户决策项**：见「主审过滤记录」[需人工确认] 清单（API key 加密迁移、更新哈希校验、box_add 边界、监控 OCR 快照默认值、日程竞态合并协议、贴图销毁豁免、导入日程预览、dshSummariesChanged 死信号、BoxCatalog 路径归一、ensureMeta 删除）
 - **批间遗留（验收发现，非阻塞）**：qr_scan_fixture 相对路径依赖 ctest 工作目录（直跑测试 exe 假报，建议 add_test 补 WORKING_DIRECTORY）；SettingsDialog.cpp:552 hint"托盘菜单可一键启停"文案与 T-069b 后现状矛盾；划词卡片动作按钮 translateRequested lambda 无 busy 提示（与批 6 修的两处同性质）；README:3 标语未含新功能（轻度保守非失真）
 - **后置批**：domain_tests 拆分、ClipboardListener/hook 协议/UI 纯逻辑抽测、F1 主链线程池化（需先确认 CAPTUREBLT 语义）、README 架构段后续微调
-- **覆盖率**：用户授权安装 OpenCppCoverage 后跑基线（`OpenCppCoverage --cover_children --sources F:\goodybox\src -- ctest -C Release --test-dir F:\goodybox\build --output-on-failure`）→ 下次 `/optimize 测试` 续
+- **覆盖率**：用户授权安装 OpenCppCoverage 后跑基线（路径已迁 **E:\goodybox**：`OpenCppCoverage --cover_children --sources E:\goodybox\src -- ctest -C Release --test-dir E:\goodybox\build --output-on-failure`；工具仍未安装——2026-12-02 实测 where 零命中，AGENTS.md 禁代理自装）→ 下次 `/optimize 测试` 续
+
+## 运行 #2（2026-12-01 ~ 12-02）
+
+- **运行参数**：空（全域默认优先级续接）
+- **基线 commit**：`6bc1a34`（master，工作区干净；开工时 GoodyBox.exe 正从 build/Release 运行 → 全程验证走旁路 build-check）
+- **项目栈**：同运行 #1（C++17 + Qt 6.8.3 + CMake + MSVC VS 18 2026；QtTest 单文件；UI 域适用）。与运行 #1 差异：源码 1.4 万 → 3.65 万行（45 提交：T-083~T-103，新增秒搜/dsh 预置/日历代办/UI 大改），单代理读不完 → 探查分三路（A 功能+代码非 UI / B 测试+文档+基线 / C UI 八项原则+UI 代码），全程 ≤2 并发
+- **阶段 0**：✅ git 护栏过；台账续接（运行 #1 九批已提交 f5c47de，无中断批）；P-080 纪律生效（未碰 build/、未强杀进程）
+- **阶段 1**：✅ 探查 A 12 条（新增代码逐条 文件:行）＋探查 B（构建 0 错 0 警、基线直跑 93/0/1；测试结构化覆盖图；README 6 处高风险失真、handover 三板块超预算）＋探查 C（组件×八项矩阵 + 17 条）
+- **阶段 2 主审**：✅ 做 30 条组 7 修改批 + 1 文档批；降级 16 条（见下）
+- **阶段 3+4**：✅ 全部「修改代理施工 → 验收代理独立取证」闭环，8 批全过零回滚（批 2 修改代理协议中断一次——改动已落盘，主审接跑自测后照常走独立验收）
+
+| 批 | 内容 | 结果 |
+|---|---|---|
+| 1 | 测试保护网：qr 夹具落点+链接改 ui_theming+UsnJournal 四解析函数抽 usn_detail+11 用例（USN 双布局/USA fixup/DataRun/harvest/通配/断链父链/size 边界/五键热键矩阵/托管升级矩阵/调度序稳定/主题 token 全量） | ✅ 104/0/1（+11），函数体逐字比对零改 |
+| 2 | 搜索引擎修复：noUsn 卷永不重试且循环 50ms 空转到不了 60s 重扫（活锁根因）→ reconcileVolumes 纯函数+清旗重试；快照整表回写→脏卷落盘+启动零变更不回写+写失败状态行；parseRecord V2 越界读守卫；size 溢出 UB 守卫；`1mb...10mb` 多点静默错位→报错；停旗改 atomic | ✅ 107/0/1（+3），控制流推演+复跑双证 |
+| 3 | SmartRectDetector 析构无限等 → QThread 堆化+wait(2000)+超时放弃泄漏（对齐 UiaTextReader 先例）；CalendarSettings 非原子写 → QSaveFile+坏档 .bad 留证；Settings 五组热键 ~150 行同构 → 三 static 助手 16 函数转发（0 缺省豁免告警） | ✅ 108/0/1（+1），五键对照逐值一致 |
+| 4 | DshProvision：坏档被 skeleton 覆写 → parseScheduleDoc 纯函数三分支（坏档跳过交官方自愈）；双写点 QSaveFile；种子标记后置于 commit（失败自动重试种子）；四处升级链去重 −18 行 | ✅ 109/0/1（+1），7 分支等价对照 |
+| 5 | MCP：截图临时文件无上限 → 保留 10 张纯函数；日历外观两字段进读写面（主题白名单+20–100 钳）；协议帧 handleMessage 抽纯 mcpHandleFrame（main.cpp 薄壳化）+11 分支矩阵用例 | ✅ 112/0/1（+3），9 分支等价对照 |
+| 6A | UI 逻辑文案：三处指向已不存在入口的文案（托盘启停提示/空盒提示/关于「全场景截图软件」）；死 API addTrayAction+trayMenu 删除（零残留）；改键失败红字（errText，同测试连接先例）；空标题回车占位红 2s 反馈；索引状态 1s 轮询 | ✅ 112/0/1（无新用例），构建日志与基线逐字节一致 |
+| 6B | UI 视觉动效：SPI_GETCLIENTAREAANIMATION 三份同构收编 FluentTheme（单一出处）+ToggleSwitch 补豁免（全应用动效豁免闭环）；提醒弹窗两行折行省略（原单行截断两行容量形同虚设）；空简介占位 darker(220)→(160)（2.9:1→5.1:1 达 AA） | ✅ 112/0/1（无新用例），grep 单一出处取证 |
+| 文档 | README 19 处失真（标语/划词热键 Ctrl+T/缺秒搜/毛玻璃残留/31 件工具/目录树/设置页七页/贴图卡名）；handover.md 484→316 行（快照纠错 8 处、T-103 双条合并+T-102/T-100 压条入细档、冷坑 9 条归 pits-072-091、台账剪 32 行、当前任务清理；175 行搬移守恒校验零违例）；design 计划 §1.3 工具数状态注；t093 细档状态行 | ✅ 独立验收（18 段逐字校验） |
+
+**全部 8 批 ✅（3 批经验收一次通过、批 3 两处收尾微调由主审批示后复验），0 批回滚。提交：本笔（2026-12-02，运行 #2 单提交）。**
+
+## 主审过滤记录 #2（登记不做/待用户决策）
+
+- [需人工确认·沿用运行 #1] API key 明文 ini、UpdateDownloader 无哈希校验（现成 verifySha512Base64 可复用）、box_add 目录边界、monitorOcrSnapshot 默认值、日程 load→save 竞态合并协议、BoxCatalog 路径归一、ensureMeta 死标记、SmartRectDetector 抽测——运行 #1 清单 8 项经探查 A 复核**全部仍在**
+- [本轮新登记·需人工确认] AppServices 能力槽跨线程口径、SearchEngine 兼容模式快照日抛策略（每重启整卷游走重建）、mcp serverInfo 版本号钉 1.0.0
+- [主动降级 #2] TodoPanel Esc 吞键（护住未提交草稿，改否属产品取舍）、CalendarSearchForm 回车提交（QDialog 默认按钮语义存疑，主审未定档）、保存截图「正在保存」提示（原注释权衡过属噪音，产品口径）、QTextEdit 内联样式/日历字体族两组合并、SettingsDialog 热键三链表驱动、CaptureWindow 草稿拖动全屏 update（红线 4 疑似违反但涉核心绘制路径需真机验证）、TodoPanel 动画帧重复排版（收益推测）、玻璃控件圆角 5/6/7px 归档与三迷你窗直角/圆角统一（多处绘制需真机）
+- [后置·沿用] domain_tests 拆分（3427 行单文件，边界建议已列：8 文件 92→112 槽）、F1 主链线程池化（需先确认 CAPTUREBLT 语义）、UI 纯逻辑抽测候选 6 处（remindLabel/parseDomainsText/mbString/qtKeyToVk/swipeAlphaOf/itemKey）
+
+## 覆盖率进度 #2
+
+- 结构化：112 用例（基线 93 + 19），新增覆盖 UsnJournal 双布局解析/USA fixup/DataRun/harvest、SearchEngine 盘位对账、SearchQuery 溢出与区间、五键热键矩阵、DshProvision 托管升级矩阵与坏档判定、TodoScheduler 排序、CalendarTheme 全量 token、MCP 协议帧 11 分支、截图清理、日历外观字段。仍零测试：RapidOcrService 子进程协议、ClipboardListener 并发、GlobalHotKey/钩子族、UpdateDownloader 网络层、mcp stdio 线程层
+- 工具化：仍不可得（OpenCppCoverage 未装，禁自装）；源码行覆盖无从量化
+
+## 剩余待办 / 下次续接入口（#2 后）
+
+- **已提交**：运行 #2 单提交（2026-12-02；基线 6bc1a34，36 代码/测试文件 + 8 文档文件；+19 用例 93→112；handover 484→316）
+- **待用户真机验证**：①改键失败红字/空标题占位反馈/索引状态轮询 ②减少动效豁免（关系统动画后开关/卡片全直达终态）③提醒弹窗两行省略与空简介对比度 ④关于弹窗与三处文案 ⑤秒搜多点区间与超大 size 报错 ⑥脏卷落盘写放大减少 ⑦MCP 日历外观对话控制——清单已入 handover 当前任务 T-104 块
+- **待用户决策**：上[需人工确认]合计 11 项（运行 #1 的 8 项全部仍在 + 本轮 3 项）
+- **批间遗留（验收发现，非阻塞）**：FileIndex pathFor 断链返回 `(?)/orphan.txt/child.txt` 形态（断链项名出现在占位后，观感存疑属现行行为）；qr_scan_fixture 依赖 zxing（未装则 SKIP，直跑/ctest 均正常）
+- **运行 #3 续接入口**：直接跑 `/optimize`（空参）——探查可减量（UI 域/测试域本轮已细扫，侧重 A 域新变化与降级 16 项复审）；后置批候选不变

@@ -3,6 +3,7 @@
 #include "SearchQuery.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -125,6 +126,7 @@ void SearchEngine::workerLoop()
             for (VolumeState &vol : m_volumes) {
                 vol.ready = false;
                 vol.index.clear();
+                vol.dirty = false; // 索引清空后由重建重新落盘
             }
             {
                 std::lock_guard<std::mutex> lk(m_mutex);
@@ -134,31 +136,35 @@ void SearchEngine::workerLoop()
         }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         bool busy = false;
-        bool anyMutated = false;
         bool allSettled = true;
         for (VolumeState &vol : m_volumes) {
             if (m_stopFlag)
                 return;
             if (vol.ready) {
-                anyMutated |= applyVolumeDelta(vol); // 增量 + 过期重建（含状态行）
+                if (applyVolumeDelta(vol)) // 增量 + 过期重建（含状态行）
+                    vol.dirty = true;
             } else if (!vol.noUsn) {
                 busy = true;
                 allSettled = false;
                 loadOrBuild(vol);
             } else {
-                allSettled = false;
+                // noUsn 等下一次 60s 盘位重扫借机重试（reconcileVolumes 清旗），
+                // 不计入未就绪——否则循环在 50ms 小睡分支里空转，永远到不了重扫
             }
         }
         m_building = busy; // 状态行前缀口径：本轮还有卷在构建
-        if (anyMutated && now - lastPersist >= kPersistDebounceMs) {
-            persistReadyVolumes();
+        // 只重写有变化的卷（打字期间不整表回写无脏卷），15s 防抖语义不变
+        const bool anyDirty = std::any_of(m_volumes.cbegin(), m_volumes.cend(),
+                                          [](const VolumeState &v) { return v.dirty; });
+        if (anyDirty && now - lastPersist >= kPersistDebounceMs) {
+            persistDirtyVolumes();
             lastPersist = now;
         }
         if (!allSettled) {
             // 构建期高频空转不好：小睡后继续（构建本身是长操作，自然节流）
             std::unique_lock<std::mutex> lk(m_mutex);
             m_cv.wait_for(lk, std::chrono::milliseconds(50),
-                          [this] { return m_stopFlag; });
+                          [this] { return m_stopFlag.load(); }); // 显式 load：lambda 自动返回类型不得是按值拷贝的 atomic
             continue;
         }
         if (now - lastDriveScan >= kDriveRescanMs) {
@@ -173,41 +179,55 @@ void SearchEngine::workerLoop()
     }
 }
 
+// ---- 盘位对账（纯函数，单测直测；Win32 盘位收集留在 scanDrives）----
+
+void SearchEngine::reconcileVolumes(std::vector<search_detail::VolumeState> &volumes,
+                                    const std::vector<std::pair<QChar, quint64>> &found)
+{
+    std::vector<VolumeState> next;
+    next.reserve(found.size());
+    for (const auto &f : found) {
+        VolumeState *old = nullptr;
+        for (VolumeState &v : volumes)
+            if (v.drive == f.first) {
+                old = &v;
+                break;
+            }
+        if (old) {
+            VolumeState carry = std::move(*old);
+            carry.serial = f.second; // 序列号变更（重格式化）→ 快照自然失配重建
+            carry.noUsn = false; // 上一轮判不可索引的卷借重扫重试（瞬时失败自愈）
+            next.push_back(std::move(carry));
+        } else {
+            VolumeState v;
+            v.drive = f.first;
+            v.rootPrefix = f.first + QStringLiteral(":/");
+            v.serial = f.second;
+            next.push_back(std::move(v));
+        }
+    }
+    volumes = std::move(next);
+}
+
 void SearchEngine::scanDrives()
 {
 #ifdef Q_OS_WIN
     const quint32 mask = GetLogicalDrives();
-    std::vector<VolumeState> next;
+    std::vector<std::pair<QChar, quint64>> found;
     QStringList skipped;
-    next.reserve(4);
+    found.reserve(4);
     for (int i = 0; i < 26; ++i) {
         if (!(mask & (1u << i)))
             continue;
         const QChar drive = QChar::fromLatin1(char('A' + i));
-        VolumeState *old = nullptr;
-        for (VolumeState &v : m_volumes)
-            if (v.drive == drive) {
-                old = &v;
-                break;
-            }
         quint64 serial = 0;
         if (!UsnJournal::isIndexableVolume(drive, &serial)) {
             skipped << drive; // FAT32/exFAT/网络盘/光驱：不索引（需求单代决）
             continue;
         }
-        if (old) {
-            VolumeState carry = std::move(*old);
-            carry.serial = serial; // 序列号变更（重格式化）→ 快照自然失配重建
-            next.push_back(std::move(carry));
-        } else {
-            VolumeState v;
-            v.drive = drive;
-            v.rootPrefix = drive + QStringLiteral(":/");
-            v.serial = serial;
-            next.push_back(std::move(v));
-        }
+        found.emplace_back(drive, serial);
     }
-    m_volumes = std::move(next);
+    reconcileVolumes(m_volumes, found);
     if (!skipped.isEmpty()) {
         std::lock_guard<std::mutex> lk(m_mutex);
         m_status = QStringLiteral("未索引（非 NTFS 卷）：%1").arg(skipped.join(u" "));
@@ -249,7 +269,8 @@ void SearchEngine::loadOrBuildUsn(VolumeState &vol)
             && us >= vol.journal->lowestValidUsn()) {
             vol.index = std::move(loaded);
             vol.usn = us;
-            applyVolumeDelta(vol); // 关机/离线期间的积压变更补账
+            if (applyVolumeDelta(vol)) // 关机/离线期间的积压变更补账
+                vol.dirty = true;      // 有积压变更 → 下一拍按防抖落盘（零变更不回写）
             {
                 std::lock_guard<std::mutex> lk(m_mutex);
                 m_status = QStringLiteral("卷 %1: 快照已载入（%2 个文件）")
@@ -257,7 +278,6 @@ void SearchEngine::loadOrBuildUsn(VolumeState &vol)
                 emit statusChanged(m_status);
             }
             vol.ready = true;
-            persistVolume(vol);
             emitSummary();
             return;
         }
@@ -380,6 +400,7 @@ bool SearchEngine::applyVolumeDelta(VolumeState &vol)
         // 快照过期：清索引下一轮重建（worker 循环的 loadOrBuild 分支接手）
         vol.ready = false;
         vol.index.clear();
+        vol.dirty = false; // 索引清空后由重建重新落盘
         {
             std::lock_guard<std::mutex> lk(m_mutex);
             m_status = QStringLiteral("卷 %1: 索引过期，重建中…").arg(vol.drive);
@@ -390,21 +411,39 @@ bool SearchEngine::applyVolumeDelta(VolumeState &vol)
     return mutated;
 }
 
-void SearchEngine::persistVolume(const VolumeState &vol)
+// 落盘单个卷快照；返回是否写成功。失败留痕可查且不清 dirty——下一拍随下次
+// 变更按防抖重试，磁盘事实与状态行不脱节
+bool SearchEngine::persistVolume(VolumeState &vol)
 {
-    if (vol.index.count() == 0)
-        return;
+    if (vol.index.count() == 0) {
+        vol.dirty = false;
+        return true;
+    }
     // 兼容模式 journalId 落 0（快照标记）；USN 通道带真实 ID（校验用）
     const quint64 jid = vol.degraded ? quint64(0)
                                      : (vol.journal ? vol.journal->journalId()
                                                     : vol.journalId);
-    vol.index.save(snapshotPath(vol.drive), vol.drive, vol.serial, jid, vol.usn);
+    QString err;
+    if (!vol.index.save(snapshotPath(vol.drive), vol.drive, vol.serial, jid, vol.usn,
+                        &err)) {
+        qWarning() << "卷" << vol.drive << "快照写入失败:" << err;
+        {
+            std::lock_guard<std::mutex> lk(m_mutex);
+            m_status = QStringLiteral("卷 %1: 快照写入失败：%2")
+                           .arg(vol.drive,
+                                err.isEmpty() ? QStringLiteral("未知原因") : err);
+            emit statusChanged(m_status);
+        }
+        return false;
+    }
+    vol.dirty = false;
+    return true;
 }
 
-void SearchEngine::persistReadyVolumes()
+void SearchEngine::persistDirtyVolumes()
 {
-    for (const VolumeState &vol : m_volumes)
-        if (vol.ready)
+    for (VolumeState &vol : m_volumes)
+        if (vol.ready && vol.dirty)
             persistVolume(vol);
 }
 

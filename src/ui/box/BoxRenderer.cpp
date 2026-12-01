@@ -274,8 +274,9 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
         g->drawText(QRectF(layout.panel.left(), hintY - 20, layout.panel.width(), 40),
                     Qt::AlignHCenter | Qt::AlignVCenter,
                     // T-062 修复: 空盒提示原指向 T-059 已移除的"⚙ 打开所在文件夹"
-                    // 入口（现盒头中键是 ✛ 调整），改为指向管理器的真实路径（BUG-05）
-                    QStringLiteral("把文件放进绑定的文件夹\n（托盘右键 → 收纳盒管理 → 打开文件夹）"));
+                    // 入口（现盒头中键是 ✛ 调整），改为指向管理器的真实路径（BUG-05）；
+                    // T-069b 后管理器唯一入口在设置页，提示同步改指向
+                    QStringLiteral("把文件放进绑定的文件夹\n（设置 → 收纳盒管理 → 打开文件夹）"));
     }
 
     // 页指示：≤9 页画圆点，否则「n/m」文本。白 alpha 两档（当前页实/他页淡）

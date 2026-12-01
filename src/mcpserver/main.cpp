@@ -12,7 +12,8 @@
 //   goodybox_ocr_image           RapidOCR 离线识别（图片路径 → 文本）
 //
 // 实现纪律：
-//   * 工具本体在 McpTools（纯函数可单测），本文件只做 MCP 框架 + OCR 异步；
+//   * 工具本体与协议帧分支（mcpHandleFrame）都在 McpTools（纯函数可单测），
+//     本文件只做 stdio 泵 + 心跳注入 + OCR 异步；
 //   * stdin 读取线程 → 主线程队列处理（QMetaObject::invokeMethod），
 //     stdout 写入互斥；stdin EOF = 客户端关闭 → 退出；
 //   * OCR 为异步服务调用，QEventLoop 等待信号（120s 看门狗）。
@@ -27,7 +28,6 @@
 #include <QEventLoop>
 #include <QImage>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
 #include <QStringList>
@@ -47,20 +47,6 @@ void writeLine(const QByteArray &line)
     QMutexLocker locker(&g_stdoutMutex);
     std::cout << line.constData() << "\n";
     std::cout.flush();
-}
-
-void sendResult(const QJsonValue &id, const QJsonObject &result)
-{
-    QJsonObject r{{"jsonrpc", QStringLiteral("2.0")}, {"id", id}, {"result", result}};
-    writeLine(QJsonDocument(r).toJson(QJsonDocument::Compact));
-}
-
-void sendError(const QJsonValue &id, int code, const QString &message)
-{
-    QJsonObject r{{"jsonrpc", QStringLiteral("2.0")},
-                  {"id", id},
-                  {"error", QJsonObject{{"code", code}, {"message", message}}}};
-    writeLine(QJsonDocument(r).toJson(QJsonDocument::Compact));
 }
 
 QJsonObject wrapPayload(const goodybox::McpToolResult &result, bool *isError)
@@ -159,72 +145,26 @@ int main(int argc, char *argv[])
         return QJsonObject{{"error", QStringLiteral("未知工具：%1").arg(name)}};
     };
 
-    // 请求处理（主线程）：MCP 方法分发
-    auto handleMessage = [&](const QString &line) {
-        QJsonParseError parseError;
-        const QJsonDocument doc = QJsonDocument::fromJson(line.toUtf8(), &parseError);
-        if (doc.isNull() || !doc.isObject()) {
-            if (!line.trimmed().isEmpty())
-                sendError(QJsonValue(), -32700, // 解析错误：id 恒 null（MCP 规范）
-                          QStringLiteral("JSON 解析失败：%1").arg(parseError.errorString()));
-            return;
-        }
-        const QJsonObject req = doc.object();
-        const QString method = req.value(QStringLiteral("method")).toString();
-        const QJsonValue id = req.value(QStringLiteral("id"));
-        const bool isNotification = id.isUndefined();
-        const QJsonObject params = req.value(QStringLiteral("params")).toObject();
+    // 工具全集只构建一次（reader 线程启动前）：核心 + 域合并，结果与原先
+    // 每次 tools/list 时合并一致（描述符是静态纯函数输出）
+    QJsonArray tools = goodybox::mcpToolDescriptors();
+    const QJsonArray domainTools = goodybox::domainToolDescriptors();
+    for (const QJsonValue &t : domainTools)
+        tools.append(t);
 
-        if (method == QLatin1String("initialize")) {
-            const QString requested =
-                params.value(QStringLiteral("protocolVersion")).toString();
-            sendResult(id,
-                       QJsonObject{{"protocolVersion",
-                                    requested.isEmpty() ? QStringLiteral("2025-06-18")
-                                                        : requested},
-                                   {"capabilities", QJsonObject{{"tools", QJsonObject{}}}},
-                                   {"serverInfo",
-                                    QJsonObject{{"name", QStringLiteral("goodybox")},
-                                                {"version", QStringLiteral("1.0.0")}}}});
-            return;
-        }
-        if (method.startsWith(QLatin1String("notifications/")))
-            return; // 通知无应答
-        if (method == QLatin1String("ping")) {
-            sendResult(id, QJsonObject{});
-            return;
-        }
-        if (method == QLatin1String("tools/list")) {
-            QJsonArray tools = goodybox::mcpToolDescriptors();
-            const QJsonArray domain = goodybox::domainToolDescriptors();
-            for (const QJsonValue &t : domain)
-                tools.append(t);
-            sendResult(id, QJsonObject{{"tools", tools}});
-            return;
-        }
-        if (method == QLatin1String("tools/call")) {
-            const QString name = params.value(QStringLiteral("name")).toString();
-            const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
-            bool isError = false;
-            // 心跳：协议身份写入，绑定 agent 工具调用（与 dispatchTool 同口径）
-            goodybox::touchMcpHeartbeat(goodybox::Paths::dataRoot());
-            const QJsonObject payload = dispatchTool(name, args, &isError);
-            // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
-            QJsonObject contentBlock;
-            contentBlock.insert(QStringLiteral("type"), QStringLiteral("text"));
-            contentBlock.insert(QStringLiteral("text"),
-                                QString::fromUtf8(QJsonDocument(payload).toJson(
-                                    QJsonDocument::Compact)));
-            QJsonArray content;
-            content.append(contentBlock);
-            QJsonObject result;
-            result.insert(QStringLiteral("content"), content);
-            result.insert(QStringLiteral("isError"), isError);
-            sendResult(id, result);
-            return;
-        }
-        if (!isNotification)
-            sendError(id, -32601, QStringLiteral("未知方法：%1").arg(method));
+    // 请求处理（主线程）：协议分支已抽纯到 mcpHandleFrame（McpTools，可单测）；
+    // 本壳只负责注入「心跳 + 工具分发」回调与写回应答
+    auto handleMessage = [&](const QString &line) {
+        QByteArray out;
+        if (goodybox::mcpHandleFrame(
+                line, tools,
+                [&](const QString &name, const QJsonObject &args, bool *isError) {
+                    // 心跳：协议身份写入，绑定 agent 工具调用（先于分发，原口径）
+                    goodybox::touchMcpHeartbeat(goodybox::Paths::dataRoot());
+                    return dispatchTool(name, args, isError);
+                },
+                &out))
+            writeLine(out);
     };
 
     // stdin 读取线程：行 → 主线程队列（跨线程 invokeMethod 到 app 线程）

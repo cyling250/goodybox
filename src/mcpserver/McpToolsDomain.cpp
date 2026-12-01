@@ -2,6 +2,7 @@
 
 #include "core/box/BoxCatalog.h"
 #include "core/calendar/CalendarSettings.h"
+#include "core/calendar/CalendarTheme.h" // calendarThemeIds：appearance_theme 合法值全集
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/TodoScheduler.h" // kMaxLeadMinutes 口径（clampRemindMinutes 注释）
 #include "core/search/SearchQuery.h"
@@ -50,6 +51,9 @@ QJsonObject calendarSettingsJson(const CalendarSettings &cal)
         {"show_list", !cal.hidden},
         {"font_scale", cal.fontScale},
         {"remind_lead_minutes", cal.remindLeadMinutes},
+        // T-103 外观字段（设置页已支持，MCP 读写面补齐）
+        {"appearance_theme", cal.appearanceTheme},
+        {"appearance_opacity", cal.appearanceOpacity},
     };
 }
 
@@ -303,6 +307,10 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         calSetProps.insert(QStringLiteral("font_scale"), intProp(QStringLiteral("字体缩放 70~160（%）")));
         calSetProps.insert(QStringLiteral("show_list"), boolProp(QStringLiteral("显示日历清单（false=从桌面隐藏）")));
         calSetProps.insert(QStringLiteral("remind_lead_minutes"), intProp(QStringLiteral("代办提醒全局默认提前量（分钟，0=不提醒，上限 720）")));
+        // 合法值写死 calendarThemeIds() 全集（ink/pine/cloud/sand；obsidian
+        // 为旧档别名不收新值，与设置页下拉一致）
+        calSetProps.insert(QStringLiteral("appearance_theme"), strProp(QStringLiteral("配色方案 id：ink/pine/cloud/sand")));
+        calSetProps.insert(QStringLiteral("appearance_opacity"), intProp(QStringLiteral("底板不透明度 20–100（%）")));
         reg.append(makeTool(
             QStringLiteral("goodybox_calendar_settings_set"),
             QStringLiteral("修改桌面日历显示设置（只传要改的字段，立即生效）。"
@@ -331,11 +339,31 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     cal.remindLeadMinutes =
                         qBound(0, lead, int(TodoScheduler::kMaxLeadMinutes));
                 }
+                // 非空 = 传了非法主题（记原值供 note 说明），整段忽略不改主题
+                QString invalidTheme;
+                if (args.contains(QStringLiteral("appearance_theme"))) {
+                    const QString theme =
+                        args.value(QStringLiteral("appearance_theme")).toString();
+                    // 仅 calendarThemeIds() 全集内的 id 才落（未知 id 会让
+                    // 渲染端静默回退 ink，与用户意图不符，不如显式忽略）
+                    if (calendarThemeIds().contains(theme))
+                        cal.appearanceTheme = theme;
+                    else
+                        invalidTheme = theme;
+                }
+                if (args.contains(QStringLiteral("appearance_opacity")))
+                    // 与 CalendarSettings::fromJson 同口径：20–100 钳制
+                    cal.appearanceOpacity =
+                        qBound(20, args.value(QStringLiteral("appearance_opacity")).toInt(100), 100);
                 cal.save();
                 touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
                 *out = {QJsonObject{{"ok", true},
                                     {"settings", calendarSettingsJson(cal)},
-                                    {"note", QStringLiteral("桌面日历设置已生效")}},
+                                    {"note", invalidTheme.isEmpty()
+                                                 ? QStringLiteral("桌面日历设置已生效")
+                                                 : QStringLiteral("桌面日历设置已生效"
+                                                                  "（appearance_theme 无效已忽略：%1）")
+                                                       .arg(invalidTheme)}},
                         false};
                 return true;
             }));

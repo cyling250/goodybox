@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QSaveFile>
 
 #include <algorithm>
 
@@ -73,6 +74,8 @@ void CalendarSettings::fromJson(const QJsonObject &o)
         std::clamp(o.value("AppearanceOpacity").toInt(100), 20, 100);
 }
 
+// 读 settings.json：文件缺失 = 首次使用，空载（不留证）；解析失败 = 原档改名
+// .bad 留证后空载（与 CalendarTaskStore::load 同法，坏档不覆盖式修复）
 CalendarSettings CalendarSettings::load()
 {
     CalendarSettings s;
@@ -81,18 +84,35 @@ CalendarSettings CalendarSettings::load()
         return s;
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        // 坏档不覆盖式修复：先留证（.bad），再以默认空载继续（半截写入的
+        // 几何/主题不再静默丢失且无迹可查）
+        f.close();
+        const QString bad = settingsPath() + QStringLiteral(".bad");
+        QFile::remove(bad);
+        QFile::rename(settingsPath(), bad);
         return s;
+    }
     s.fromJson(doc.object());
     return s;
 }
 
+// 全量落盘：QSaveFile 原子替换；写失败 qWarning 留痕（无弹窗路径，调用方
+// 为低频小数据）——旧路径 WriteOnly|Truncate 半截写入后 load 解析失败，
+// 几何/主题/透明度静默回默认且无留证
 void CalendarSettings::save() const
 {
     QJsonDocument doc(toJson());
-    QFile f(settingsPath());
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        f.write(doc.toJson(QJsonDocument::Indented));
+    QSaveFile f(settingsPath());
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qWarning("CalendarSettings: 打开 %s 失败：%s", qPrintable(f.fileName()),
+                 qPrintable(f.errorString()));
+        return;
+    }
+    f.write(doc.toJson(QJsonDocument::Indented));
+    if (!f.commit())
+        qWarning("CalendarSettings: 提交 %s 失败：%s", qPrintable(f.fileName()),
+                 qPrintable(f.errorString()));
 }
 
 } // namespace goodybox

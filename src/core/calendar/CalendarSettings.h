@@ -48,9 +48,9 @@ public:
     // 数据目录重定向（单测注入 QTemporaryDir 用；空串 = 恢复默认路径）
     static void setDataDirOverride(const QString &dir);
 
-    // 文件缺失 / JSON 损坏 → 返回默认设置（不报错）
+    // 文件缺失 / JSON 损坏 → 返回默认设置（不报错）；损坏档先改名 .bad 留证
     static CalendarSettings load();
-    // 整文件覆写（Truncate），失败静默
+    // QSaveFile 原子替换落盘；打开/提交失败 qWarning 留痕（无弹窗路径）
     void save() const;
 
     // 全设置 → JSON（save 的载荷；与 fromJson 对称）

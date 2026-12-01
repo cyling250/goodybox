@@ -32,6 +32,8 @@ namespace goodybox {
 // 线程模型：内部常驻工作线程（COM STA + IUIAutomation 会话）。
 // submit() 线程安全，忙时只保留最新查询（latest-wins），完成后
 // 自动补查；结果经 found() 信号（队列连接）回到调用方线程。
+// UIA COM 调用无超时 API，目标进程挂起时可阻塞 worker：析构 join
+// 上限 2s，超时放弃（worker/QThread 有意泄漏），不挂死整体退出。
 // 非 Windows 平台查询返回空矩形。
 // ============================================================
 class SmartRectDetector : public QObject
@@ -54,7 +56,9 @@ signals:
 private:
     class Worker;
     Worker *m_worker = nullptr;
-    QThread m_thread;
+    // T-047-FIX(P2-2)（UiaTextReader 同款）：堆上无 parent——值成员在线程
+    // 运行中被析构会连带销毁运行中的 QThread（崩溃）；等待超时即整体泄漏
+    QThread *m_thread = nullptr;
 };
 
 } // namespace goodybox

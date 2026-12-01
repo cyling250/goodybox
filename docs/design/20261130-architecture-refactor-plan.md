@@ -35,6 +35,8 @@
 
 ### 1.3 MCP 工具面盘点（bundle 化的边界事实，25 件）
 
+> 本节为 2026-11-30 时点盘点；现工具面数量以 src/mcpserver 现状为准（2026-12-02 实数 31 件：基础 7 件 + McpToolsDomain 域工具 24 件，含 T-088 增代办域 5 件与 T-093 增 goodybox_search_files）。
+
 | 类别 | 工具 | 依赖 | bundle 可搬性 |
 |---|---|---|---|
 | 纯文件读 | activity_daily、digest_list/search、read_daily/monthly、capture_history_list/search、box_catalog_get、calendar_tasks_get、calendar_settings_get | monitor/、dsh/、captures/、box/、calendar/ 目录文件 | ✅ TS 直读（需重写解析+打码逻辑，见风险） |
