@@ -2,39 +2,36 @@
 
 #include <QCoreApplication>
 #include <QDate>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileSystemWatcher>
 #include <QFile>
 #include <QFileInfo>
-#include <QMessageBox>
 #include <QProcess>
-#include <QStandardPaths>
+#include <QRegularExpression>
 #include <QTimer>
+#include <QUrl>
 
 #include "../AppServices.h"
 #include "core/hotkey/GlobalHotKey.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 #include "dsh/DshProvision.h"
-#include "ui/dsh/DshSetupWizard.h"
 
 namespace goodybox {
 
 namespace {
 
-// 数据目录口径唯一出口 core/paths/Paths.h（P1-1 收口，原本地 dataRoot/dshDir/
-// desktopHome 助手已收编）；QStandardPaths 仅剩 GenericDataLocation（安装位）
+// 数据目录口径唯一出口 core/paths/Paths.h（P1-1 收口）；QStandardPaths 已无
+// 直接使用（桌面端安装位口径随 T-104 网页版形态退役）
 
-// dsh 官方桌面端（T-078）：Electron 应用自带 host/更新/账号，主界面即它本体。
-// electron-builder NSIS 默认 per-user 安装位；未安装返回空（openChat 进安装向导）
-QString dshDesktopExe()
-{
-    return dshDesktopExePath(
-        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
-}
+// 网页 DSH sidecar stdout 里的本机地址行（dsh web: http://127.0.0.1:<port>/
+// ?token=<token>）；token 每次启动随机，裸路径 401，必须整串捕获
+const QRegularExpression kWebUrlRegex(
+    QStringLiteral("dsh web: (https?://127\\.0\\.0\\.1:\\d+/\\?token=\\S+)"));
 
-// 桌面集成预置（patch/人格/工作区/调度/迁移）已拆至 modules/dsh/DshProvision
-//（P1-2：本模块只留唤起/摘要监听，init 调 DshProvision::ensureDesktopIntegration）
+// 托管预置（patch/人格/工作区/调度/迁移）在 modules/dsh/DshProvision
+//（P1-2：本模块只留唤起/保活/摘要监听，init 调 DshProvision::ensureDesktopIntegration）
 
 } // namespace
 
@@ -65,31 +62,32 @@ void DshModule::init(AppServices &services)
         DshProvision::ensureScheduledTasksOnDisk(
             Settings::instance().dshTodoAutoManage());
     };
-    // T-089 批注：设置页「桌面端随 GoodyBox 常驻」开关切换 → 立即启停看门狗
-    //（开时顺手保活一拍，关掉的桌面端即刻拉起）
+    // T-089 批注：设置页「DSH 随 GoodyBox 常驻」开关切换 → 立即启停看门狗
+    //（开时顺手保活一拍，不在的 sidecar 即刻拉起）
     services.dshSetDesktopKeepAlive = [this](bool on) {
         if (!m_keepAliveTimer)
             return;
         if (on) {
             m_keepAliveTimer->start();
-            keepDesktopAlive();
+            keepWebAlive();
         } else {
             m_keepAliveTimer->stop();
         }
     };
 
-    // T-089 批注：桌面端保活——init 预置链跑完（桌面端不在跑时 schedule 三件套
-    // 已同步落盘）再延迟 3s 首次拉起；60s 看门狗常驻断活补拉（开关默认开）。
-    // 常驻轻定时器对齐日历秒时钟先例（红线 6：回调=进程快照毫秒级）
+    // T-089 批注沿袭（宿主换 sidecar）：init 预置链跑完（DSH 不在跑时
+    // schedule 三件套已同步落盘）再延迟 3s 首次拉起；60s 看门狗常驻断活
+    // 补拉（开关默认开）。常驻轻定时器对齐日历秒时钟先例（红线 6：回调=
+    // 进程快照毫秒级）
     if (!m_keepAliveTimer) {
         m_keepAliveTimer = new QTimer(this);
         m_keepAliveTimer->setInterval(60000);
         connect(m_keepAliveTimer, &QTimer::timeout, this,
-                [this] { keepDesktopAlive(); });
+                [this] { keepWebAlive(); });
     }
     if (Settings::instance().dshDesktopKeepAlive()) {
         m_keepAliveTimer->start();
-        QTimer::singleShot(3000, this, [this] { keepDesktopAlive(); });
+        QTimer::singleShot(3000, this, [this] { keepWebAlive(); });
     }
 
     // T-067：工作摘要查询槽（桌面日历消费）——路径即存在性，内容由消费方读。
@@ -119,9 +117,10 @@ void DshModule::init(AppServices &services)
     ensureDigestWatcher();
 }
 
-// 退出前收口：能力槽撤销防悬垂；连带退出我们安装位的桌面端（T-093 批注，
-// 2026-12-01 用户指示）。保活看门狗已停表且随本进程消亡——退出后不会有任何
-// 机制复活桌面端；用户自装/另开的同名 Harness 不动（按安装位路径认亲）
+// 退出前收口：能力槽撤销防悬垂；连带退出我们 tools 树的网页 sidecar 与
+// mcp-server（T-104，先杀 mcp-manager 母体再收 server，P-075 镜像）+ 遗留
+// 运行中的安装位桌面端（T-093 契约沿袭，2026-12-01 用户指示）。保活看门狗
+// 已停表且随本进程消亡——退出后不会有任何机制复活 DSH 宿主
 void DshModule::shutdown()
 {
     if (m_keepAliveTimer) {
@@ -133,27 +132,84 @@ void DshModule::shutdown()
         m_services->dshSyncTodoAutoManage = nullptr; // T-089
         m_services->dshSetDesktopKeepAlive = nullptr; // T-089 批注
     }
-    DshProvision::shutdownOurDesktop(QCoreApplication::applicationDirPath()
-                                     + QStringLiteral("/goodybox_mcp_server.exe"));
+    const QString mcpServer = QCoreApplication::applicationDirPath()
+                              + QStringLiteral("/goodybox_mcp_server.exe");
+    DshProvision::shutdownOurWebDsh(mcpServer);
+    DshProvision::shutdownOurDesktop(mcpServer);
 }
 
-// ---- 桌面端保活看门狗（T-089 批注，2026-11-30 用户拍板「随启动拉起+看门狗」）----
+// ---- 网页 DSH sidecar（T-104）与保活看门狗（T-089 批注沿袭）----
 
-void DshModule::keepDesktopAlive()
+// sidecar 在跑则无事；否则以 DSH_HOME=托管家 注入静默拉起（恒 --no-open，
+// 浏览器只经 openChat 的 URL 路径打开）。作为 GoodyBox 子进程持有以便捕获
+// stdout 里的带 token 地址；Windows 下父死子活（无 job object），GoodyBox
+// 崩溃时 sidecar 存活续跑托管任务，退出路径才显式收口
+void DshModule::ensureWebDsh()
+{
+    const QString node = DshProvision::webDshNodeExe();
+    const QString binJs = DshProvision::webDshBinJs();
+    if (node.isEmpty() || binJs.isEmpty()) {
+        static bool warned = false; // 看门狗 60s 一拍，缺失告警只发一次
+        if (!warned) {
+            warned = true;
+            qWarning("DshModule: 网页 DSH 运行时未部署（tools/node、tools/dsh）"
+                     "——开发仓库先跑 scripts/install_dsh.py");
+        }
+        return;
+    }
+    if (!m_webDsh) {
+        m_webDsh = new QProcess(this);
+#ifdef Q_OS_WIN
+        m_webDsh->setCreateProcessArgumentsModifier(
+            [](QProcess::CreateProcessArguments *args) {
+                args->flags |= 0x08000000; // CREATE_NO_WINDOW：node 是控制台
+                                           // 程序，防拉起时弹黑窗
+            });
+#endif
+        m_webDsh->setProgram(node);
+        m_webDsh->setArguments({ binJs, QStringLiteral("web"),
+                                 QStringLiteral("--no-open") });
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("DSH_HOME"), Paths::dshHome());
+        m_webDsh->setProcessEnvironment(env);
+        // cwd = tools/dsh（bin.js 上四级），对齐 CLI 对 profile 相对资源的假设
+        m_webDsh->setWorkingDirectory(
+            QDir::cleanPath(QFileInfo(binJs).absolutePath()
+                            + QStringLiteral("/../../../..")));
+        connect(m_webDsh, &QProcess::readyReadStandardOutput, this, [this] {
+            const QRegularExpressionMatch m =
+                kWebUrlRegex.match(QString::fromUtf8(m_webDsh->readAllStandardOutput()));
+            if (!m.hasMatch())
+                return;
+            m_webUrl = m.captured(1);
+            qInfo("DshModule: 网页 DSH 就绪 %s", qUtf8Printable(m_webUrl));
+            if (m_openWhenReady) {
+                m_openWhenReady = false;
+                QDesktopServices::openUrl(QUrl(m_webUrl));
+            }
+        });
+    }
+    if (DshProvision::dshWebRunning())
+        return; // 自家在跑（或孤儿待下拍接管重建，见 keepWebAlive）
+    m_webDsh->start();
+    qInfo("DshModule: DSH 宿主不在，网页版已后台拉起");
+}
+
+void DshModule::keepWebAlive()
 {
     if (!Settings::instance().dshDesktopKeepAlive())
         return;
-    // 只认我们安装位的实例（T-093 批注）：用户自装/另开的同名 Harness 不算
-    // 在跑——否则看门狗误判已启动而跳过拉起，托管任务全停摆
-    if (DshProvision::ourDesktopRunning())
-        return; // 在跑：无事（进程快照 + 安装位路径比对，毫秒级）
-    const QString exe = dshDesktopExe();
-    if (exe.isEmpty() || !QFileInfo::exists(exe))
-        return; // 未安装：静默跳过——绝不弹安装向导（防开机骚扰）
-    if (QProcess::startDetached(exe, {}))
-        qInfo("DshModule: 桌面端不在，看门狗已后台拉起");
-    else
-        qWarning("DshModule: 桌面端看门狗拉起失败：%s", qUtf8Printable(exe));
+    const QString mcpServer = QCoreApplication::applicationDirPath()
+                              + QStringLiteral("/goodybox_mcp_server.exe");
+    if (DshProvision::dshWebRunning()) {
+        if (m_webDsh && m_webDsh->state() != QProcess::NotRunning)
+            return; // 自家 sidecar 在跑：无事（快照+路径认亲，毫秒级）
+        // 孤儿（上一代 GoodyBox 崩溃遗留，父死子活）：本会话拿不到它的
+        // stdout/token，唤起链残缺——收掉重建，只走一次（收口不净则下拍再试）
+        DshProvision::shutdownOurWebDsh(mcpServer);
+        return;
+    }
+    ensureWebDsh(); // 不在=静默补拉（--no-open，绝不弹浏览器打扰）
 }
 
 // 日报/月报落盘 → 摘要缓存刷新（T-083 修复「有记录」不出现）：dsh agent
@@ -179,20 +235,17 @@ void DshModule::ensureDigestWatcher()
     });
 }
 
-// 唯一唤起点：官方桌面端启动/前置（T-078 M1）。桌面端自带 single-instance
-// 锁（第二实例把 second-instance 信号发给首实例后退出，首实例聚焦主窗），
-// 已在跑时再启动一次即等价于「前置」。未安装 → 安装向导（T-083：查源→
-// 下载→校验→静默装→自动启动，全自动免确认）
+// 唯一唤起点（T-104）：开浏览器到网页 DSH。sidecar 在跑且 URL 已知 → 直接
+// 打开；不在 → ensureWebDsh 拉起，URL 从 stdout 捕获就绪后自动补开
+//（m_openWhenReady）。运行时未部署只 qWarning（dev 仓库跑 install_dsh.py）
 void DshModule::openChat()
 {
-    const QString exe = dshDesktopExe();
-    if (!exe.isEmpty() && QFileInfo::exists(exe)) {
-        if (!QProcess::startDetached(exe, {}))
-            QMessageBox::warning(nullptr, QStringLiteral("DeepSeek Harness"),
-                                 QStringLiteral("桌面端启动失败，请手动运行：\n%1").arg(exe));
-        return;
+    m_openWhenReady = true;
+    ensureWebDsh();
+    if (!m_webUrl.isEmpty()) {
+        m_openWhenReady = false;
+        QDesktopServices::openUrl(QUrl(m_webUrl));
     }
-    DshSetupWizard::ensureShown(exe);
 }
 
 } // namespace goodybox
