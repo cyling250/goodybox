@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-11-30 23:55（T-093 全盘文件秒搜——**真机排障追加兼容模式**：本机 C/D/E/F 卷句柄非管理员 ACCESS_DENIED（疑 BitLocker/策略），USN 不可用 → 目录游走兜底（C 盘 62.7 万条 28.8s 实测）；G 盘走 $MFT 直读全速通道 20s；build/Release 首轮重链完成（看门 v1 的 cmd start 引号坑改 PowerShell 拉起），兼容模式补丁入 build-check 待二次重链（看门 v2 已挂）；ctest 89 全绿；细档含三轮探针记录） · Agent_20261130222645
+> 最后更新：2026-12-01 12:05（T-093 收尾：**双目标重链上线 ✅**——GoodyBox.exe+goodybox_mcp_server.exe 11:57 重链（连退语义 + MCP search_files 31 件入桥），新实例拉起、保活看门狗拉回桌面端、五卷快照全载（C/D/E/F 兼容模式 + G 全速实时）；ctest 89 全绿；已推送 40381ad..4579af8；剩余交互验证交用户日常使用。同日批注：保活看门狗只认安装位实例 + GoodyBox 退出连带收口自家桌面端/mcp-server + 术语正名「重链接力≠保活看门狗」） · Agent_20261130222645
 
 ## 项目快照
 
@@ -68,6 +68,16 @@
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-093 全盘文件秒搜（Everything 式：$MFT 直读 + USN 增量 + 快照 + Alt+Q + MCP）
+- **执行智能体**：Agent_20261130222645
+- **结果**：✅ core/search 五件（FileIndex/SearchQuery/UsnJournal/SearchEngine/SnapshotSearcher）+
+  Spotlight 迷你框 + MCP poptools_search_files（31 件）；开源 fastfind/WinShun（MIT）移植；真机：
+  G 盘 $MFT 直读全速 20s/357MB，C/D/E/F 卷句柄非管理员被拒→目录游走兼容模式（五卷快照
+  11:42~11:49 全落盘）；批注追加：保活看门狗只认安装位实例 + GoodyBox 退出连带收口自家
+  桌面端/mcp-server（DshProvision::shutdownOurDesktop，路径认亲防误杀自装副本）；双目标重链
+  上线（11:57）+ 推送 40381ad..4579af8；ctest 89 全绿（85+4）
+- **相关坑**：P-083、P-084 ｜ 需求单：[requirements/20261130-everything全局搜索.md](../../requirements/20261130-everything全局搜索.md) ｜ 细档：[handover/t093_全盘秒搜.md](handover/t093_全盘秒搜.md)
 
 ### T-091 代办排版三修（面板换行+滚动条 / 格子换行+省略号 / 25 汉字硬约束）
 - **执行智能体**：Agent_20261130230500
@@ -155,24 +165,16 @@
 **在途二：~~T-078 M2 安装器编排~~ 已由 T-083 应用内安装向导替代（2026-11-30 结算，不再做）**
 - iss 注释「本安装器不联网，桌面端改由 PopTools 应用内安装向导按需下载静默装」落字；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
 
-**在途三：T-093 全盘文件秒搜（五卷索引真机全就绪 ✅；连退语义待终版接力交付）**
-- 用户四拍板：自研 USN 索引 / Alt+Q / Spotlight 迷你框 / 全功能版（MCP+扩展语法+持久化）
-- **已完成**：core/search 五件 + SearchWindow + SearchModule + MCP poptools_search_files + 四测试槽；
-  开源移植 fastfind/WinShun（MIT）；ctest **89 全绿**；**真机**：G 盘 $MFT 直读全速（20s/357MB，
-  USN 实时增量实证——快照自动更新过），C/D/E/F 卷句柄被拒 → 目录游走兼容模式，**11:42~11:49
-  五卷快照全部落盘**（C 114MB/D 83MB/E 57MB/F 38MB/G 357MB），build/Release 已重链并拉起
-  （PID 21756，PowerShell 拉起零弹窗）；**批注追加（2026-12-01）**：①保活看门狗改认安装位实例
-  （ourDesktopRunning，用户自装的同名 Harness 不算在跑）②GoodyBox 退出连带退出我们安装位的
-  桌面端与 mcp-server（DshProvision::shutdownOurDesktop：路径认亲防误杀自装副本、优雅→强杀、
-  node/mcp-server 残留收口防 P-075 复活）③术语正名：临时脚本叫「重链接力」非看门狗——
-  GoodyBox 退出权始终在用户，接力只在交付补丁时拉起一次
-- **待办**：①**用户再托盘退出一次** → 终版接力（`temp_scripts/relay_t093_final.sh`，12h 窗口）
-  自动收 dsh+mcp_server → 重链 GoodyBox+mcp_server 双目标 → 拉起（**连退语义 + MCP 搜索工具
-  一次到位**）；②用户验证清单见细档 §6；③提交待用户授意（工作区叠着上一会话 T-091 未提交
-  改动，勿混提）
-- 关键上下文：细档 [handover/t093_全盘秒搜.md](handover/t093_全盘秒搜.md) ｜ 需求单
-  [requirements/20261130-everything全局搜索.md](../../requirements/20261130-everything全局搜索.md) ｜
-  相关坑：P-083（编号复刻改号）、P-081（重链绕锁）
+**真机验证（T-093 全盘文件秒搜已重链上线 ✅ 2026-12-01 11:57：双目标 GoodyBox.exe+goodybox_mcp_server.exe 带连退语义与 MCP 搜索工具，新实例运行中、保活看门狗拉回桌面端 ✅、五卷快照全载 ✅；剩余交互验证交用户日常使用）**
+- **已实机确认**：五卷快照（C 114MB/D 83MB/E 57MB/F 38MB 兼容模式 + G 357MB 全速）11:42~11:49
+  落盘；G 盘 USN 实时增量实证（快照两次自动更新）；重链接力全程 PowerShell 拉起零弹窗；
+  退出收口演练 ✅（接力按安装位路径收掉 dsh+mcp_server 解锁重链，路径认亲无误杀）
+- **待用户逐项**：①Alt+Q 任意前台程序下唤起迷你框；②搜 C/D/E/F 文件名回车打开、
+  Shift/Ctrl+回车定位目录；③`path:`/`ext:`/`size:` 语法与中文命中；④重启 GoodyBox 快照秒加载
+  （状态行「快照已载入」）；⑤下次托盘退出 GoodyBox 观察桌面端与 mcp_server 一并退出（连退
+  语义）；⑥dsh 对话里让 AI 用 poptools_search_files 搜全盘文件；⑦兼容模式卷的改名/新建要等
+  快照重建才可见（状态行注明，已知限制非缺陷）
+- Phase 1/删球/T-088~T-092 验证项不变
 
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
@@ -236,6 +238,14 @@
 - **解决**：sed 全仓 11 文件 T-087→T-088 一趟改净。教训：**并行会话开工时先
   `git log --oneline -1` + 读主档历史区顶条确认下一可用号再落笔**；编号出现在注释里
   属正常，但长任务开工前对号是零成本动作
+
+### P-084 任务编号二次抢占：改号后落码中途新号又被并行会话用掉
+- **关联任务**：T-093 ｜ 记录智能体：Agent_20261130222645
+- **现象**：按 P-083 教训改号 T-091→T-092 后继续落码，交付前 git log 复查发现并行
+  会话期间已提交 style T-092（胶囊紧凑化），被迫二次改号 T-093
+- **原因**：对号只在开工时做了一次；并行会话持续提交，长任务中途新号失守
+- **解决**：全量 T-092→T-093 二次改号（逐文件点名，历史区不动）。教训：**对号
+  不是一次性动作——commit/push 前必须重跑 git log --oneline 复核编号**
 
 ### P-082 安装向导 286MB 下载整包完成仍报「下载失败（HTTP %2）」
 - **关联任务**：T-083 ｜ 记录智能体：Agent_20261130172614
@@ -354,6 +364,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 12:05 | Agent_20261130222645 | 头部 / 历史任务(T-093 入账) / 当前任务(在途三→真机验证块) / 踩坑记录(P-084) / 台账 / build/Release 双目标重链 + 本机拉起 + 推送 | T-093 收尾：终版接力收 dsh+mcp_server → 双目标重链上线（连退语义+MCP 搜索工具）→ 拉起，保活看门狗拉回桌面端，五卷快照全载；推送 40381ad..4579af8 | ctest 89 全绿；剩余交互验证交用户日常使用 |
 | 2026-12-01 11:55 | Agent_20261130222645 | 当前任务(在途三更新) / 台账 / dsh(DshProvision+ourDesktopRunning/shutdownOurDesktop、DshModule 保活严判+shutdown 连退) / DshModule.h 注释 / temp_scripts(relay_t093_final.sh) | T-093 批注落地：五卷索引真机全就绪（11:42~11:49 快照齐，PowerShell 拉起零弹窗）；保活看门狗改认安装位实例；GoodyBox 退出连带收口安装位桌面端+mcp-server（路径认亲防误杀自装副本）；连退语义在 build-check，终版接力挂起等用户退出 | ctest 全绿；术语正名：重链接力≠保活看门狗 |
 | 2026-11-30 23:55 | Agent_20261130222645 | 头部 / 当前任务(在途三追加兼容模式) / 台账 / core/search(UsnJournal+enumerateByWalk、SearchEngine+degraded 三方法) / 细档 t092(兼容模式+三轮探针) / temp_scripts(探针×3+walk_probe+看门 v2) | T-093 真机排障：C/D/E/F 卷句柄非管理员被拒（疑 BitLocker/策略）→ 目录游走兼容模式（C 盘 62.7 万条 28.8s 实测）；首轮重链已完成（G 盘 $MFT 直读 20s/357MB 快照实证） | ctest 89 全绿；看门 v2 挂起待用户二次退出重链兼容模式补丁 |
 | 2026-11-30 22:55 | Agent_20261130222645 | 头部 / 快照(描述/模块清单/modules/core/ui/mcpserver/测试数) / 当前任务(在途三 T-093) / 台账 / core(search 五件新建)/ui(search 新建)/app(SearchModule+组合根+三 CMake)/mcpserver(+1 工具)/paths(+出口)/tests(+4 槽)/requirements 需求单/细档 t092 | T-093 全盘文件秒搜落码：$MFT 直读+USN 增量+快照持久化+Alt+Q 迷你框+MCP search_files；开源 fastfind/WinShun(MIT) 移植；build-check 全链路链接过 | ctest 89 全绿；build/Release 重链看门已挂待用户托盘退出；P-083 复刻改号 T-091→T-093 |
