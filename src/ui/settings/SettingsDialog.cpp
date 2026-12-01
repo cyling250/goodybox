@@ -264,6 +264,50 @@ QLabel *makeHint(const QString &text)
     label->setWordWrap(true);
     return label;
 }
+
+// 五个全局热键的单一数据源（T-097）：标题/描述含中文必须 QString::fromUtf8
+// 解码（P-094 同族），getter/save 挂 Settings::instance()（单例引用稳定）。
+// saveHotkeySetting/buildHotkeysPage/恢复默认三链全部走这张表，新增热键只加一行
+struct HotkeySpec
+{
+    const char *name;
+    const char *title;
+    const char *desc;
+    quint32 defVk;
+    quint32 defMods;
+    std::function<quint32()> getVk;
+    std::function<quint32()> getMods;
+    std::function<void(quint32, quint32)> save;
+};
+const HotkeySpec kHotkeySpecs[] = {
+    // capture 的 setter 分离（vk/mods 各一行），一个 save lambda 里连调两个
+    {"capture", "全局截图", "截取屏幕选区", 0x70, 0x0000, // F1
+     [] { return Settings::instance().captureHotKeyVk(); },
+     [] { return Settings::instance().captureHotKeyModifiers(); },
+     [](quint32 vk, quint32 mods) {
+         Settings &s = Settings::instance();
+         s.setCaptureHotKeyVk(vk);
+         s.setCaptureHotKeyModifiers(mods);
+     }},
+    {"pin", "贴图", "把剪贴板最新图片贴到屏幕", 0x72, 0x0000, // F3
+     [] { return Settings::instance().pinHotKeyVk(); },
+     [] { return Settings::instance().pinHotKeyModifiers(); },
+     [](quint32 vk, quint32 mods) { Settings::instance().setPinHotKey(vk, mods); }},
+    {"selectionTranslate", "划词翻译", "选中文本后弹翻译卡片", 0x54, 0x0002, // Ctrl+T
+     [] { return Settings::instance().selectionTranslateHotKeyVk(); },
+     [] { return Settings::instance().selectionTranslateHotKeyModifiers(); },
+     [](quint32 vk, quint32 mods) {
+         Settings::instance().setSelectionTranslateHotKey(vk, mods);
+     }},
+    {"dsh", "唤起 DeepSeek 桌面端", "启动或前置 DeepSeek Harness", 0x47, 0x0002, // Ctrl+G
+     [] { return Settings::instance().dshHotKeyVk(); },
+     [] { return Settings::instance().dshHotKeyModifiers(); },
+     [](quint32 vk, quint32 mods) { Settings::instance().setDshHotKey(vk, mods); }},
+    {"search", "全盘文件秒搜", "唤起全盘文件名搜索迷你框", 0x51, 0x0002, // Ctrl+Q
+     [] { return Settings::instance().searchHotKeyVk(); },
+     [] { return Settings::instance().searchHotKeyModifiers(); },
+     [](quint32 vk, quint32 mods) { Settings::instance().setSearchHotKey(vk, mods); }},
+};
 } // namespace
 
 // 通用页：应用简介 + 开机启动开关。开关即点即写注册表（HKCU Run），
@@ -334,22 +378,16 @@ QWidget *SettingsDialog::buildGeneralPage()
 // 回滚旧键位）并持久化到 Settings；占用/冲突原因就地红字显示。路由回调按
 // id 映射与键位无关，重绑后无需通知模块 ———
 
-// 改键持久化分发（名字 = 模块登记名；Settings 键见热键段注释）
+// 改键持久化分发（名字 = kHotkeySpecs 登记名；Settings 键见热键段注释）
 void SettingsDialog::saveHotkeySetting(const QString &name, quint32 vk, quint32 mods)
 {
-    Settings &s = Settings::instance();
-    if (name == QStringLiteral("capture")) {
-        s.setCaptureHotKeyVk(vk);
-        s.setCaptureHotKeyModifiers(mods);
-    } else if (name == QStringLiteral("pin")) {
-        s.setPinHotKey(vk, mods);
-    } else if (name == QStringLiteral("selectionTranslate")) {
-        s.setSelectionTranslateHotKey(vk, mods);
-    } else if (name == QStringLiteral("dsh")) {
-        s.setDshHotKey(vk, mods);
-    } else if (name == QStringLiteral("search")) {
-        s.setSearchHotKey(vk, mods);
+    for (const HotkeySpec &spec : kHotkeySpecs) {
+        if (name == QLatin1String(spec.name)) {
+            spec.save(vk, mods);
+            return;
+        }
     }
+    // 未命中静默返回（原语义：未知名字不落盘）
 }
 
 QWidget *SettingsDialog::buildHotkeysPage()
@@ -361,43 +399,14 @@ QWidget *SettingsDialog::buildHotkeysPage()
     auto *group = new SettingCardGroup(QStringLiteral("全局快捷键"), page);
     lay->addWidget(group);
 
-    struct HotkeyDef
-    {
-        const char *name;
-        const char *title;
-        const char *desc;
-    };
-    const HotkeyDef defs[] = {
-        {"capture", "全局截图", "截取屏幕选区"},
-        {"pin", "贴图", "把剪贴板最新图片贴到屏幕"},
-        {"selectionTranslate", "划词翻译", "选中文本后弹翻译卡片"},
-        {"dsh", "唤起 DeepSeek 桌面端", "启动或前置 DeepSeek Harness"},
-        {"search", "全盘文件秒搜", "唤起全盘文件名搜索迷你框"},
-    };
-    Settings &s = Settings::instance();
-    for (const HotkeyDef &def : defs) {
-        const QString name = QString::fromLatin1(def.name);
-        quint32 vk = 0, mods = 0;
-        if (name == QStringLiteral("capture")) {
-            vk = s.captureHotKeyVk();
-            mods = s.captureHotKeyModifiers();
-        } else if (name == QStringLiteral("pin")) {
-            vk = s.pinHotKeyVk();
-            mods = s.pinHotKeyModifiers();
-        } else if (name == QStringLiteral("selectionTranslate")) {
-            vk = s.selectionTranslateHotKeyVk();
-            mods = s.selectionTranslateHotKeyModifiers();
-        } else if (name == QStringLiteral("dsh")) {
-            vk = s.dshHotKeyVk();
-            mods = s.dshHotKeyModifiers();
-        } else if (name == QStringLiteral("search")) {
-            vk = s.searchHotKeyVk();
-            mods = s.searchHotKeyModifiers();
-        }
+    for (const HotkeySpec &spec : kHotkeySpecs) {
+        const QString name = QString::fromLatin1(spec.name);
+        const quint32 vk = spec.getVk();
+        const quint32 mods = spec.getMods();
         // 卡片标题/描述含中文：必须按 UTF-8 解码（fromLatin1 会把每个
         // UTF-8 字节当西文字符，界面成串乱码，P-094 同族）
-        auto *card = new SettingCard(QString::fromUtf8(def.title),
-                                     QString::fromUtf8(def.desc), page);
+        auto *card = new SettingCard(QString::fromUtf8(spec.title),
+                                     QString::fromUtf8(spec.desc), page);
         auto *btn = new HotkeyButton(card);
         btn->setMinimumWidth(190);
         btn->setKey(vk, mods);
@@ -438,26 +447,14 @@ QWidget *SettingsDialog::buildHotkeysPage()
         page);
     auto *resetBtn = new QPushButton(QStringLiteral("恢复默认"), resetCard);
     connect(resetBtn, &QPushButton::clicked, page, [this] {
-        const struct
-        {
-            const char *name;
-            quint32 vk;
-            quint32 mods;
-        } defaults[] = {
-            {"capture", 0x70, 0x0000},
-            {"pin", 0x72, 0x0000},
-            {"selectionTranslate", 0x54, 0x0002},
-            {"dsh", 0x47, 0x0002},
-            {"search", 0x51, 0x0002},
-        };
         QStringList failed;
-        for (const auto &d : defaults) {
-            const QString name = QString::fromLatin1(d.name);
+        for (const HotkeySpec &spec : kHotkeySpecs) {
+            const QString name = QString::fromLatin1(spec.name);
             QString err;
-            if (m_services && m_services->rebindHotKey(name, d.vk, d.mods, &err)) {
-                saveHotkeySetting(name, d.vk, d.mods);
+            if (m_services && m_services->rebindHotKey(name, spec.defVk, spec.defMods, &err)) {
+                saveHotkeySetting(name, spec.defVk, spec.defMods);
                 if (auto *btn = m_hotkeyButtons.value(name))
-                    btn->setKey(d.vk, d.mods);
+                    btn->setKey(spec.defVk, spec.defMods);
             } else {
                 failed << err;
             }

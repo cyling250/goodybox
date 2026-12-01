@@ -24,8 +24,9 @@ class RapidOcrService;
 // 整屏版面文本），混用基线会产生假增量——m_lastUiaText / m_lastText
 // 各自独立做增量 diff，事件行以 source 区分（"uia"/"ocr"）。
 //
-// 线程纪律：截图必须 GUI 线程（QScreen::grabWindow）；裁剪后的
-// 缩放挪到 QThreadPool（红线1：大图缩放禁入主线程）；OCR 在
+// 线程纪律：截图整段（密码复查→窗口对号→GDI 截屏→裁剪缩放，T-068 起）
+// 在 QThreadPool 用纯 GDI captureVirtualDesktop 完成——不经 Qt GUI
+// 对象，任意线程可调；OCR 在
 // RapidOcrService 子进程（异步 stdout）；UIA COM 调用在
 // UiaTextReader 专用 worker 线程（禁入 GUI 线程）；diff 与落盘
 // 回调都在主线程。

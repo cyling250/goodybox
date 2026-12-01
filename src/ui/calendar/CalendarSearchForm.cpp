@@ -113,6 +113,10 @@ void CalendarSearchForm::rebuild()
     }
     if (m_list->count() == 0)
         m_list->addItem(QStringLiteral("（没有匹配的日程）"));
+    // 首行默认选中：输入即回车直达（R3-1 X5）。无匹配时 m_dates 为空不选中，
+    // 打开 lambda 的越界守卫兜底，回车无动作维持原语义
+    if (!m_dates.isEmpty())
+        m_list->setCurrentRow(0);
 }
 
 CalendarDatePickerForm::CalendarDatePickerForm(const QDate &initial, QWidget *parent)

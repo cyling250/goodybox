@@ -73,10 +73,7 @@ constexpr qreal kFlickSpeed = 0.5;       // 快甩 ≥0.5px/ms 且 ≥40px
 // 行基准字体（标题行绘制共用；简介 13px 同族派生）
 QFont panelRowFont()
 {
-    QFont f;
-    f.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    f.setPixelSize(14);
-    return f;
+    return calendarContentFont(14);
 }
 
 // 缓动：accordion = CSS ease-in-out（cubic-bezier(0.42,0,0.58,1)）
@@ -103,13 +100,15 @@ class DropLineEdit : public QLineEdit
 {
 public:
     using QLineEdit::QLineEdit;
-    std::function<void()> onEsc; // Esc 回调（T-100：编辑态取消，面板不关）
+    // Esc 回调：返回是否已消费（R3-1 X2：编辑态取消不关窗，非编辑态透传给
+    // 面板关窗）。未消费时事件交还基类——QLineEdit 不识别 Esc 会 ignore，
+    // 继续向父级（面板）传播，分层 Esc 才可达
+    std::function<bool()> onEsc;
 
 protected:
     void keyPressEvent(QKeyEvent *event) override
     {
-        if (event->key() == Qt::Key_Escape && onEsc) {
-            onEsc();
+        if (event->key() == Qt::Key_Escape && onEsc && onEsc()) {
             event->accept();
             return;
         }
@@ -229,9 +228,9 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
     // 留 ✏ 按钮，不再原地编辑）。新增态空输入回车 = 关窗（快速收尾路径）
     const FluentTokens t = fluentTheme(true);
     const QString darkQss = QStringLiteral(
-        "background: %1; color: %2; border: none; font: 13px 'SimSun'; "
-        "selection-background-color: %3;")
-        .arg(t.bgSubtle, t.textPrimary, t.accent);
+        "background: %1; color: %2; border: none; font: 13px %3; "
+        "selection-background-color: %4;")
+        .arg(t.bgSubtle, t.textPrimary, calendarContentFontFamilyQss(), t.accent);
     m_input = new DropLineEdit(this);
     m_input->setObjectName("calendarTodoInput");
     m_input->setFrame(false);
@@ -249,7 +248,8 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
     m_descInput->setPlaceholderText(QStringLiteral("请输入任务简介，按下Shift+Enter换行"));
     m_descInput->setStyleSheet(QStringLiteral(
         "QPlainTextEdit { background: rgba(255,255,255,12); color: rgba(236,236,236,225);"
-        " border: none; font: 13px 'SimSun'; selection-background-color: rgba(90,140,200,120); }"));
+        " border: none; font: 13px %1; selection-background-color: rgba(90,140,200,120); }")
+        .arg(calendarContentFontFamilyQss()));
 
     m_allDayBtn = new QToolButton(this);
     m_allDayBtn->setCheckable(true);
@@ -300,9 +300,28 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
             [this] { showInputRemindMenu(); });
     connect(m_input, &QLineEdit::returnPressed, this, &CalendarTodoPanel::confirmInput);
     // 子类回调挂接（成员声明为基类指针——子类在本文件匿名命名空间内）
-    static_cast<DropLineEdit *>(m_input)->onEsc = [this] { cancelEdit(); };
+    // Esc 消费判定（R3-1 X2）：编辑态取消编辑不关窗（原语义）；非编辑态不
+    // 消费，事件透传给面板 keyPressEvent 走分层 Esc（拖拽取消/编辑取消/关窗）
+    static_cast<DropLineEdit *>(m_input)->onEsc = [this]() -> bool {
+        if (m_editingRow < 0)
+            return false;
+        cancelEdit();
+        return true;
+    };
     static_cast<DescEditor *>(m_descInput)->onCommit = [this] { confirmInput(); };
     static_cast<DescEditor *>(m_descInput)->onCancel = [this] { cancelEdit(); };
+
+    // 空标题提示单飞定时器（R3-1 X1）：可重入提示下"每次捕获当时值当基线"
+    // 不成立——2s 窗口内二次触发会把提示态当干净态固化（残留）。单飞定时器
+    // 是标准做法：首次触发捕获一次干净基线，重入只续窗；到期统一还原基线
+    m_titleHintTimer.setSingleShot(true);
+    connect(&m_titleHintTimer, &QTimer::timeout, this, [this] {
+        if (m_input) {
+            m_input->setPlaceholderText(m_titleHintPh);
+            m_input->setStyleSheet(m_titleHintCss);
+        }
+        m_titleHintActive = false;
+    });
 }
 
 // 「全天/定时」切换（T-090）：定时模式启用时分选择器并预填当前整点
@@ -389,6 +408,7 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
     clampScroll();
     m_xRects.clear();
     m_editRects.clear();
+    m_descMeasure.clear(); // 简介排版缓存随数据变更失效（失效口径唯一入口，R3-1 X3）
     update();              // 只重绘本窗（无边框小窗自绘，不涉桌面画布）
     if (m_onChanged)
         m_onChanged(); // 宿主重绘桌面格子（done 划线态）
@@ -408,18 +428,21 @@ void CalendarTodoPanel::confirmInput()
                              : QString();
     const int remind = m_inputRemind;
     // 空标题拦截的可见反馈：占位文案临时换提示 + errText 占位色，2s 后还原
-    //（announce 只达读屏，普通用户需要看得见的解释）
+    //（announce 只达读屏，普通用户需要看得见的解释）。捕获"当时"的占位/样式
+    // 当还原基线在可重入提示下不成立（R3-1 X1：2s 窗口内二次触发，第一次
+    // 定时器还原到干净态、第二次却把占位还原成提示文案——残留），改单飞
+    // 提示态：首次触发记一次干净基线，重入只续窗，基线保持最初干净态
     const auto showTitleRequired = [this] {
-        const QString ph = m_input->placeholderText();
-        const QString css = m_input->styleSheet();
-        const FluentTokens t = fluentTheme(systemSchemeDark());
-        m_input->setStyleSheet(css + QStringLiteral(
-            "QLineEdit#calendarTodoInput { placeholder-color: %1; }").arg(t.errText));
-        m_input->setPlaceholderText(QStringLiteral("标题不能为空"));
-        QTimer::singleShot(2000, m_input, [input = m_input, ph, css] {
-            input->setPlaceholderText(ph);
-            input->setStyleSheet(css);
-        });
+        if (!m_titleHintActive) {           // 首次：记干净基线并施加提示态
+            m_titleHintActive = true;
+            m_titleHintPh = m_input->placeholderText();
+            m_titleHintCss = m_input->styleSheet();
+            const FluentTokens t = fluentTheme(systemSchemeDark());
+            m_input->setStyleSheet(m_titleHintCss + QStringLiteral(
+                "QLineEdit#calendarTodoInput { placeholder-color: %1; }").arg(t.errText));
+            m_input->setPlaceholderText(QStringLiteral("标题不能为空"));
+        }
+        m_titleHintTimer.start(2000);       // 重入只续窗（基线保持最初干净态）
     };
     if (m_editingRow >= 0) {
         if (s.isEmpty()) {
@@ -638,11 +661,22 @@ int CalendarTodoPanel::descLines(int row, int *lineH) const
     if (lineH)
         *lineH = fm.height();
     const int wrapW = width() - 16 - kTitleXOff - 14; // 卡两侧边距 + 标题缩进
+    // 排版结果缓存（R3-1 X3）：展开动画每帧经 rebuildRows 重跑全部展开行，
+    // 300ms 内同一段描述要重复排版 ~60 次——纯计算缓存（同输入同输出，行为
+    // 等价）。失效口径见 m_descMeasure 成员注释：宽固定无 resizeEvent，
+    // mutateItems 末尾清空即覆盖全部数据变更
+    const QString &desc = m_items.at(row).description;
+    const QString key = desc + QLatin1Char('|') + QString::number(wrapW);
+    const auto hit = m_descMeasure.constFind(key);
+    if (hit != m_descMeasure.constEnd())
+        return hit->first;
     const QRect bounds =
         fm.boundingRect(QRect(0, 0, wrapW, 10000),
                         Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                        m_items.at(row).description);
-    return qMax(1, qRound(bounds.height() / qreal(fm.height())));
+                        desc);
+    const int lines = qMax(1, qRound(bounds.height() / qreal(fm.height())));
+    m_descMeasure.insert(key, {lines, fm.height()});
+    return lines;
 }
 
 // 简介区高度固定 4 行（T-098 用户指示：编辑器为带滚动条的固定 4 行文本块，
@@ -1161,10 +1195,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
     g.setBrush(Qt::NoBrush);
     g.drawRect(QRectF(0.5, 0.5, width() - 1, height() - 1));
 
-    QFont titleFont;
-    titleFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    titleFont.setPixelSize(15);
-    titleFont.setBold(true);
+    const QFont titleFont = calendarContentFont(15, true);
     g.setFont(titleFont);
     g.setPen(QColor(t.textPrimary));
     // 基线经 ascent 锚定（P-064 口径：禁"字号+手算偏移"，DPR 下会漂）
@@ -1180,9 +1211,7 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
     m_closeRect = QRect(width() - 42, 8, 28, 28);
     m_digestRect = QRect();
     if (!m_digestPath.isEmpty()) {
-        QFont linkFont;
-        linkFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-        linkFont.setPixelSize(14);
+        QFont linkFont = calendarContentFont(14);
         linkFont.setUnderline(true);
         const QString label = QStringLiteral("摘要»");
         const QFontMetrics lm(linkFont);

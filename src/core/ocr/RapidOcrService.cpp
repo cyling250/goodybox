@@ -50,6 +50,72 @@ static QRect quadToRect(const QJsonArray &box)
     return QRect(minX, minY, maxX - minX, maxY - minY);
 }
 
+// ---- 单行响应分流（R3-3 T1 抽纯，单测直测）----
+
+// onReadyRead 的解析/分流判定抽纯：本函数无副作用，调用方（onReadyRead）
+// 按 handled 跳过、按 ok/boxes/note 走原有收尾 + 信号发射路径。分支语义与
+// 原内联实现逐条一致：code=100 组框（trim 后空文本跳过、box 数组为空或
+// 四角全非法跳过，conf = score×100）；code=101 兜底「未识别到文字」；
+// 其他错误码兜底「OCR 识别失败」（msg 非空时透传）
+RapidOcrService::OcrResponseLine RapidOcrService::parseResponseLine(const QByteArray &line)
+{
+    OcrResponseLine result;
+
+    if (line.trimmed().isEmpty())
+        return result; // 空行/纯空白：忽略（handled=false）
+
+    const QJsonDocument doc = QJsonDocument::fromJson(line);
+    if (!doc.isObject())
+        return result; // 非 JSON 行（如启动日志）：跳过
+
+    const QJsonObject root = doc.object();
+    const int code = root.value(QStringLiteral("code")).toInt();
+    result.handled = true;
+
+    if (code == 100)
+    {
+        // 成功识别
+        result.ok = true;
+        const QJsonArray data = root.value(QStringLiteral("data")).toArray();
+
+        for (const QJsonValue &val : data)
+        {
+            const QJsonObject item = val.toObject();
+            const QString text = item.value(QStringLiteral("text")).toString().trimmed();
+            if (text.isEmpty())
+                continue;
+
+            // 构建 OcrBox
+            const QJsonArray boxArr = item.value(QStringLiteral("box")).toArray();
+            if (!boxArr.isEmpty())
+            {
+                const QRect r = quadToRect(boxArr);
+                if (r.isNull())
+                    continue; // 四角全非法：跳过，不产出垃圾框
+                const double score = item.value(QStringLiteral("score")).toDouble();
+                OcrBox b;
+                b.rect = r;
+                b.text = text;
+                b.conf = score * 100.0; // 转为 0-100 分数
+                result.boxes.append(b);
+            }
+        }
+    }
+    else if (code == 101)
+    {
+        // 未识别到文字
+        const QString msg = root.value(QStringLiteral("msg")).toString();
+        result.note = msg.isEmpty() ? QStringLiteral("未识别到文字") : msg;
+    }
+    else
+    {
+        // 其他错误码
+        const QString msg = root.value(QStringLiteral("msg")).toString();
+        result.note = msg.isEmpty() ? QStringLiteral("OCR 识别失败") : msg;
+    }
+    return result;
+}
+
 // ---- RapidOcrService ----
 
 RapidOcrService::RapidOcrService(QObject *parent)
@@ -279,62 +345,16 @@ void RapidOcrService::onReadyRead()
         if (line.isEmpty())
             continue;
 
-        // 解析 JSON
-        const QJsonDocument doc = QJsonDocument::fromJson(line);
-        if (!doc.isObject())
-            continue; // 非 JSON 行（如启动日志），跳过
+        // 解析/分流判定抽纯（R3-3 T1，parseResponseLine 单测直测）：本函数只
+        // 保留副作用（finishRequest + 信号发射），三分支（100 成功 / 101 无文字 /
+        // 其他错误码）的收尾与 emit 次序、参数与原内联实现逐分支等价
+        const OcrResponseLine r = parseResponseLine(line);
+        if (!r.handled)
+            continue; // 空行 / 非 JSON 行（如启动日志），跳过
 
-        const QJsonObject root = doc.object();
-        const int code = root.value(QStringLiteral("code")).toInt();
+        finishRequest();
+        emit ocrBoxesFinished(r.ok, r.boxes, r.note);
 
-        if (code == 100)
-        {
-            // 成功识别
-            const QJsonArray data = root.value(QStringLiteral("data")).toArray();
-            QVector<OcrBox> boxes;
-
-            for (const QJsonValue &val : data)
-            {
-                const QJsonObject item = val.toObject();
-                const QString text = item.value(QStringLiteral("text")).toString().trimmed();
-                if (text.isEmpty())
-                    continue;
-
-                // 构建 OcrBox
-                const QJsonArray boxArr = item.value(QStringLiteral("box")).toArray();
-                if (!boxArr.isEmpty())
-                {
-                    const QRect r = quadToRect(boxArr);
-                    if (r.isNull())
-                        continue; // 四角全非法：跳过，不产出垃圾框
-                    const double score = item.value(QStringLiteral("score")).toDouble();
-                    OcrBox b;
-                    b.rect = r;
-                    b.text = text;
-                    b.conf = score * 100.0; // 转为 0-100 分数
-                    boxes.append(b);
-                }
-            }
-
-            finishRequest();
-            emit ocrBoxesFinished(true, boxes, QString());
-        }
-        else if (code == 101)
-        {
-            // 未识别到文字
-            finishRequest();
-            const QString msg = root.value(QStringLiteral("msg")).toString();
-            emit ocrBoxesFinished(false, QVector<OcrBox>(),
-                                  msg.isEmpty() ? QStringLiteral("未识别到文字") : msg);
-        }
-        else
-        {
-            // 其他错误码
-            finishRequest();
-            const QString msg = root.value(QStringLiteral("msg")).toString();
-            emit ocrBoxesFinished(false, QVector<OcrBox>(),
-                                  msg.isEmpty() ? QStringLiteral("OCR 识别失败") : msg);
-        }
         continue; // 单请求单响应下正常只有一行；多余残留行由上方非忙态守卫排空，
                   // 不留到下次 readyRead 被误认成下一个请求的响应（#7）
     }

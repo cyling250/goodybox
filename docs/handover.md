@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 02:5x（T-104 /optimize 运行 #2 ✅ 八批全验收零回滚：+19 用例 93→112 全绿；秒搜引擎 5 缺陷修复（noUsn 活锁/脏卷落盘/V2 越界/size UB/多点区间）、析构挂死 2s 上限、坏档 .bad 留证、DshProvision 坏档不覆写+标记后置+升级链去重、MCP 协议抽纯+截图临时文件上限+日历外观字段、UI 失真文案+死 API+失败红字+减少动效收编；README 19 处修正+handover 压实 484→316；观感类待真机） · Agent_20261202002700
+> 最后更新：2026-12-02 03:4x（T-105 /optimize 运行 #3 ✅ 四批全验收零回滚：6B 回归修复（空标题提示重入残留→单飞定时器）+Esc 透传+descLines 缓存+downloader 父挂+搜索首行选中、core 修复（12/25 圣诞节/IconService 缓存收口/注释失真）+4 用例 116 全绿（OCR/翻译/划词/图标响应侧抽纯）、UI 等价重构（editSheet 收编/字体族收敛/热键表驱动）；T-104 已重链拉起，T-105 待下次托盘退出重链） · Agent_20261202002700
 
 ## 项目快照
 
@@ -61,13 +61,18 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**本机（C 机）build/Release = 6bc1a34（T-103 终案）纯产物运行中（exe mtime 2026-12-02 00:24/00:25，链时工作区干净）；T-104 优化改动未编入，待用户托盘退出后重链（观感类改动随该次重链生效）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**本机（C 机）build/Release = 7e6fc52（T-104）产物运行中（2026-12-02 03:01 重链拉起 PID 30056，生产树 ctest 112 绿）；T-105 改动未编入，待下次托盘退出重链**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
 
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-105 /optimize 运行 #3：余量精读四批（回归修复+core 修复+测试补强+UI 重构）
+- **执行智能体**：Agent_20261202002700
+- **结果**：✅ 4 批全验收零回滚，提交（见 git log 2026-12-02）：6B 回归修复（空标题提示重入残留→单飞定时器+成员基线；Esc 透传语义；descLines 排版缓存；downloader 父挂 progress；搜索首行选中）｜ core 修复（日历 12/25「圣诞夜」→「圣诞节」含断言同步、IconService.retainOnly 缓存收口防膨胀+占位块、SnapshotOcrPipeline 注释失真）｜ +4 用例 116 全绿（OCR 响应解析/翻译响应提取/划词轮询决策/图标 alpha 归一四处抽纯）｜ UI 等价重构（editSheet 收编 FluentTheme 双模板逐字节、日历字体族 12 处收敛、热键三链 kHotkeySpecs 表驱动）；降级 16 项复审：可动手 4 条已做、维持 3 条、关闭 1 条
+- **相关坑**：P-098 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #3 节：逐批明细、过滤记录、续接入口）
 
 ### T-104 /optimize 运行 #2：全域优化八批（测试+引擎+存储+MCP+UI+文档）
 - **执行智能体**：Agent_20261202002700
@@ -135,9 +140,10 @@
 **本机（C 机）Phase 1 真机回归 + T-087 删球验证（build 根已迁 E:\goodybox 全新重建 ✅ 2026-12-01 T-094；build/Release 现 = 6bc1a34 产物运行中，T-104 改动待重链）**
 - 2026-12-01 已拉起核验：进程稳定、dsh patch 自愈指新根 exe、无崩溃产物、悬空自启键已删；**余项待用户真机过**：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（80 槽单测已兜底代码层；本机无 ini，翻译 API Key 需设置页重填——11-30 保全 ini 在旧机未随迁）
 
-**T-104 /optimize 运行 #2 真机验证（代码已提交；观感/交互类待用户逐项；build/Release 未重链——改动编入需托盘退出后重链）**
-- 待真机项：①快捷键页改键失败/部分失败红字、成功灰档；②空标题回车（编辑态/有简介新增态）占位「标题不能为空」红 2s 还原；③设置页索引状态行 1s 轮询（点重建索引原地看推进）；④系统关「在 Windows 中显示动画」→ 开关/划词卡/OCR 面板/代办面板全部直达终态；⑤代办提醒弹窗长文本两行折行省略（原单行截断）；⑥代办空简介占位提示变清晰；⑦关于弹窗新定位与五热键文案（托盘启停提示/空盒提示两处文案同批改）；⑧秒搜 `size:1mb...10mb` 与超大数值报错；⑨重建索引期间快照写盘仅脏卷（写放大减少）；⑩MCP 对话「把日历换成云白主题/调透明度」生效
-- 代码行为类已由 112 用例锁定（新增 19：解析/对账/协议帧/坏档/热键矩阵等）
+**T-104/T-105 /optimize 运行 #2+#3 真机验证（已提交；build/Release = T-104 产物运行中（03:01 重链拉起，生产树 ctest 112 绿），T-105 改动待下次托盘退出重链）**
+- T-104 待真机项：①改键失败红字/成功灰档；②空标题占位红 2s 反馈；③索引状态 1s 轮询；④系统关动画→开关/卡片直达终态；⑤提醒弹窗两行省略；⑥空简介占位变清晰；⑦关于弹窗与托盘启停/空盒文案；⑧秒搜多点区间与超大 size 报错；⑨重建期间仅脏卷落盘；⑩MCP「换云白主题/调透明度」生效
+- T-105 待真机项：①日历 12/25「圣诞节」；②非编辑态 Esc 关面板（语义新增）/编辑态取消不关窗；③空标题连按回车占位 2s 必还原（回归修复）；④内容搜索回车直达首条；⑤收纳盒翻页内存有界+离开条目重现图标恢复；⑥快捷键页五键等价重构真机抽查
+- 代码行为类已由 116 用例锁定（运行 #2 +19、运行 #3 +4）
 
 **T-082 遗留（/optimize 运行 #1）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策与后置批见 [docs/optimization/ledger.md](../optimization/ledger.md)（运行 #1、#2 两节：待决策合计 11 项、降级 16 项）
 
@@ -270,24 +276,6 @@
   孤儿态无自检与停机协议，驻留代码/子类化状态悬空（T-079 只根修了宿主侧重建拓扑）
 - **解决**：缓解=构建/强杀场景先走托盘优雅退出；根修列 T-081 候修（宿主死亡自检+
   撤子类化+孤儿自卸载）。教训：**注入式 DLL 的停机协议必须覆盖宿主暴毙分支**
-### P-078 安装包夹带开发残留：GoodyBox.ini（含 API Key）/80MB webview2-data/PDB/转储全进包
-- **关联任务**：T-080 ｜ 记录智能体：Agent_20261129201800
-- **现象**：首编 0.6.0 包夹带本机 GoodyBox.ini（API Key，红线险情）、80MB webview2-data
-  缓存、crash 转储、*.pdb、调试日志、退役 dsh_poc.exe；11-22 本地 0.5.1 包 94MB vs
-  发布版 56MB，夹带已潜伏多日无人察觉
-- **原因**：iss [Files] 仅排除 domain_tests，打包源 build/Release 与运行时用户数据
-  同目录（运行即写 ini/缓存/转储），且发版流程从不核验压缩清单
-- **解决**：Excludes 收口（ini/webview2-data/tempGoodyBox/crash/*.pdb/*.exp/*.lib/
-  *.log/dbg_run.txt/t_out.txt/dsh_poc.exe）+ 发版必 grep ISCC 日志核验。教训：**含密钥
-  文件与打包源同目录时，排除清单是红线不是优化项**
-### P-079 iss Excludes 分号分隔整体静默失效：清单被解析成单一坏模式
-- **关联任务**：T-080 ｜ 记录智能体：Agent_20261129201800
-- **现象**：分号分隔的排除清单写入后零告警，包体不减反增 98.6MB，连历史生效的
-  goodybox_domain_tests.exe 排除也一并失灵
-- **原因**：Inno 6 Excludes 以**逗号**分隔；分号列表整体被当作一个含分号的字面模式，
-  匹配不到任何文件且不报错
-- **解决**：改逗号分隔后 98.6MB→55.3MB，压缩清单 377→51 行全为运行时。教训：**排除
-  清单改动必须核验 ISCC「Compressing」行数与内容，编译成功不等于排除生效**
 
 ### P-097 Git Bash 环境二连：裸调 build-check exe 报 127；后台代理 cwd 重置误落文件
 - **关联任务**：T-104 ｜ 记录智能体：Agent_20261202002700
@@ -295,9 +283,15 @@
 - **原因**：①msys 加载器对 PATH/工作目录组合的 DLL 解析怪癖；②子代理长会话 shell cwd 不保（cd 不跨调用持久），相对路径重定向落错位置
 - **解决**：统计一律走 `ctest --test-dir build-check -C Release -V`；子代理工单强制日志绝对路径；误落文件由主审清理。教训：**验证命令给绝对路径模板，禁止相对重定向**
 
+### P-098 Edit 工具大文件多段编辑混入 LF 行尾
+- **关联任务**：T-105 ｜ 记录智能体：Agent_20261202002700
+- **现象**：R3-4 对 100% CRLF 的 SettingsDialog.cpp 多段 Edit 后，新增行成 LF 且既有孤立 CR 被归一化
+- **原因**：Edit 写入按 LF 生成新行，与既有 CRLF 混合（P-095 同族新变体，工具侧而非手术脚本侧）
+- **解决**：修改代理 Python 字节扫描（bareLF 计数）自检出并按快照还原字节形态，验收实证 100% CRLF。教训：**CRLF 文件大改后跑行尾扫描，混入即按快照还原**
+
 > 更早热坑：P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md)
 
-> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md) ｜ P-062~P-071 → [handover/archive/pits-062-071.md](handover/archive/pits-062-071.md) ｜ P-072~P-077、P-082、P-084、P-091 → [handover/archive/pits-072-091.md](handover/archive/pits-072-091.md)
+> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md) ｜ P-062~P-071 → [handover/archive/pits-062-071.md](handover/archive/pits-062-071.md) ｜ P-072~P-079、P-082、P-084、P-091 → [handover/archive/pits-072-091.md](handover/archive/pits-072-091.md)
 
 ## 修改台账
 
@@ -307,9 +301,9 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 03:4x | Agent_20261202002700 | 头部 / 历史任务(T-105) / 当前任务(T-104/T-105 真机块并档) / 踩坑记录(P-098 入坑+P-078/079 归档 pits-072-091+索引更新) / 台账 / core(ChineseCalendar/IconService/SnapshotOcrPipeline) / ocr+translation(三件抽纯) / ui(九文件三件等价重构+R3-1 四件) / tests(+4 用例 116) / git(本笔提交) | T-105 /optimize 运行 #3 四批结算（R3-1 回归+小修/R3-2 core/R3-3 测试补强/R3-4 UI 重构），修改→验收全闭环零回滚 | ctest 116 全绿（112+4）；降级复审：可动手 4 做完、维持 3、关闭 1；观感/交互类待真机 |
+| 2026-12-02 03:01 | Agent_20261202002700 | 快照(当前状态 build 句) / 台账 / 本机(build/Release 重链 T-104 产物 + PowerShell 拉起) | T-104 重链拉起：用户托盘退出条件满足，生产树 ctest 112 全绿，GoodyBox PID 30056 + mcp_server PID 33988 上线 | 观感类改动生效；PowerShell Start-Process 拉 GUI（P-090 口径） |
 | 2026-12-02 02:5x | Agent_20261202002700 | 头部 / 快照(当前状态 build 句) / 历史任务(T-104) / 当前任务(T-104 真机块+回归块 build 句) / 踩坑记录(P-097) / 台账 / 全仓代码(36 文件：search 引擎/DshProvision/Settings/CalendarSettings/SmartRectDetector/mcpserver 四件/UI 七件/CMake 两件) / tests(+19 用例) / docs(README 19 处+handover 压实 484→316+design 状态注+ledger 运行 #2) / git(本笔提交) | T-104 /optimize 运行 #2 八批结算（测试保护网/搜索引擎/小修集合/DshProvision/MCP/UI 6A/UI 6B/文档），修改→验收全闭环零回滚 | ctest 112 全绿（基线 93+19）；构建 0 错 0 新警告；观感类待真机 |
-| 2026-12-01 23:4x | Agent_20261201201000 / 历史(T-103 再追加终案) / ui(CalendarRenderer 玻璃分支摘除+CalendarPanel 壁纸机器全拆+SettingsDialog 毛玻璃卡删除) / 本机(重链拉起) / git(本笔提交推送) | T-103 终案：删毛玻璃特效只留透明度（纯透明直透桌面；glassEffect 字段留 MCP 兼容不消费；provider 类留收纳盒） | ctest 全绿 |
-| 2026-12-01 23:15 | Agent_20261201201000 | 历史(T-103 再追加) / 台账 / ui(DesktopWallpaperProvider 磨砂 1/6+r10×2+降饱和20%+毛玻璃卡说明透视语义) / 本机(23:11 重链拉起) / git(本笔提交推送) | T-103 再追加：磨砂力度取中（轮廓可辨认）+「毛玻璃关=清晰透视桌面」双模式语义（几何排查对位无错，分歧在磨砂预期） | ctest 全绿 |
 | 2026-12-01 23:10 | Agent_20261201201000 / ui(DesktopWallpaperProvider 强模糊降饱和提亮) / core(CalendarTheme 曜石→松烟+obsidian 别名) / tests(别名断言) / 本机(23:10 重链拉起) / git(本笔提交推送) | T-103 追加：毛玻璃对齐 Fluent acrylic 配方（强模糊+降饱和提亮，脏斑→色雾）+ 曜石重铸松烟（Everforest） | ctest 全绿；新旧配方对照图验证 |
 | 2026-12-01 22:45 | Agent_20261201201000 | 头部 / 历史任务(T-103) / 台账 / core(CalendarSettings 新键+CalendarTheme 新模块+CMake) / ui(CalendarRenderer token 化+SettingsDialog 外观组) / tests(+calendar_settings_appearance) / 本机(22:41 重链拉起) / git(本笔提交推送) | T-103 桌面日历外观设置：四套配色方案（墨玉/曜石/云白/暖沙）+ 底板透明度滑杆（只降底板文字不透明），即时生效；旧档缺键观感不变 | ctest 94 全绿；用户数据与默认观感无损 |
 | 2026-12-01 22:10 | Agent_20261201201000 | 头部 / 历史任务(T-102) / 踩坑记录(P-096) / 台账 / resources(app_icon.svg 新 logo) / packaging(GoodyBox.ico 7 帧重出) / scripts(make_ico.py resvg 回退) / 本机(22:10 重链拉起) / git(本笔提交推送) | T-102 新 Logo「开盒惊喜」+ 图标管线 resvg 回退（Edge headless 本机静默失效） | ctest 全绿；7 帧 ico 校验过；B 方案 SVG 留档可切换 |

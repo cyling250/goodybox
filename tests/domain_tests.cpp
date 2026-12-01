@@ -48,6 +48,8 @@
 #include "app/CaptureHistoryJob.h"
 #include "core/translation/Languages.h"
 #include "core/translation/Translator.h"
+#include "core/translation/SelectionTranslator.h" // 批 R3-3：decidePoll 纯函数直测
+#include "core/box/IconService.h"                 // 批 R3-3：normalizeIconAlpha 纯函数直测
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
 #include "ui/capture/OutputController.h" // 保存默认文件名纯逻辑用例
@@ -2210,7 +2212,7 @@ private slots:
         QCOMPARE(ChineseCalendar::festival(QDate(2025, 1, 28)), QStringLiteral("除夕"));
         QCOMPARE(ChineseCalendar::festival(QDate(2026, 2, 16)), QStringLiteral("除夕"));
         QCOMPARE(ChineseCalendar::festival(QDate(2026, 10, 1)), QStringLiteral("国庆节"));
-        QCOMPARE(ChineseCalendar::festival(QDate(2026, 12, 25)), QStringLiteral("圣诞夜"));
+        QCOMPARE(ChineseCalendar::festival(QDate(2026, 12, 25)), QStringLiteral("圣诞节"));
         QCOMPARE(ChineseCalendar::festival(QDate(2026, 11, 16)), QString());
     }
 
@@ -4678,6 +4680,187 @@ private slots:
         QVERIFY(out.isEmpty());
         QVERIFY(!goodybox::mcpHandleFrame(QString(), fakeTools, stub, &out));
         QVERIFY(out.isEmpty());
+    }
+
+    // ---- 批 R3-3（/optimize #3）：响应侧/决策侧抽纯函数直测 ----
+
+    // ---- T1 OCR 单行响应分流（RapidOcrService::parseResponseLine） ----
+    void ocr_parse_response_line()
+    {
+        using OcrLine = goodybox::RapidOcrService::OcrResponseLine;
+
+        // code=100 两框：trim 后空文本框跳过；命中框按已知四角锁定 quadToRect
+        //（最小外接矩形）与 conf=score×100 行为
+        const OcrLine r100 = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":100,\"data\":["
+                           "{\"box\":[[10,20],[50,20],[50,40],[10,40]],"
+                           "\"score\":0.9,\"text\":\"  你好  \"},"
+                           "{\"box\":[[0,0],[1,0],[1,1],[0,1]],"
+                           "\"score\":0.5,\"text\":\"   \"}]}").toUtf8());
+        QVERIFY(r100.handled);
+        QVERIFY(r100.ok);
+        QCOMPARE(r100.boxes.size(), 1);
+        QCOMPARE(r100.boxes.at(0).rect, QRect(10, 20, 40, 20));
+        QCOMPARE(r100.boxes.at(0).text, QStringLiteral("你好"));
+        QCOMPARE(r100.boxes.at(0).conf, 90.0);
+        QVERIFY(r100.note.isEmpty());
+
+        // code=100 空数据：成功应答、无框、无文案
+        const OcrLine rEmpty = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":100,\"data\":[]}").toUtf8());
+        QVERIFY(rEmpty.handled);
+        QVERIFY(rEmpty.ok);
+        QCOMPARE(rEmpty.boxes.size(), 0);
+        QVERIFY(rEmpty.note.isEmpty());
+
+        // 垃圾框跳过：box 点缺 y 分量（quadToRect 全非法 → 空矩形）与 box 缺失
+        const OcrLine rJunk = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":100,\"data\":["
+                           "{\"box\":[[1],[2]],\"score\":0.9,\"text\":\"垃圾框\"},"
+                           "{\"score\":0.9,\"text\":\"无box\"}]}").toUtf8());
+        QVERIFY(rJunk.handled);
+        QVERIFY(rJunk.ok);
+        QCOMPARE(rJunk.boxes.size(), 0);
+
+        // code=101 无文字：构成完整应答，但按现实现口径 ok=false（失败 + 文案）
+        //（空 msg 兜底「未识别到文字」，非空 msg 透传）
+        const OcrLine r101 = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":101,\"msg\":\"\"}").toUtf8());
+        QVERIFY(r101.handled);
+        QVERIFY(!r101.ok);
+        QCOMPARE(r101.boxes.size(), 0);
+        QCOMPARE(r101.note, QStringLiteral("未识别到文字"));
+        const OcrLine r101b = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":101,\"msg\":\"区域无文字\"}").toUtf8());
+        QCOMPARE(r101b.note, QStringLiteral("区域无文字"));
+
+        // 其他错误码：空 msg 兜底「OCR 识别失败」/ 非空透传
+        const OcrLine rBad = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":999}").toUtf8());
+        QVERIFY(rBad.handled);
+        QVERIFY(!rBad.ok);
+        QCOMPARE(rBad.boxes.size(), 0);
+        QCOMPARE(rBad.note, QStringLiteral("OCR 识别失败"));
+        const OcrLine rBad2 = goodybox::RapidOcrService::parseResponseLine(
+            QStringLiteral("{\"code\":500,\"msg\":\"引擎炸了\"}").toUtf8());
+        QCOMPARE(rBad2.note, QStringLiteral("引擎炸了"));
+
+        // 非 JSON 行（如启动日志）：忽略
+        const OcrLine rNoise = goodybox::RapidOcrService::parseResponseLine(
+            QByteArray("RapidOCR loading models..."));
+        QVERIFY(!rNoise.handled);
+        QVERIFY(rNoise.note.isEmpty());
+        // 空行 / 纯空白：忽略
+        QVERIFY(!goodybox::RapidOcrService::parseResponseLine(QByteArray()).handled);
+        QVERIFY(!goodybox::RapidOcrService::parseResponseLine(QByteArray("  \t")).handled);
+    }
+
+    // ---- T2 翻译响应正文提取（Translator::extractContent，双协议） ----
+    void translator_extract_content()
+    {
+        // OpenAI 兼容：choices[0].message.content 命中
+        QCOMPARE(goodybox::Translator::extractContent(
+                     ApiFormat::OpenAI,
+                     QStringLiteral("{\"choices\":[{\"message\":{\"role\":\"assistant\","
+                                    "\"content\":\"hello world\"}}]}").toUtf8()),
+                 QStringLiteral("hello world"));
+        // 缺 choices → 空串（调用方按「API 返回空结果」处理——口径不变）
+        QVERIFY(goodybox::Translator::extractContent(
+                    ApiFormat::OpenAI,
+                    QStringLiteral("{\"error\":{\"message\":\"boom\"}}").toUtf8()).isEmpty());
+        // choices 空数组 / content 非字符串（对象形态）→ 空串
+        QVERIFY(goodybox::Translator::extractContent(
+                    ApiFormat::OpenAI,
+                    QStringLiteral("{\"choices\":[]}").toUtf8()).isEmpty());
+        QVERIFY(goodybox::Translator::extractContent(
+                    ApiFormat::OpenAI,
+                    QStringLiteral("{\"choices\":[{\"message\":{\"content\":{\"a\":1}}}]}")
+                        .toUtf8()).isEmpty());
+        // 非法报文 → 空串（正常路径由调用方先行解析报「响应解析失败」，此处锁兜底口径）
+        QVERIFY(goodybox::Translator::extractContent(ApiFormat::OpenAI, QByteArray("not json"))
+                    .isEmpty());
+
+        // Anthropic：content[] 混合块只拼 type=="text"（thinking 块忽略、顺序拼接）
+        QCOMPARE(goodybox::Translator::extractContent(
+                     ApiFormat::Anthropic,
+                     QStringLiteral("{\"content\":["
+                                    "{\"type\":\"thinking\",\"thinking\":\"暗自琢磨\"},"
+                                    "{\"type\":\"text\",\"text\":\"part1\"},"
+                                    "{\"type\":\"text\",\"text\":\"part2\"}]}").toUtf8()),
+                 QStringLiteral("part1part2"));
+        // 缺 content → 空串
+        QVERIFY(goodybox::Translator::extractContent(
+                    ApiFormat::Anthropic,
+                    QStringLiteral("{\"role\":\"assistant\",\"stop_reason\":\"end_turn\"}")
+                        .toUtf8()).isEmpty());
+        // content 为字符串（结构不符，块数组口径）→ 空串
+        QVERIFY(goodybox::Translator::extractContent(
+                    ApiFormat::Anthropic,
+                    QStringLiteral("{\"content\":\"plain\"}").toUtf8()).isEmpty());
+    }
+
+    // ---- T3 划词轮询决策（SelectionTranslator::decidePoll，全判定值矩阵） ----
+    void selection_translator_poll_decision()
+    {
+        using ST = goodybox::SelectionTranslator;
+        // 超时最先判定：拍数达上限（25）不看其余输入；边界恰等 25 → 超时、24 → 不超时
+        QCOMPARE(ST::decidePoll(25, false, false), ST::PollDecision::Timeout);
+        QCOMPARE(ST::decidePoll(25, true, false), ST::PollDecision::Timeout);
+        QCOMPARE(ST::decidePoll(30, true, true), ST::PollDecision::Timeout);
+        QCOMPARE(ST::decidePoll(24, true, true), ST::PollDecision::Continue);
+        QCOMPARE(ST::decidePoll(24, true, false), ST::PollDecision::Finish);
+        QCOMPARE(ST::decidePoll(24, false, false), ST::PollDecision::Continue);
+
+        // 序列号未变化：第 6 拍（≈600ms）重发 Ctrl+C、其余拍继续等
+        //（重发分支 textEmpty 不参与决策，两值同验）
+        QCOMPARE(ST::decidePoll(6, false, true), ST::PollDecision::Resend);
+        QCOMPARE(ST::decidePoll(6, false, false), ST::PollDecision::Resend);
+        QCOMPARE(ST::decidePoll(5, false, false), ST::PollDecision::Continue);
+        QCOMPARE(ST::decidePoll(7, false, false), ST::PollDecision::Continue);
+
+        // 序列号已变化：空文本（图片/清空）继续等、有文本完成
+        QCOMPARE(ST::decidePoll(1, true, true), ST::PollDecision::Continue);
+        QCOMPARE(ST::decidePoll(3, true, true), ST::PollDecision::Continue);
+        QCOMPARE(ST::decidePoll(1, true, false), ST::PollDecision::Finish);
+    }
+
+    // ---- T4 图标 alpha 兜底（IconService::normalizeIconAlpha） ----
+    void icon_service_normalize_alpha()
+    {
+        // 全图 alpha=0（透明通道缺失的老图标）：整体不透明化——逐像素核对
+        // alpha==255 且 RGB 原样（qRgb 即 alpha=FF 的同 RGB 值）
+        QImage allZero(2, 2, QImage::Format_ARGB32);
+        allZero.setPixel(0, 0, qRgba(10, 20, 30, 0));
+        allZero.setPixel(1, 0, qRgba(40, 50, 60, 0));
+        allZero.setPixel(0, 1, qRgba(70, 80, 90, 0));
+        allZero.setPixel(1, 1, qRgba(100, 110, 120, 0));
+        goodybox::IconService::normalizeIconAlpha(allZero);
+        QCOMPARE(allZero.pixel(0, 0), qRgb(10, 20, 30));
+        QCOMPARE(allZero.pixel(1, 0), qRgb(40, 50, 60));
+        QCOMPARE(allZero.pixel(0, 1), qRgb(70, 80, 90));
+        QCOMPARE(allZero.pixel(1, 1), qRgb(100, 110, 120));
+
+        // 任一像素 alpha>0：整图原样保留（真半透明语义不动，含全零像素）
+        QImage mixed(2, 2, QImage::Format_ARGB32);
+        mixed.setPixel(0, 0, qRgba(1, 2, 3, 0));
+        mixed.setPixel(1, 0, qRgba(4, 5, 6, 0));
+        mixed.setPixel(0, 1, qRgba(7, 8, 9, 200));
+        mixed.setPixel(1, 1, qRgba(250, 251, 252, 255));
+        const QImage mixedBefore = mixed.copy();
+        goodybox::IconService::normalizeIconAlpha(mixed);
+        QCOMPARE(mixed, mixedBefore);
+
+        // 全不透明图：同样原样保留
+        QImage opaque(1, 1, QImage::Format_ARGB32);
+        opaque.setPixel(0, 0, qRgb(9, 9, 9));
+        const QImage opaqueBefore = opaque.copy();
+        goodybox::IconService::normalizeIconAlpha(opaque);
+        QCOMPARE(opaque, opaqueBefore);
+
+        // 空图：无像素可扫，安全 no-op
+        QImage nullImg;
+        goodybox::IconService::normalizeIconAlpha(nullImg);
+        QVERIFY(nullImg.isNull());
     }
 };
 

@@ -33,8 +33,18 @@ public:
     //（含失败负缓存——requestIcon 不再重复提取，渲染画占位块）
     bool contains(const QString &target) const { return m_cache.contains(target); }
 
+    // 只保留 paths 中的缓存条目（含负缓存），其余移除——消费方裁剪二级缓存时
+    // 同步收口，防会话内存线性增长与「被裁条目重现后永画占位块」（回调不再来）
+    void retainOnly(const QSet<QString> &paths);
+
     // 提取线程函数（公开供单测直测：同步、阻塞、自带 COM 初始化）
     static QImage extractIcon(const QString &target);
+
+    // 图标 alpha 兜底（hiconToImage 抽纯，R3-3 T4，单测直测）：全图 alpha=0
+    // 的图标整体不透明化（|= 0xFF000000），防透明通道缺失的老图标全隐身；
+    // 任一像素 alpha>0 则整图原样保留（真半透明语义不动——P2-1「半透明发黑」
+    // 教训的姊妹坑：要兜的是全零 alpha，不是抹掉半透明）。img 须为 32 位格式
+    static void normalizeIconAlpha(QImage &img);
 
 private:
     QHash<QString, QImage> m_cache; // 主线程唯一访问（worker 只回传不入表）

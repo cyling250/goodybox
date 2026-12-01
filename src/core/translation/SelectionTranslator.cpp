@@ -6,11 +6,36 @@
 
 namespace goodybox {
 
+namespace {
+// 轮询上限拍数：100ms 间隔 × 25 拍 ≈ 2.5s 总超时（决策函数与调用方门控共用，
+// 原实现字面量 25 抽出，R3-3 T3）
+constexpr int kPollTimeoutTicks = 25;
+} // namespace
+
 SelectionTranslator::SelectionTranslator(QObject *parent)
     : QObject(parent)
 {
     m_pollTimer.setInterval(100);
     connect(&m_pollTimer, &QTimer::timeout, this, &SelectionTranslator::onPollTick);
+}
+
+// 轮询决策（onPollTick 抽纯，R3-3 T3，单测直测）：分支优先级与阈值同原内联
+// 实现——超时最先；未变化拍第 6 拍重发（原实现 m_pollCount == 6 精确相等）；
+// 已变化拍空文本继续等、有文本完成
+SelectionTranslator::PollDecision SelectionTranslator::decidePoll(int pollCount,
+                                                                  bool seqChanged,
+                                                                  bool textEmpty)
+{
+    if (pollCount >= kPollTimeoutTicks) // 总超时约 2.5s
+        return PollDecision::Timeout;
+
+    if (!seqChanged) {
+        // 剪贴板未变化：约 600ms 时重发一次 Ctrl+C（首次注入可能未被目标应用处理）
+        return pollCount == 6 ? PollDecision::Resend : PollDecision::Continue;
+    }
+
+    // 剪贴板已变化：空文本（图片/清空）继续等待到超时，有文本完成
+    return textEmpty ? PollDecision::Continue : PollDecision::Finish;
 }
 
 void SelectionTranslator::trigger()
@@ -32,26 +57,34 @@ void SelectionTranslator::trigger()
 
 void SelectionTranslator::onPollTick()
 {
-    if (++m_pollCount >= 25) { // 总超时约 2.5s
-        fail();
-        return;
-    }
-
+    // 决策抽纯（R3-3 T3）：三输入交 decidePoll 判定，本函数只执行副作用。
+    // 剪贴板读取保持原实现口径——超时拍与序列号未变化拍不碰剪贴板
+    //（OpenClipboard 是系统调用），仅「未超时且已变化」才读取；未读取分支的
+    // textEmpty 实参不被决策函数消费
+    const int pollCount = ++m_pollCount;
+    bool seqChanged = true; // 非 Windows：无序列号可查，同原实现走文本等待路径
 #ifdef Q_OS_WIN
-    // 剪贴板未变化：约 600ms 时重发一次 Ctrl+C（首次注入可能未被目标应用处理）
-    if (GetClipboardSequenceNumber() == m_beforeSeq) {
-        if (m_pollCount == 6)
-            simulateCtrlC();
-        return;
-    }
+    seqChanged = GetClipboardSequenceNumber() != m_beforeSeq;
 #endif
+    QString text;
+    if (pollCount < kPollTimeoutTicks && seqChanged)
+        text = readClipboardText(); // 序列号已变化才读（可能是图片/清空）
+    const bool textEmpty = text.trimmed().isEmpty();
 
-    // 剪贴板已变化：读取文本（可能是图片/清空，无文本则继续等待到超时）
-    const QString text = readClipboardText();
-    if (text.trimmed().isEmpty())
-        return;
-
-    finish(text);
+    switch (decidePoll(pollCount, seqChanged, textEmpty))
+    {
+    case PollDecision::Timeout:
+        fail();
+        break;
+    case PollDecision::Resend:
+        simulateCtrlC();
+        break;
+    case PollDecision::Finish:
+        finish(text);
+        break;
+    case PollDecision::Continue:
+        break;
+    }
 }
 
 void SelectionTranslator::finish(const QString &text)

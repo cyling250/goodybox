@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QFont>
 #include <QString>
 
@@ -113,6 +114,13 @@ FluentTokens fluentTheme(bool dark);
 // 输入族：QLineEdit / QPlainTextEdit / QTextEdit / QSpinBox / QComboBox。
 // focus 态 = accent 描边 + bgSubtle 底（Win11 focus 降底色特征）
 QString fluentInputQss(const FluentTokens &t);
+
+// QTextEdit 内联样式（QTextEdit 颜色不走父级样式表，需控件级样式——先例
+// TranslateCard/OcrPanel 两份同构收编）。focusBorder 传无效 QColor() = 不生成
+// :focus 规则（保持 TranslateCard 原三参行为）；传有效色 = focus 态换描边
+//（OcrPanel 忙态占位以 textTertiary 重生成同款样式的口径不变，调用方自理）
+QString fluentTextEditSheet(const QColor &text, const QColor &bg,
+                            const QColor &border, const QColor &focusBorder);
 
 // 次级按钮基线。主行动按钮不在此：objectName 设 "accentBtn" 即命中
 // 本片段的 #accentBtn 规则（accent 实底 + Semibold）

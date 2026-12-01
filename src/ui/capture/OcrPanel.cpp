@@ -25,22 +25,6 @@
 
 namespace goodybox {
 
-namespace {
-
-// 文本区内联样式模板（QTextEdit 颜色不走父级样式表，见 applyTheme 内说明）。
-// 参数化文字色：忙态占位需以 textTertiary 重生成同款样式（TranslateCard 已有
-// 同构先例；本批不加跨文件共享组件，本函数仅文件局部）。颜色一律从 fluentTheme() 取
-QString editSheet(const QString &textColor, const QString &bg, const QString &border,
-                  const QString &focusBorder)
-{
-    return QStringLiteral(
-        "QTextEdit { color: %1; background: %2; border: 1px solid %3;"
-        "  border-radius: 4px; padding: 4px; font-size: 13px; }"
-        "QTextEdit:focus { border-color: %4; }").arg(textColor, bg, border, focusBorder);
-}
-
-} // namespace
-
 OcrPanel::OcrPanel(QWidget *parent)
     : QWidget(parent)
 {
@@ -179,16 +163,20 @@ void OcrPanel::applyTheme()
     // 2026-11-19 改版 M3：ThemeColors → Fluent token（值替换，双通道纪律不变）
     const FluentTokens t = fluentTheme(systemSchemeDark());
     // 文本框颜色直接写在控件自身：父级样式表的 QTextEdit color 在部分
-    // Win10 渲染路径下不生效（见 TranslateCard 同款处理）。模板参数化为文件
-    // 局部函数（见文件头注释），存 m_editSheet 供 setBusy(false) 恢复正常色
-    const QString sheet = editSheet(t.textPrimary, t.ctrlBg, t.cardStroke, t.accent);
+    // Win10 渲染路径下不生效（统一收编为 fluentTextEditSheet，见 FluentTheme
+    // 声明注释），存 m_editSheet 供 setBusy(false) 恢复正常色
+    const QString sheet = fluentTextEditSheet(QColor(t.textPrimary), QColor(t.ctrlBg),
+                                              QColor(t.cardStroke), QColor(t.accent));
     m_ocrEdit->setStyleSheet(sheet);
     m_translateEdit->setStyleSheet(sheet);
     m_editSheet = sheet;
     // 等待占位跟随主题：busy 期间把结果区钉回置灰占位样式，避免主题切换后
     // 占位文案落回主文字色（明暗两套 token 各自成立）
     if (m_busyBar && m_busyBar->isVisible())
-        m_translateEdit->setStyleSheet(editSheet(t.textTertiary, t.ctrlBg, t.cardStroke, t.accent));
+        m_translateEdit->setStyleSheet(fluentTextEditSheet(QColor(t.textTertiary),
+                                                           QColor(t.ctrlBg),
+                                                           QColor(t.cardStroke),
+                                                           QColor(t.accent)));
 
     setStyleSheet(QString(
         "#ocrPanel { background: %1; border: 1px solid %2; border-radius: 8px; }"
@@ -274,7 +262,10 @@ void OcrPanel::setBusy(bool busy)
     // 【译】路径先经 setTranslateText("翻译中…") 再进本函数，此处统一覆盖
     if (busy) {
         const FluentTokens t = fluentTheme(systemSchemeDark());
-        m_translateEdit->setStyleSheet(editSheet(t.textTertiary, t.ctrlBg, t.cardStroke, t.accent));
+        m_translateEdit->setStyleSheet(fluentTextEditSheet(QColor(t.textTertiary),
+                                                           QColor(t.ctrlBg),
+                                                           QColor(t.cardStroke),
+                                                           QColor(t.accent)));
         m_translateEdit->setPlainText(QStringLiteral("正在翻译…"));
         m_busyBar->setVisible(true);
     } else {

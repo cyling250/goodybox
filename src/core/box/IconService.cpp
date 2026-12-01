@@ -78,23 +78,8 @@ QImage hiconToImage(HICON icon)
         if (!got)
             break;
         // 老图标可能整图 alpha=0（透明通道缺失）：按不透明处理，防全隐身
-        int maxAlpha = 0;
-        for (int y = 0; y < img.height() && maxAlpha == 0; ++y) {
-            const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
-            for (int x = 0; x < img.width(); ++x) {
-                if (qAlpha(line[x]) > 0) {
-                    maxAlpha = 255;
-                    break;
-                }
-            }
-        }
-        if (maxAlpha == 0) {
-            for (int y = 0; y < img.height(); ++y) {
-                QRgb *line = reinterpret_cast<QRgb *>(img.scanLine(y));
-                for (int x = 0; x < img.width(); ++x)
-                    line[x] |= 0xFF000000;
-            }
-        }
+        //（抽纯 normalizeIconAlpha，R3-3 T4，单测直测）
+        IconService::normalizeIconAlpha(img);
         out = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     } while (false);
     if (ii.hbmColor)
@@ -106,6 +91,30 @@ QImage hiconToImage(HICON icon)
 }
 
 } // namespace
+
+// 图标 alpha 兜底（hiconToImage 抽纯，R3-3 T4，单测直测）：先扫全图找任一
+// alpha>0 像素（找到即止），全零才整图 |= 0xFF000000 不透明化；任一像素
+// alpha>0 时整图原样保留。代码与原 hiconToImage 内联段逐字一致
+void IconService::normalizeIconAlpha(QImage &img)
+{
+    int maxAlpha = 0;
+    for (int y = 0; y < img.height() && maxAlpha == 0; ++y) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            if (qAlpha(line[x]) > 0) {
+                maxAlpha = 255;
+                break;
+            }
+        }
+    }
+    if (maxAlpha == 0) {
+        for (int y = 0; y < img.height(); ++y) {
+            QRgb *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+            for (int x = 0; x < img.width(); ++x)
+                line[x] |= 0xFF000000;
+        }
+    }
+}
 
 // 空构造；m_cache/m_inFlight 仅主线程访问（worker 只回传不入表），随 parent 析构
 IconService::IconService(QObject *parent)
@@ -186,6 +195,20 @@ QImage IconService::extractIcon(const QString &target)
         return hiconToImage(sfi.hIcon);
     }
     return QImage();
+}
+
+// 只保留 paths 中的条目（含负缓存），其余 erase。线程口径：m_cache 主线程唯一
+// 访问（见头注释与 requestIcon 实现——insert 只发生在 QueuedConnection 回主线程
+// 的落地 lambda 里，worker 线程仅 extractIcon 后回传，从不入表），本函数由
+// BoxPanel::ensureVisibleIcons 在渲染路径（主线程）调用，口径一致无跨线程风险
+void IconService::retainOnly(const QSet<QString> &paths)
+{
+    for (auto it = m_cache.begin(); it != m_cache.end();) {
+        if (!paths.contains(it.key()))
+            it = m_cache.erase(it);
+        else
+            ++it;
+    }
 }
 
 } // namespace goodybox

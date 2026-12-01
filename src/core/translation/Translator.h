@@ -223,6 +223,14 @@ public:
     // 是否正忙
     bool busy() const { return m_busy; }
 
+    // 响应正文提取（onReplyFinished 抽纯，R3-3 T2，单测直测）：
+    //   OpenAI    → choices[0].message.content
+    //   Anthropic → content[] 块数组，仅拼接 type=="text" 的块
+    //   （thinking 等其他块类型忽略）
+    // 字段缺失/结构不符返回空串（调用方按「API 返回空结果」处理——口径不变）；
+    // 非法报文的解析报错仍由 onReplyFinished 先行拦截，本函数不重复报告
+    static QString extractContent(ApiFormat format, const QByteArray &raw);
+
 signals:
     void translateFinished(bool ok, const QString &result, const QString &error);
 

@@ -63,10 +63,7 @@ QFont CalendarRenderer::font(qreal pointSize, bool bold) const
     const auto it = m_fontCache.constFind(px + (bold ? 1000000 : 0));
     if (it != m_fontCache.constEnd())
         return it.value();
-    QFont f;
-    f.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    f.setPixelSize(px);
-    f.setBold(bold);
+    QFont f = calendarContentFont(px, bold);
     m_fontCache.insert(px + (bold ? 1000000 : 0), f);
     return f;
 }
@@ -287,7 +284,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
     }
 
     // 星期表头（矩形居中绘制：独立 QFontMetrics 测宽与 QPainter 实际渲染的
-    // 字形宽度存在系统性偏差（SimSun 小字号尤甚），手算 (cellWidth-w)/2 会整体
+    // 字形宽度存在系统性偏差（宋体小字号尤甚），手算 (cellWidth-w)/2 会整体
     // 左偏约 10px；drawText(rect, AlignHCenter) 让测量与渲染走同一引擎）
     {
         for (int c = 0; c < 7; ++c) {

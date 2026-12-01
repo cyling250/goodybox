@@ -1,8 +1,10 @@
 #pragma once
 
 #include <QColor>
+#include <QFont>
 #include <QPainterPath>
 #include <QRectF>
+#include <QString>
 
 #include <algorithm> // std::min
 
@@ -48,6 +50,24 @@ inline QColor todoStateColor(TodoVisualState state)
             break;
     }
     return QColor(236, 236, 236); // 白：等待做（原格子白字基色）
+}
+
+// 日历内容字体（SimSun 优先族：日历/代办域统一口径，逐处 setFamilies 收敛；
+// BoxRenderer 的雅黑优先族是有意差异，不收编）
+inline QFont calendarContentFont(int pixelSize, bool bold = false)
+{
+    QFont f;
+    f.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
+    f.setPixelSize(pixelSize);
+    f.setBold(bold); // QFont 默认 bold=false，显式 false 与原"不调 setBold"等价
+    return f;
+}
+
+// QSS 字体族片段（family 列表同上，供样式表拼接处使用；原两处 QSS 只写首选
+// 族，引号形态逐字保留）
+inline QString calendarContentFontFamilyQss()
+{
+    return QStringLiteral("'SimSun'");
 }
 
 } // namespace goodybox

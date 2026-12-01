@@ -101,3 +101,33 @@
 - **待用户决策**：上[需人工确认]合计 11 项（运行 #1 的 8 项全部仍在 + 本轮 3 项）
 - **批间遗留（验收发现，非阻塞）**：FileIndex pathFor 断链返回 `(?)/orphan.txt/child.txt` 形态（断链项名出现在占位后，观感存疑属现行行为）；qr_scan_fixture 依赖 zxing（未装则 SKIP，直跑/ctest 均正常）
 - **运行 #3 续接入口**：直接跑 `/optimize`（空参）——探查可减量（UI 域/测试域本轮已细扫，侧重 A 域新变化与降级 16 项复审）；后置批候选不变
+
+## 运行 #3（2026-12-02）
+
+- **运行参数**：空（续接；按 #2 续接入口减量——UI 域/测试域已细扫，聚焦余量精读与降级复审）
+- **基线 commit**：`11ceb17`（运行 #2 收尾提交；护栏：工作区干净；GoodyBox 中途退出 → 03:01 重链 T-104 产物拉起 PID 30056，其后的验证继续走 build-check）
+- **阶段 1 探查（两路并行）**：A′ core 余量精读（52 文件整读：ScreenCapturer/QrScanner/SmartRectDetector 全文/RapidOcrService/monitor 余量七件/translation 全域/box 三件/annotation 全域/hotkey/paths/CaptureHistoryJob）＋C′ UI 余量精读（tools 全家/五 Controller/八 Module/shared 四件/search/dsh/box 四件全读）＋降级 10 条逐条复审
+- **阶段 2 主审**：✅ 做 10 条组 4 批；不做 6 条——[需人工确认+2] CaptureHistoryJob finishLabeling GUI 线程小写盘（配置类豁免口径待与 BoxCatalog::save 一并裁定）、BoxLayout snapRows/snappedRect 预留接口删否；[维持降级] 保存截图提示（反馈链已完整）/草稿拖动全屏 update（需两步配套且涉核心绘制）/玻璃圆角归档；[关闭] 三迷你窗圆角统一（C′ 实测三窗已统一 8px，达成）
+- **阶段 3+4**：✅ 4 批全验收零回滚
+
+| 批 | 内容 | 结果 |
+|---|---|---|
+| R3-1 | 6B 回归修复（探查 C′ 发现：空标题提示 lambda 捕获当基线，2s 内重入永久残留 → 单飞定时器+成员干净基线）＋Esc 透传（DropLineEdit onEsc 返回是否消费，非编辑态透传面板关窗）＋descLines 排版缓存（动画帧不再重复排版）＋downloader 父挂 progress（失败路径悬空回收）＋内容搜索首行自动选中（降级②复审：回车本经默认按钮生效，真缺口是选中） | ✅ 112/0/1（无新用例），X1 状态机三场景推演闭合 |
+| R3-2 | core 修复：日历 12/25「圣诞夜」→「圣诞节」（被测试锁死的确定缺陷，断言同步）；IconService.retainOnly（m_cache 只增不减致内存线性增长+被裁条目重现永画占位块；BoxPanel 裁剪点联动；主线程口径三证据点复核）；SnapshotOcrPipeline.h 线程纪律注释失真修正 | ✅ 112/0/1 |
+| R3-3 | 测试补强：OCR parseResponseLine/Translator extractContent/SelectionTranslator decidePoll/IconService normalizeIconAlpha 四处抽纯（可观察行为逐分支等价）+4 用例 | ✅ 116/0/1（T1 七分支等价对照表全绿） |
+| R3-4 | UI 等价重构：editSheet 收编 fluentTextEditSheet（双模板逐字节——两份原模板属性顺序不同无法单模板）、日历字体族 12 处收敛 calendarContentFont、热键三链 kHotkeySpecs 表驱动（buildHotkeysPage 184→~90 行） | ✅ 116/0/1（两条 QSS 模板串逐字符 EQUAL；行尾 100% CRLF 实证） |
+
+**全部 4 批 ✅，0 批回滚。已提交（本笔，见 git log 2026-12-02 第二笔）。**
+
+- **重链记录**：T-104 产物 03:01 重链拉起（用户托盘退出触发）；**T-105 改动未编入**，待下次托盘退出重链
+
+## 覆盖率进度 #3
+
+- 结构化：116 用例（#2 后 112 + 4），新增覆盖 OCR 响应行解析（code=100/101/异常码/垃圾框）、翻译响应提取（双协议缺字段口径）、划词轮询决策（四值+阈值边界）、图标 alpha 归一。仍零测试：RapidOcrService 子进程生命周期、ClipboardListener、钩子族、网络层（UpdateDownloader 收尾闸）
+
+## 剩余待办 / 下次续接入口（#3 后）
+
+- **待用户真机验证**：T-104 十项 + T-105 六项（handover 当前任务并档块）；**T-105 需先托盘退出重链**
+- **待用户决策**：#1/#2 清单 11 项 + #3 新增 2 项（CaptureHistoryJob 小写盘口径、BoxLayout 预留接口）= 13 项
+- **降级项余量**：保存截图提示/草稿拖动全屏 update/玻璃圆角归档（3 条维持）；domain_tests 拆分、F1 主链线程池化等后置批沿用
+- **运行 #4 续接入口**：core 与 UI 两域余量已全部精读完毕；下轮探查建议转向 ①app 装配层与模块接线（C′ 已读但可再深挖）②7e6fc52+本笔新代码的增量复审 ③或待用户决策 13 项批复后定向施工；继续 `/optimize` 空参可跑，收益预期递减

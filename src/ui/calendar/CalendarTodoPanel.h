@@ -2,10 +2,12 @@
 
 #include <QDate>
 #include <QHash>
+#include <QPair>
 #include <QRect>
 #include <QSet>
 #include <QSize>
 #include <QString>
+#include <QTimer>
 #include <QVector>
 #include <QWidget>
 #include <functional>
@@ -208,10 +210,18 @@ private:
     QTimeEdit *m_timeEdit = nullptr;     // 定时模式的时分选择器（只选小时分钟）
     QToolButton *m_remindBtn = nullptr;  // 提醒钮：显示当前提前量，点开选项菜单（T-101）
     int m_inputRemind = -1;              // 输入区挂的提前量（-1=跟随全局；回车随确认落盘）
+    bool m_titleHintActive = false;   // 空标题提示进行中（可重入保护）
+    QTimer m_titleHintTimer;          // 单飞 2s：到期还原干净占位（构造里接信号）
+    QString m_titleHintPh;            // 干净基线（首次触发时捕获）
+    QString m_titleHintCss;
     QVector<CalendarTaskItem> m_items; // 视图副本（写入权威在 store，见 mutateItems）
     QVector<int> m_rowTops;            // 行顶前缀和（content 坐标；变高行）
     QHash<int, QRect> m_xRects;        // 行下标 → × 命中矩形（paintEvent 记表）
     QHash<int, QRect> m_editRects;     // 行下标 → ✏ 命中矩形（paintEvent 记表）
+    // 简介排版缓存（descLines 用）：键=描述+换行宽，值=行数+行高。失效口径：
+    // 面板宽固定 kPanelSize 且无 resizeEvent（宽度不变缓存恒有效），唯一失效
+    // 点 = mutateItems（数据变更唯一写路径）末尾清空
+    mutable QHash<QString, QPair<int, int>> m_descMeasure;
     int m_scrollY = 0;
     bool m_scrollDrag = false; // 滚动条滑块拖拽中（T-091）
     int m_scrollDragOff = 0;   // 按点相对滑块顶的偏移

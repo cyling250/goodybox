@@ -179,27 +179,12 @@ void Translator::onReplyFinished()
         return;
     }
 
-    // 按格式提取译文：
-    //   OpenAI    → choices[0].message.content
-    //   Anthropic → content[] 块数组，仅拼接 type=="text" 的块
-    //   （thinking 等其他块类型忽略）
-    QString result;
+    // 按格式提取译文收敛为纯函数 extractContent（R3-3 T2，单测直测）：
+    // OpenAI 取 choices[0].message.content；Anthropic 只拼 content[] 中
+    // type=="text" 块；字段缺失/结构不符返回空串（下方按「API 返回空结果」处理）
     // 按当前设置判定协议：请求在途期间用户改格式理论上会错位（边缘，接受；
     // 缓存请求时格式属行为增强，T-062 登记不改）
-    if (apiFormatFromSetting(Settings::instance().apiFormat()) == ApiFormat::Anthropic) {
-        const QJsonArray blocks = doc.object().value("content").toArray();
-        for (const QJsonValue &block : blocks) {
-            const QJsonObject obj = block.toObject();
-            if (obj.value("type").toString() == QLatin1String("text"))
-                result += obj.value("text").toString();
-        }
-    } else {
-        result = doc.object()
-                     .value("choices").toArray()
-                     .at(0).toObject()
-                     .value("message").toObject()
-                     .value("content").toString();
-    }
+    QString result = extractContent(apiFormatFromSetting(Settings::instance().apiFormat()), raw);
 
     // 兜底清洗收敛为纯函数 stripThinkChain（Translator.h，可测）
     result = stripThinkChain(result);
@@ -209,6 +194,35 @@ void Translator::onReplyFinished()
         emit translateFinished(false, QString(), "API 返回空结果");
     else
         emit translateFinished(true, result, QString());
+}
+
+// 响应正文提取（onReplyFinished 抽纯，R3-3 T2，单测直测）：
+//   OpenAI    → choices[0].message.content
+//   Anthropic → content[] 块数组，仅拼接 type=="text" 的块
+//   （thinking 等其他块类型忽略）
+// 字段缺失/结构不符返回空串（调用方按「API 返回空结果」处理——口径不变）；
+// 提取链与原 onReplyFinished 内联段逐字一致，非法报文由调用方先行解析拦截
+QString Translator::extractContent(ApiFormat format, const QByteArray &raw)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject())
+        return QString();
+
+    if (format == ApiFormat::Anthropic) {
+        QString result;
+        const QJsonArray blocks = doc.object().value("content").toArray();
+        for (const QJsonValue &block : blocks) {
+            const QJsonObject obj = block.toObject();
+            if (obj.value("type").toString() == QLatin1String("text"))
+                result += obj.value("text").toString();
+        }
+        return result;
+    }
+    return doc.object()
+        .value("choices").toArray()
+        .at(0).toObject()
+        .value("message").toObject()
+        .value("content").toString();
 }
 
 } // namespace goodybox

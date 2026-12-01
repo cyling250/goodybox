@@ -78,19 +78,14 @@ void TodoAlertDialog::paintEvent(QPaintEvent *)
     g.drawRect(QRectF(0.5, 0.5, width() - 1, height() - 1));
 
     // 标题行：铃铛语义用暖橙点睛
-    QFont titleFont;
-    titleFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    titleFont.setPixelSize(15);
-    titleFont.setBold(true);
+    const QFont titleFont = calendarContentFont(15, true);
     g.setFont(titleFont);
     g.setPen(overlay::warmAccent());
     g.drawText(QPoint(16, 12 + QFontMetrics(titleFont).ascent()),
                QStringLiteral("⏰ 代办提醒"));
 
     // 时间行：11月30日 14:30 · 提前 15 分钟
-    QFont metaFont;
-    metaFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    metaFont.setPixelSize(13);
+    const QFont metaFont = calendarContentFont(13);
     g.setFont(metaFont);
     g.setPen(QColor(t.textPrimary).darker(130));
     const QString meta = QStringLiteral("%1月%2日 %3%4")
@@ -103,9 +98,7 @@ void TodoAlertDialog::paintEvent(QPaintEvent *)
     g.drawText(QPoint(16, 38 + QFontMetrics(metaFont).ascent()), meta);
 
     // 内容：两行折行省略（原单行 elide 后永不换行，两行容量形同虚设）
-    QFont textFont;
-    textFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    textFont.setPixelSize(15);
+    const QFont textFont = calendarContentFont(15);
     g.setFont(textFont);
     g.setPen(QColor(t.textPrimary));
     const QRect textRect(16, 64, width() - 32, 48);
@@ -117,9 +110,7 @@ void TodoAlertDialog::paintEvent(QPaintEvent *)
     m_doneRect = QRect(16, btnY, kBtnW, kBtnH);
     m_snoozeRect = QRect(m_doneRect.right() + kBtnGap, btnY, kBtnW, kBtnH);
     m_closeRect = QRect(m_snoozeRect.right() + kBtnGap, btnY, kBtnW, kBtnH);
-    QFont btnFont;
-    btnFont.setFamilies({ QStringLiteral("SimSun"), QStringLiteral("Microsoft YaHei UI") });
-    btnFont.setPixelSize(13);
+    const QFont btnFont = calendarContentFont(13);
     g.setFont(btnFont);
     const QFontMetrics bf(btnFont);
     const auto drawBtn = [&](const QRect &r, const QString &label, bool filled) {

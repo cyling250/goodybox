@@ -245,7 +245,7 @@ QString ChineseCalendar::festival(const QDate &d)
     if (m == 10 && day == 1) return QStringLiteral("国庆节");
     if (m == 10 && day == 31) return QStringLiteral("万圣节");
     if (m == 12 && day == 24) return QStringLiteral("平安夜");
-    if (m == 12 && day == 25) return QStringLiteral("圣诞夜");
+    if (m == 12 && day == 25) return QStringLiteral("圣诞节");
     if (m == 11) {
         const QDate thanksgiving = nthWeekdayOfMonth(y, 11, Qt::Thursday, 4);
         if (thanksgiving.isValid() && thanksgiving.day() == day)

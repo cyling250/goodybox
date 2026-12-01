@@ -102,6 +102,23 @@ public:
     // 引擎是否可用（RapidOCR-json.exe 是否存在）
     bool available() const;
 
+    // 单行响应分流结果（R3-3 T1 抽纯的返回结构）。字段与 ocrBoxesFinished
+    // 三参一一对应：handled=false 的行不产生任何副作用；ok 只在 code=100
+    // 时为 true——101「无文字」按现实现口径是失败 + 兜底文案，不算成功应答
+    struct OcrResponseLine
+    {
+        bool handled = false;      // 本行是否构成一次完整应答（code=100/101/其他错误码）
+        bool ok = false;           // 应答是否成功（仅 code=100）
+        QVector<OcrBox> boxes;     // code=100 的识别框（trim 空文本框 / 非法 box 跳过）
+        QString note;              // 应答伴随文案：code=100 恒空；101/异常码为
+                                   //  msg 或兜底文案（「未识别到文字」「OCR 识别失败」）
+    };
+
+    // 单行响应分流（onReadyRead 抽纯，单测直测）：空行/非 JSON 行（如启动
+    // 日志）返回 handled=false（调用方跳过）；收尾与信号发射等副作用留在
+    // onReadyRead，按 handled/ok/boxes/note 走原路径，逐分支等价
+    static OcrResponseLine parseResponseLine(const QByteArray &line);
+
 signals:
     void ocrBoxesFinished(bool ok, const QVector<OcrBox> &boxes, const QString &error);
 

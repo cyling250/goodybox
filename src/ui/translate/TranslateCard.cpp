@@ -69,16 +69,6 @@ Qt::CursorShape cursorForEdges(Qt::Edges e)
     return Qt::ArrowCursor;
 }
 
-// 文本区内联样式模板（QTextEdit 颜色不走父级样式表，见 applyTheme 内说明）：
-// applyTheme 以主题色生成并存 m_editSheet 供恢复主题；showError 参数化错误配色
-QString editSheet(const QString &textColor, const QString &bg, const QString &border)
-{
-    return QStringLiteral(
-        "QTextEdit { color: %1; font-size: 13px;"
-        "  background: %2; border: 1px solid %3; border-radius: 4px;"
-        "  padding: 8px; }").arg(textColor, bg, border);
-}
-
 } // namespace
 
 TranslateCard::TranslateCard(QWidget *parent)
@@ -278,13 +268,16 @@ void TranslateCard::applyTheme()
 
     // 文本框颜色直接写在控件自身（内联样式在故障机上被验证有效）；
     // 恢复默认时须重新应用本样式而非清空
-    m_editSheet = editSheet(c.textPrimary, c.ctrlBg, c.cardStroke);
+    m_editSheet = fluentTextEditSheet(QColor(c.textPrimary), QColor(c.ctrlBg),
+                                      QColor(c.cardStroke), QColor());
     m_sourceText->setStyleSheet(m_editSheet);
     m_translateText->setStyleSheet(m_editSheet);
     // 等待占位跟随主题：busy 期间把结果区钉回置灰占位样式，避免主题切换后
     // 占位文案落回主文字色（明暗两套 token 各自成立）
     if (m_busyBar && m_busyBar->isVisible())
-        m_translateText->setStyleSheet(editSheet(c.textTertiary, c.ctrlBg, c.cardStroke));
+        m_translateText->setStyleSheet(fluentTextEditSheet(QColor(c.textTertiary),
+                                                           QColor(c.ctrlBg),
+                                                           QColor(c.cardStroke), QColor()));
 
     // 卡片是 WA_ShowWithoutActivating 的不激活窗口，Qt 以 Inactive 调色板组
     // 绘制其文字，把 Text 角色的三个组都钉到主题文字色兜底；内部背景钉
@@ -362,7 +355,8 @@ void TranslateCard::showError(const QString &errorMsg)
     m_busyBar->setVisible(false); // 失败/超时回包：撤等待占位条
     m_translateText->setPlainText(errorMsg);
     const FluentTokens c = fluentTheme(systemSchemeDark());
-    m_translateText->setStyleSheet(editSheet(c.errText, c.errBg, c.cardStroke));
+    m_translateText->setStyleSheet(fluentTextEditSheet(QColor(c.errText), QColor(c.errBg),
+                                                       QColor(c.cardStroke), QColor()));
     m_translateBtn->setEnabled(true);
     syncActionUi(); // T-062 修复: 同 setTranslateResult，文案随当前动作
     m_copyBtn->setEnabled(false);
@@ -440,7 +434,9 @@ void TranslateCard::translateNow()
     // 盲等待占位：等待期结果区不再是纯空白——置灰"正在翻译…"（textTertiary）
     // + 底部不定进度条；回包/失败/超时在 setTranslateResult/showError 撤下
     const FluentTokens c = fluentTheme(systemSchemeDark());
-    m_translateText->setStyleSheet(editSheet(c.textTertiary, c.ctrlBg, c.cardStroke));
+    m_translateText->setStyleSheet(fluentTextEditSheet(QColor(c.textTertiary),
+                                                       QColor(c.ctrlBg),
+                                                       QColor(c.cardStroke), QColor()));
     m_translateText->setPlainText(QStringLiteral("正在翻译…"));
     m_busyBar->setVisible(true);
     m_copyBtn->setEnabled(false);

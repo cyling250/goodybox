@@ -248,6 +248,11 @@ void BoxPanel::ensureVisibleIcons(const BoxLayout &layout)
         else
             ++it;
     }
+    // IconService 一级缓存同步收口：保留口径与上面 live 一致（当前盒条目全集，
+    // 非可见页）。此前 m_cache 只 insert 永不移除——二级缓存已裁掉的路径仍永久
+    // 驻留；且条目被裁后重现时 contains 恒真不发请求、回调永不至，渲染层永画
+    // 占位块，两级必须同口径一起裁
+    m_icons->retainOnly(live);
 }
 
 void BoxPanel::onMove(const QPoint &p)

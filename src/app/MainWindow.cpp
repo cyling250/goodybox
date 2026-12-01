@@ -200,12 +200,18 @@ void MainWindow::doUpdateCheck(bool interactive)
                         QDesktopServices::openUrl(QUrl(url));
                         return;
                     }
-                    auto *downloader = new UpdateDownloader(box.parentWidget());
                     auto *progress = new QProgressDialog(
                         QStringLiteral("正在下载更新包…"), QStringLiteral("取消"), 0, 100,
                         nullptr);
                     progress->setWindowTitle(QStringLiteral("GoodyBox 更新"));
                     progress->setWindowModality(Qt::NonModal);
+                    // downloader 挂到进度框下随其回收（R3-1 X4）：原
+                    // box.parentWidget() 实为 nullptr（QMessageBox 无父构造），
+                    // downloader 连同内部网络对象悬空到进程退出。失败与启动
+                    // 安装两条路径都在下载任务终结后才 deleteLater 进度框，
+                    // 父亡连带回收，无中断在途下载的分支；取消钮只隐藏进度框
+                    // 不销毁，在途下载照常完成后再回收
+                    auto *downloader = new UpdateDownloader(progress);
                     progress->show();
                     connect(downloader, &UpdateDownloader::downloadProgress,
                             progress, [progress](qint64 got, qint64 total) {

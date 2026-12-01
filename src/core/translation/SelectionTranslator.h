@@ -25,6 +25,15 @@ class SelectionTranslator : public QObject
 public:
     explicit SelectionTranslator(QObject *parent = nullptr);
 
+    // 轮询决策（onPollTick 抽纯，R3-3 T3，单测直测）
+    enum class PollDecision { Continue, Resend, Finish, Timeout };
+
+    // 轮询决策：pollCount 为自增后拍数（原实现 ++m_pollCount 后判定）。优先级与
+    // 阈值同原实现：拍数达上限（100ms × 25 拍 ≈ 2.5s）最先判超时；序列号未变化
+    // 时第 6 拍（≈600ms）重发 Ctrl+C、其余拍继续等（textEmpty 不参与本分支）；
+    // 序列号已变化时空文本（图片/清空）继续等、有文本完成
+    static PollDecision decidePoll(int pollCount, bool seqChanged, bool textEmpty);
+
     // 触发获取选中文本（模拟 Ctrl+C → 轮询剪贴板序列号 → 读取）
     void trigger();
 
