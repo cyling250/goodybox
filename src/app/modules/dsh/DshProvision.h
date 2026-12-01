@@ -62,6 +62,9 @@ public:
     // 待办自动管理任务的版本化升级（T-095：prompt-only，语义同上——仅与
     // 已知旧版逐字相等的托管任务原位升到 todoPromptVersions 最新版）
     static bool upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIso);
+    // 月报探查任务的版本化升级（T-098：语义同上——仅与已知旧版逐字相等的
+    // 托管任务原位升到 monthlyProbePromptVersions 最新版）
+    static bool upgradeManagedMonthlyProbe(QJsonObject &doc, const QString &nowIso);
 
     // ---- T-089：三条托管任务（记录/月报探查/待办自动管理）----
     // 空任务表一次性种子：注入日报 + 月报探查（+ 待办自动管理，开关开时）。
@@ -71,8 +74,8 @@ public:
     // 已种用户的增量同步（幂等，可反复执行）：
     //   * 日报任务 → upgradeManagedDigestTask（版本化）
     //   * 待办自动管理 → upgradeManagedTodoTask（T-095 版本化）+ 开关权威
-    //   * 月报探查 → 无且 !monthlySeeded（首次）则注入；已种过且任务不在
-    //     = 用户删过 → 不复活
+    //   * 月报探查 → upgradeManagedMonthlyProbe（T-098 版本化）；无且
+    //     !monthlySeeded（首次）则注入；已种过且任务不在 = 用户删过 → 不复活
     //   * 待办自动管理 → 开关为唯一权威：开且无则注入（开关开=用户要它，
     //     桌面端内删除以开关为准）；关且有则移除
     // 返回是否发生变更（落盘判断）；unit 头缺失（坏档）→ 不动

@@ -142,25 +142,65 @@ const QStringList &schedulePromptVersions()
             "增量修订），不存在才新建；禁止改名或另存副本。本小时没有新活动\n"
             "数据时只回一句「本小时无新增活动」，不要改写文件。\n"
             "完成后用一句话说明本次增量即可，不要提问。"),
+        // v5：T-098（2026-12-01 用户指示）每次任务新建会话关联 PopTools 默认
+        // 工作区、跑完即删会话——把常驻上下文压到最低
+        QStringLiteral(
+            "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
+            "   全部步骤（不要接着旧会话继续）；\n"
+            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报——\n"
+            "   本任务每小时执行一次，每次都是对本日记录的增量更新（保留原有\n"
+            "   条目，把最新的键入与活动补充进去）。\n"
+            "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+            "增量修订），不存在才新建；禁止改名或另存副本。本小时没有新活动\n"
+            "数据时只回一句「本小时无新增活动」，不要改写文件。\n"
+            "完成后用一句话说明本次增量，然后删除本会话（降低上下文占用），\n"
+            "不要提问。"),
     };
     return kVersions;
 }
 
-// 月报探查任务 prompt（T-089，2026-11-30 用户裁决：月报只在每天 4:00 做、
-// 只记录本日之前；每小时任务不再碰月报）
+// 月报探查任务 prompt 版本序列（T-098 起版本化，比对基准同日报/待办任务：
+// 末项 = 最新版，新种子与升级目标都用它。新增版本时在尾部追加，旧版永不
+// 在原位改写）
+const QStringList &monthlyProbePromptVersions()
+{
+    static const QStringList kVersions = {
+        // v1：初版（T-089 种子，2026-11-30 用户裁决：月报只在每天 4:00 做、
+        // 只记录本日之前；每小时任务不再碰月报）
+        QStringLiteral(
+            "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
+            "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+            "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+            "   本日之前每个有日报的日子的要点；\n"
+            "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest，\n"
+            "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
+            "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
+            "记录由每小时归纳任务负责。\n"
+            "完成后用一句话说明结果即可，不要提问。"),
+        // v2：T-098（2026-12-01 用户指示）新建会话关联 PopTools 默认工作区、
+        // 跑完删除会话
+        QStringLiteral(
+            "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
+            "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
+            "   全部步骤（不要接着旧会话继续）；\n"
+            "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+            "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+            "   本日之前每个有日报的日子的要点；\n"
+            "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest，\n"
+            "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
+            "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
+            "记录由每小时归纳任务负责。\n"
+            "完成后用一句话说明结果，然后删除本会话（降低上下文占用），不要提问。"),
+    };
+    return kVersions;
+}
+
 const QString &monthlyProbePromptText()
 {
-    static const QString kText = QStringLiteral(
-        "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
-        "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
-        "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
-        "   本日之前每个有日报的日子的要点；\n"
-        "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest，\n"
-        "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
-        "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
-        "记录由每小时归纳任务负责。\n"
-        "完成后用一句话说明结果即可，不要提问。");
-    return kText;
+    return monthlyProbePromptVersions().last();
 }
 
 // 待办自动管理任务 prompt 版本序列（T-095 起版本化，比对基准同日报任务：
@@ -202,6 +242,25 @@ const QStringList &todoPromptVersions()
             "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
             "长度，卡片展开可见），超长的先归纳压缩再写标题（硬约束，桌面日历\n"
             "格子空间有限）；本小时没有可动的就只回一句「无代办变化」，不要提问。"),
+        // v3：T-098（2026-12-01 用户指示）每次任务新建会话关联 PopTools 默认
+        // 工作区、跑完即删会话——把常驻上下文压到最低
+        QStringLiteral(
+            "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
+            "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
+            "   全部步骤（不要接着旧会话继续）；\n"
+            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
+            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
+            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
+            "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
+            "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
+            "长度，卡片展开可见），超长的先归纳压缩再写标题（硬约束，桌面日历\n"
+            "格子空间有限）；本小时没有可动的就只回一句「无代办变化」。\n"
+            "完成后用一句话说明结果，然后删除本会话（降低上下文占用），不要提问。"),
     };
     return kVersions;
 }
@@ -401,6 +460,8 @@ bool DshProvision::syncScheduledTasks(QJsonObject &doc, bool todoAutoManage,
     bool changed = upgradeManagedDigestTask(doc, nowIso); // 幂等版本化升级
     // 待办自动管理同样版本化升级（T-095：25 字 → 标题 ≤10 字 + desc 口径）
     changed = upgradeManagedTodoTask(doc, nowIso) || changed;
+    // 月报探查同款版本化升级（T-098：新建会话关联默认工作区 + 跑完删会话）
+    changed = upgradeManagedMonthlyProbe(doc, nowIso) || changed;
     // 月报探查：首次注入；已种过且任务不在 = 用户删过 → 不复活
     if (!taskExists(doc, kMonthlyProbeTaskId) && !monthlySeeded) {
         injectManagedTask(doc, kMonthlyProbeTaskId, QStringLiteral("GoodyBox 月报探查"),
@@ -856,6 +917,36 @@ bool DshProvision::upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIs
         return false; // 已是最新版或用户改造：不动
     record.insert(QLatin1String("prompt"), versions.last());
     record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 待办自动管理"));
+    entry.insert(QLatin1String("record"), record);
+    entry.insert(QLatin1String("updatedAt"), nowIso);
+    tasks.insert(taskId, entry);
+    tables.insert(QLatin1String("tasks"), tasks);
+    doc.insert(QLatin1String("tables"), tables);
+    return true;
+}
+
+// 月报探查任务版本化升级（T-098：机制同 upgradeManagedTodoTask 的
+// prompt-only 版——与已知旧版逐字相等才升到最新，用户改造/已最新/任务
+// 不存在（用户删过）→ 不动）
+bool DshProvision::upgradeManagedMonthlyProbe(QJsonObject &doc, const QString &nowIso)
+{
+    const QStringList &versions = monthlyProbePromptVersions();
+    if (versions.size() < 2)
+        return false; // 无历史版本即无可升级
+    QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
+    QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
+    const QString taskId = QString::fromLatin1(kMonthlyProbeTaskId);
+    if (!tasks.contains(taskId))
+        return false; // 任务不存在（用户删过）：跟随用户，不复活
+    QJsonObject entry = tasks.value(taskId).toObject();
+    QJsonObject record = entry.value(QLatin1String("record")).toObject();
+    const QString prompt = record.value(QLatin1String("prompt")).toString();
+    const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
+                                      [&prompt](const QString &v) { return v == prompt; });
+    if (!knownOld)
+        return false; // 已是最新版或用户改造：不动
+    record.insert(QLatin1String("prompt"), versions.last());
+    record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 月报探查"));
     entry.insert(QLatin1String("record"), record);
     entry.insert(QLatin1String("updatedAt"), nowIso);
     tasks.insert(taskId, entry);

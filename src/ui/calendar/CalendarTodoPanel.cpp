@@ -137,8 +137,9 @@ protected:
     }
 };
 
-// 简介行内编辑器（T-095）：失焦或 Esc 即提交（onCommit 回调，无 Q_OBJECT
-// 的免 moc 风格，同上方 DropLineEdit）
+// 简介行内编辑器（T-095；T-098 改版）：回车=保存（不换行），Shift+Enter=
+// 换行，失焦或 Esc 即提交（onCommit 回调，无 Q_OBJECT 的免 moc 风格，同上
+// 方 DropLineEdit）
 class DescEditor : public QPlainTextEdit
 {
 public:
@@ -159,6 +160,14 @@ protected:
                 onCommit();
             return;
         }
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+            && !(event->modifiers() & Qt::ShiftModifier)) { // 回车 = 保存不换行
+            if (onCommit)
+                onCommit();
+            event->accept();
+            return;
+        }
+        // Shift+Enter（与其它键）走基类换行；自动换行由 WidgetWidth 承担
         QPlainTextEdit::keyPressEvent(event);
     }
 };
@@ -462,11 +471,14 @@ int CalendarTodoPanel::descLines(int row, int *lineH) const
     return qMax(1, qRound(bounds.height() / qreal(fm.height())));
 }
 
+// 简介区高度固定 4 行（T-098 用户指示：编辑器为带滚动条的固定 4 行文本块，
+// 超出部分在编辑器内滚动——不再随内容长高）
 int CalendarTodoPanel::descHeight(int row) const
 {
     int lh = 0;
-    const int lines = descLines(row, &lh);
-    return lines * lh + kDescPad;
+    descLines(row, &lh);
+    constexpr int kDescLines = 4;
+    return kDescLines * lh + kDescPad;
 }
 
 bool CalendarTodoPanel::isExpanded(int row) const
@@ -974,7 +986,7 @@ void CalendarTodoPanel::openDescEditor(int row)
         auto *ed = new DescEditor(this);
         ed->setObjectName("calendarTodoDesc");
         ed->setFrameShape(QFrame::NoFrame);
-        ed->setPlaceholderText(QStringLiteral("补充细节（简介，可空）"));
+        ed->setPlaceholderText(QStringLiteral("请输入任务简介，按下Shift+Enter换行"));
         ed->setStyleSheet(QStringLiteral(
             "QPlainTextEdit { background: rgba(255,255,255,12); color: rgba(236,236,236,225);"
             " border: none; font: 13px 'SimSun'; selection-background-color: rgba(90,140,200,120); }"));
