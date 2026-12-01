@@ -179,27 +179,8 @@
 - **结果**：✅ 球三件+DesktopStack Z 序协调器+心跳消费链（ExternalSyncWatcher 信号段）+设置卡+五个球用例（-193 行测试）全删；热键 Ctrl+Alt+G→Ctrl+G 固定常量（无自定义 UI，ini 遗留 hotkey* 键不读；全局探测无占用）；mcp.heartbeat 写入与 goody_vk 字段保留（协议身份）；编译 0 警告 ctest 绿（85→80 用例）；GoodyBox.exe 重链待旧进程托盘退出
 - **相关坑**：— ｜ 用户批注：「悬浮球没啥用，就是一个DSH入口」→ 删球留热键；心跳光效一并放弃（选项裁决）
 
-### T-086 品牌改名 PopTools → GoodyBox（全套品牌 + 数据身份钉住）
-- **执行智能体**：Agent_20261130172614
-- **结果**：✅ 提交 60b8e40——exe GoodyBox.exe / goodybox_mcp_server.exe、GoodyBox.iss+GoodyBox-Setup-*（AppId 沿用旧 GUID）、托盘/关于/通知/设置页/工具描述/崩溃产物/截图默认名/README；UpdateChecker → cyling250/goodybox；托管标记新旧兼容（旧标记仍识别为托管）；cron prompt 升 v3（v1/v2 基准逐字节保留）；patch 正则兼容新旧 server 名（实机 cordis.patch.yml 已自动刷到新 exe）；远程 origin 已移除。0 警告 ctest 85 槽全绿；实机 dsh 向导装好自启
-- **相关坑**：P-082 ｜ 用户待办：GitHub 删 cyling250/poptools 建 cyling250/goodybox；本地根目录 F:\poptools 改名
-
-### T-085 Phase 2 月报滚动更新（P2-1~P2-3）
-- **执行智能体**：Agent_20261130172614
-- **结果**：✅ 提交 dd4f816——日报 cron prompt v2（追加月报滚动规则：月末窗口≥28 日或月报落后超 7 天时滚动并入当月月报）；托管任务**版本化逐字比对**升级（旧版→原位升级且 status/历史/触发配置不动；用户改造/最新版/已删不动）；AGENTS.md 人格基线同步月报规则（托管刷新既有链路，下次 PopTools 启动即刷新用户托管文件）；prompt 版本序列常量化；0 警告 ctest 85 槽全绿
-- **相关坑**：P-081 ｜ 计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 2
-
-### T-084 架构改造计划评审 + Phase 1 落地（P1-1~P1-4）
-- **执行智能体**：Agent_20261130172614
-- **结果**：✅ 计划三路代码取证评审、七条意见并入并经用户采纳（5bcdf7e）；Phase 1 全落地——P1-1 路径单一出口 31ff32c（20 文件收口、收口不改值）、P1-2 DshProvision 拆分 + P1-3 预置 JSON 纯函数三用例 8700898、P1-4 README/handover 同步；build-check 旁路 0 警告 ctest 84 槽全绿
-- **相关坑**：P-081 ｜ 计划全文：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md)（Phase 2/3 待开工条件见其内）
-
-### T-083 dsh 桌面端安装向导 + 三预置（含日报 cron）
-- **执行智能体**：Agent_20261128115200（落码）／ Agent_20261130172614（提交结算）
-- **结果**：✅ 提交 ff6f490——DshDesktopSetupService（官方 feed 解析/断点续传/SHA-512 校验静默装）+ DshSetupWizard + openChat 接线替换旧提示框；DshModule 增工作区注册/日报 cron/人格基线三预置与摘要落盘监听；构建 0 警告 ctest 绿；用户免真机验收放行（2026-11-30 批注）
-- **相关坑**：P-081 ｜ 需求单：[requirements/20261130-dsh-desktop-setup-wizard.md](../../requirements/20261130-dsh-desktop-setup-wizard.md)
-
-> 更早：T-078~T-082 → [handover/archive/tasks-078-082.md](handover/archive/tasks-078-082.md)
+> 更早：T-083~T-086 → [handover/archive/tasks-083-086.md](handover/archive/tasks-083-086.md)
+> ｜ T-078~T-082 → [handover/archive/tasks-078-082.md](handover/archive/tasks-078-082.md)
 > ｜ T-077~T-077c → [handover/archive/tasks-077.md](handover/archive/tasks-077.md)
 > ｜ T-075~T-076 → [handover/archive/tasks-075-076.md](handover/archive/tasks-075-076.md)
 > ｜ T-066~T-073 → [handover/archive/tasks-066-073.md](handover/archive/tasks-066-073.md)
