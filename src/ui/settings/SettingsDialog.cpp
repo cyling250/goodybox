@@ -383,8 +383,10 @@ QWidget *SettingsDialog::buildHotkeysPage()
             vk = s.searchHotKeyVk();
             mods = s.searchHotKeyModifiers();
         }
-        auto *card = new SettingCard(QString::fromLatin1(def.title),
-                                     QString::fromLatin1(def.desc), page);
+        // 卡片标题/描述含中文：必须按 UTF-8 解码（fromLatin1 会把每个
+        // UTF-8 字节当西文字符，界面成串乱码，P-094 同族）
+        auto *card = new SettingCard(QString::fromUtf8(def.title),
+                                     QString::fromUtf8(def.desc), page);
         auto *btn = new HotkeyButton(card);
         btn->setMinimumWidth(190);
         btn->setKey(vk, mods);
