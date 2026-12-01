@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-01 17:20（T-098 收尾 ✅ 16:49/17:14 两轮重链——简介编辑改版 + 三托管任务会话语义 + 更新能力盘点 + 设置窗口随主屏自适应（长页面滚动条收敛）；ctest 93 全绿；T-097 同批（986324b）、本批（f9ea5e8→）均已推送） · Agent_20261130222645
+> 最后更新：2026-12-01 19:45（T-099 托管任务投递目标修正 ✅ 19:41 重链——new_once 语义误读致三任务钉死单会话（P-093），target 改 new 每次投递新建会话 + prompt 日报 v6/月报 v3/待办 v4（撤 step-0 补丁）+ 待办版本链补录 T-089 真种子；ctest 全绿、活档已同步） · Agent_20261201194000
 
 ## 项目快照
 
@@ -68,6 +68,19 @@
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
+
+### T-099 托管任务投递目标修正：new_once → new（每次投递新建会话）+ 三 prompt 新版 + P-093 断链修复
+- **执行智能体**：Agent_20261201194000
+- **结果**：✅ 用户查证「执行位置仍是当前关联会话」——读桌面端 app.asar schema 证实 new_once
+  语义为「仅首次新建后复用」（T-098 误用，三任务首跑即被桌面端钉死单会话）。修正：注入 target
+  改 `new` + `create.cwd` 关联 PopTools 默认工作区（injectManagedTask / injectDailyDigestSchedule
+  两处）；三个 upgrade 函数加 target 托管升级（new_once / 钉死 session → new；prompt 逐字认托管
+  身份，用户改造不动）；prompt 推进 日报 v6 / 月报 v3 / 待办 v4（撤 step-0 补丁——投递天然落在
+  新会话，「跑完删除本会话」保留）；待办版本链补录 T-089 真实原始种子（P-093 断链——本机活档停
+  在该版从未升级，本次一并带到 v4）。DeepSeek-flash 无需改：cordis.patch.yml agent-default-model
+  已钉死 deepseek-flash，调度新会话继承桌面端默认。ctest 全绿（注入/升级/待办三测试加 target
+  断言）；双目标重链 19:41 拉起，schedule.json 三任务 19:40 验证已同步为 new
+- **相关坑**：P-093 ｜ 需求：对话查证（无独立需求单）｜ 本条自足
 
 ### T-098 简介编辑改版 + 三托管任务会话语义 + 更新能力盘点（用户三项）
 - **执行智能体**：Agent_20261130222645
@@ -167,34 +180,8 @@
 - **结果**：✅ 提交 ff6f490——DshDesktopSetupService（官方 feed 解析/断点续传/SHA-512 校验静默装）+ DshSetupWizard + openChat 接线替换旧提示框；DshModule 增工作区注册/日报 cron/人格基线三预置与摘要落盘监听；构建 0 警告 ctest 绿；用户免真机验收放行（2026-11-30 批注）
 - **相关坑**：P-081 ｜ 需求单：[requirements/20261130-dsh-desktop-setup-wizard.md](../../requirements/20261130-dsh-desktop-setup-wizard.md)
 
-### T-082 /optimize 全域优化（10 批）
-- **执行智能体**：Agent_20261128115200
-- **结果**：✅ 10 批全部验收通过、0 回滚——MCP 修复×3 + 18 件域工具注册表化 / 存储原子写 / 截图历史与保存截图主线程红线收口 / 诊断探针门控 / 死代码清理 / UI 等待反馈与动效纪律 / README 与 handover 对齐现状；测试 54→79 槽，合并 v0.6.0 后重建 0 警告 ctest 全绿；提交 f5c47de（界面改动与两条异步路径未经真机验证）
-- **相关坑**：P-080（构建前勿强杀 PopTools）｜ 明细：[docs/optimization/ledger.md](../optimization/ledger.md)（批次结果、待用户决策 10 项、后置批）
-
-### T-080 v0.6.0 发版（T-079 推送 + 安装包排除清单收口）
-- **执行智能体**：Agent_20261129201800
-- **结果**：✅ master 推送（8aef126 T-079 + b4b845f bump 0.6.0 + iss 修复 92dbc6f/9b048bd）；
-  构建 ctest 绿（0.6.0 入 exe，0.5.1 无残留）；安装包 55,301,976 B 上传
-  Release id 462333183；releases/latest 验证通过（自动更新链路通）；本机 PopTools 已重启
-- 相关坑：P-078、P-079、P-080、P-075（本次阻断链接的复活者是官方 DeepSeek Harness.exe，
-  杀之即解）｜ iss 摘除 dsh 运行时联网下载死链（xiaopenggu/PopTools 不存在，token 也 404；
-  T-078 起 zip 内运行时已无消费方，编排待 M2 重做）
-
-### T-079 换显示器后桌面日历永久消失根修
-- **执行智能体**：Agent_20261129190500
-- **结果**：✅ 取证（SHM 头直读+DLL 日志：段 16.6MB 旧档/槽矩形越界 (257,0)-(2560,1600)/
-  AlphaBlend 87）→ 四处根修（看门狗 StopDock 舞步+槽矩形钳画布+DLL 源矩形钳位图+
-  dpr 换算收敛 clampSettings）→ 重建 ctest 全绿 → 重启复验（段 31.25MiB 新档、
-  槽矩形 (108,0)-(1278,945)、DLL dib 2560×1600 无 87）；运行中换屏回归待用户下次换屏
-- 相关坑：P-076、P-077 ｜ 细档：[handover/t079_calendar_monitor_swap.md](handover/t079_calendar_monitor_swap.md)
-
-### T-078 dsh 桌面端形态迁移（M0/M1 完成）
-- **执行智能体**：Agent_20261122011419
-- **结果**：✅ 用户拍板官方 Electron 桌面端做主界面、PopTools 退后台服务；M0 官方桌面端下载/校验/静默装 + MCP 桥 spawn 实测 PASS；M1 后台化改造 + goody→dsh 全局改名落码提交（0185bcf，40 文件，构建 0 警告 ctest 全绿）
-- **相关坑**：P-072/P-073/P-075 ｜ 细档：[handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md) ｜ 条目原文：[handover/archive/tasks-078.md](handover/archive/tasks-078.md)（待办 M2：安装器编排官方桌面端，旧 dsh 运行时下载已随 T-080 摘除；悬浮球新形态另议）
-
-> 更早：T-077~T-077c → [handover/archive/tasks-077.md](handover/archive/tasks-077.md)
+> 更早：T-078~T-082 → [handover/archive/tasks-078-082.md](handover/archive/tasks-078-082.md)
+> ｜ T-077~T-077c → [handover/archive/tasks-077.md](handover/archive/tasks-077.md)
 > ｜ T-075~T-076 → [handover/archive/tasks-075-076.md](handover/archive/tasks-075-076.md)
 > ｜ T-066~T-073 → [handover/archive/tasks-066-073.md](handover/archive/tasks-066-073.md)
 > ｜ T-059~T-065 → [handover/archive/tasks-059-065.md](handover/archive/tasks-059-065.md)
@@ -208,7 +195,7 @@
 **在途二：~~T-078 M2 安装器编排~~ 已由 T-083 应用内安装向导替代（2026-11-30 结算，不再做）**
 - iss 注释「本安装器不联网，桌面端改由 PopTools 应用内安装向导按需下载静默装」落字；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
 
-**真机验证（T-098 + T-097 + T-093 已重链上线 ✅ 2026-12-01 16:49：双目标带热键设置页/全组合最高优先级钩子/Ctrl+T·Ctrl+Q 新默认/秒搜托盘撤项+设置组/简介编辑改版/三托管任务会话语义，新实例运行中、保活看门狗拉回桌面端 ✅、五卷快照全载 ✅；剩余交互验证交用户日常使用）**
+**真机验证（T-099 + T-098 + T-097 + T-093 已重链上线 ✅ 2026-12-01 19:41：托管任务每次投递新建会话（target=new+create.cwd 默认工作区+跑完删会话，prompt 日报 v6/月报 v3/待办 v4，schedule.json 已验证同步）/双目标带热键设置页/全组合最高优先级钩子/Ctrl+T·Ctrl+Q 新默认/秒搜托盘撤项+设置组/简介编辑改版，新实例运行中、保活看门狗拉回桌面端 ✅、五卷快照全载 ✅；剩余交互验证交用户日常使用）**
 - **已实机确认**：五卷快照（C 114MB/D 83MB/E 57MB/F 38MB 兼容模式 + G 357MB 全速）11:42~11:49
   落盘、新实例全载；G 盘 USN 实时增量实证（快照多次自动更新）；退出连带收口 ✅（安装位路径
   认亲收 dsh+mcp_server）；Ctrl+T/Ctrl+Q 全局占用探测 ✅ 未占用
@@ -309,6 +296,18 @@
 - **原因**：布防调用漏发——话术先行于动作，无机制约束「说了=做了」
 - **解决**：当场补链（用户已退出则跳过等待直接重链拉起）。教训：**后台动作
   必须与布防调用同回合完成再回复；凡「已挂/已做」表述以工具回执为准**
+
+### P-093 new_once 语义误读 + 版本链漏收真种子：托管任务钉死单会话、待办 prompt 永不升级
+- **关联任务**：T-099 ｜ 记录智能体：Agent_20261201194000
+- **现象**：三托管任务 UI 显示「当前关联会话」，每小时投递灌进同一会话；待办任务 prompt 停在
+  T-089 原版（无 25 字/删会话口径），版本化升级从未生效
+- **原因**：①T-098 把 new_once 当「每次新会话」用，实为「仅首次新建后复用」（首跑后桌面端把
+  target 落定成 session）；②T-091 在源码原位改写种子，T-095 建版本链把改写版记为 v1，真种子
+  漏收 → 本机活档逐字比对认不出，升级被「用户改造不动」规则挡住
+- **解决**：target 列为托管字段升级 new_once/session→new；版本链补录真种子（取自 8de1fbc
+  逐字）。教训：**外部系统枚举语义必须读其 schema 原文取证，不按字面猜；种子原位改写必断
+  版本链——口径变更一律走「尾部追加新版」**
+
 ### P-088 Git Bash 内联 cmd //c 调 vcvars+cmake 链静默失败（原记账 P-083，遭远程 P-084 二次抢占终编 P-088）
 - 关联任务：T-094 ｜ 记录智能体：Agent_20261201022600
 - 现象：`cmd //c "call \"…vcvars64.bat\" && cmake …"` 退出码 1、输出 0 字节，无任何报错。
@@ -450,6 +449,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 19:45 | Agent_20261201194000 | 头部 / 历史任务(T-099) / 踩坑记录(P-093) / 当前任务(验证块并入 T-099) / 台账 / dsh(DshProvision target=new+managedTaskTarget/managedTargetCwd+三 upgrade target 托管升级+日报 v6/月报 v3/待办 v4+待办补 v0 真种子+DshProvision.h 注释) / tests(domain_tests 注入/升级/待办三处 target 断言) / 本机(19:41 双目标重链拉起) | T-099 托管任务投递目标修正：new_once→new（每次投递新建会话+create.cwd 默认工作区）+ prompt 新版撤 step-0 + P-093 断链修复（待办真种子补录）；DeepSeek-flash 查证已在 patch 钉死无需改 | ctest 全绿；schedule.json 三任务 19:40 验证已同步 new |
 | 2026-12-01 17:20 | Agent_20261130222645 | 头部 / 历史任务(T-098 追加) / 台账 / ui(SettingsDialog 尺寸随主屏自适应) / 本机(17:14 重链拉起) | 设置窗口尺寸随主屏自适应（用户反馈 150% DPI 长页面滚动条频发）：920×660 固定 → 按可用区域放宽至 ~1120×880，小屏维持设计尺寸；17:14 重链拉起 | ctest 全绿；桌面日历页一屏可见 |
 | 2026-12-01 16:55 | Agent_20261130222645 | 头部 / 历史任务(T-098) / 当前任务(验证块并档 T-098) / 踩坑记录(P-092) / 台账 / ui(CalendarTodoPanel DescEditor 回车保存+Shift 换行+固定 4 行+提示语) / dsh(DshProvision 日报 v5/待办 v3/月报 v2+monthlyProbePromptVersions+upgradeManagedMonthlyProbe+sync 调用+DshProvision.h 声明) / 本机(重链 16:49 + 拉起) | T-098 收尾：简介编辑改版（固定 4 行滚动块/回车保存/Shift+Enter 换行/提示语）+ 三托管任务会话语义版本化升级（新建会话关联默认工作区/跑完删会话；月报补 upgradeManagedMonthlyProbe）+ 更新能力盘点入档；更新能力盘点结论：本体 ✅/DSH 首装 ✅ 已装交官方自更新 | ctest 93 全绿；GoodyBox.exe 16:49 重链拉起（mcp_server 源码未动无需重链）；P-092 入坑（接力漏挂口头先行） |
 | 2026-12-01 15:50 | Agent_20261130222645 | 头部 / 历史任务(T-097) / 当前任务(T-093+T-097 验证块合并) / 台账 / settings(Settings 五键+GlobalHotKey rebindKey+AppServices 名册重绑)/ui(HotkeyButton+SettingsDialog 快捷键页+全盘秒搜组)/五模块(Settings 化+名册)/core/search(SearchEngine requestRebuildAll)/本机(双目标重链 15:43+拉起) | T-097 收尾：设置页「快捷键」页（五键录入式改键+冲突回滚+恢复默认）+全组合键最高优先级钩子+划词 Ctrl+T/秒搜 Ctrl+Q 改版+秒搜托盘撤项+设置组（状态/重建/目录）；双目标重链 15:43 上线拉起 | ctest 93 全绿（92+1）；拉取合并远程 T-094~096（旧机产出）；git 提交推送见同批 docs 提交 |

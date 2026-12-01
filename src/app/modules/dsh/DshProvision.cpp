@@ -158,6 +158,22 @@ const QStringList &schedulePromptVersions()
             "数据时只回一句「本小时无新增活动」，不要改写文件。\n"
             "完成后用一句话说明本次增量，然后删除本会话（降低上下文占用），\n"
             "不要提问。"),
+        // v6：T-099（2026-12-01 用户查证裁决）target 改 new——每次投递由桌面
+        // 端新建全新会话并按 create.cwd 关联 PopTools 默认工作区，投递天然落
+        // 在新会话里，v5 的 step-0「新建会话」补丁撤除（再建反而多生一层）；
+        // 「跑完删除本会话」保留
+        QStringLiteral(
+            "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报——\n"
+            "   本任务每小时执行一次，每次都是对本日记录的增量更新（保留原有\n"
+            "   条目，把最新的键入与活动补充进去）。\n"
+            "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
+            "增量修订），不存在才新建；禁止改名或另存副本。本小时没有新活动\n"
+            "数据时只回一句「本小时无新增活动」，不要改写文件。\n"
+            "完成后用一句话说明本次增量，然后删除本会话（降低上下文占用），\n"
+            "不要提问。"),
     };
     return kVersions;
 }
@@ -194,6 +210,18 @@ const QStringList &monthlyProbePromptVersions()
             "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
             "记录由每小时归纳任务负责。\n"
             "完成后用一句话说明结果，然后删除本会话（降低上下文占用），不要提问。"),
+        // v3：T-099（2026-12-01）target 改 new（每次投递新建会话）——撤除
+        // v2 的 step-0 补丁，语义同日报 v6；「跑完删除本会话」保留
+        QStringLiteral(
+            "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
+            "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+            "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+            "   本日之前每个有日报的日子的要点；\n"
+            "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest,\n"
+            "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
+            "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
+            "记录由每小时归纳任务负责。\n"
+            "完成后用一句话说明结果，然后删除本会话（降低上下文占用），不要提问。"),
     };
     return kVersions;
 }
@@ -209,9 +237,24 @@ const QString &monthlyProbePromptText()
 const QStringList &todoPromptVersions()
 {
     static const QStringList kVersions = {
-        // v1：初版（T-089 种子，2026-11-30 用户裁决：每小时从记录推断代办
-        // 线索并增删改查；开关在 GoodyBox 设置页，默认开；内容压缩到 25 个
-        // 汉字口径）
+        // v0：T-089 真实原始种子（2026-11-30 落盘，无字数约束）——T-091 曾在
+        // 源码原位改写种子，T-095 建版本链时把改写版误记为初版，真种子漏收；
+        // 本机活档正停在此版，逐字比对认不出而从未升级（P-093）。T-099 补录
+        // 原文恢复升级链（原文取自 8de1fbc，逐字不动）
+        QStringLiteral(
+            "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
+            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
+            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
+            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
+            "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
+            "5 条；本小时没有可动的就只回一句「无代办变化」，不要提问。"),
+        // v1：T-091 修订（25 汉字口径；原注「T-089 种子」系 P-093 断链根源，
+        // 真实种子见 v0）
         QStringLiteral(
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
             "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
@@ -248,6 +291,23 @@ const QStringList &todoPromptVersions()
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
             "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
             "   全部步骤（不要接着旧会话继续）；\n"
+            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
+            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
+            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
+            "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
+            "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
+            "长度，卡片展开可见），超长的先归纳压缩再写标题（硬约束，桌面日历\n"
+            "格子空间有限）；本小时没有可动的就只回一句「无代办变化」。\n"
+            "完成后用一句话说明结果，然后删除本会话（降低上下文占用），不要提问。"),
+        // v4：T-099（2026-12-01）target 改 new（每次投递新建会话）——撤除
+        // v3 的 step-0 补丁，语义同日报 v6；「跑完删除本会话」保留
+        QStringLiteral(
+            "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
             "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
             "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
             "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
@@ -343,6 +403,26 @@ void ensureDefaultWorkspaceRegistered()
     }
 }
 
+// 托管任务 target.create.cwd：PopTools 默认工作区目录（T-083 预置的同一
+// 目录；ensureDefaultWorkspaceRegistered 在步骤 4 先行 mkpath，此处可解析）
+QString managedTargetCwd()
+{
+    const QString wsDir = CalendarSettings::dataDir() + QStringLiteral("/dsh-workspace");
+    const QString canon = QDir(wsDir).canonicalPath();
+    return canon.isEmpty() ? wsDir : canon;
+}
+
+// T-099 托管任务投递目标：new = 每次投递新建全新会话（桌面端 schedule
+// domain v2 target 三态中唯一「每次新会话」语义；new_once 实为「仅首次
+// 新建、其后复用」，T-098 误用致任务首跑后被钉死单会话，见 P-093）；
+// create.cwd 关联 PopTools 默认工作区
+QJsonObject managedTaskTarget()
+{
+    return QJsonObject{{QLatin1String("kind"), QStringLiteral("new")},
+                       {QLatin1String("create"),
+                        QJsonObject{{QLatin1String("cwd"), managedTargetCwd()}}}};
+}
+
 // 单条托管任务的完整注入（record/target/status/history 全套，T-089 三件套
 // 共用）：next 由调用方按各任务 cron 语义确定性推导（测试可断言精确值）
 void injectManagedTask(QJsonObject &doc, const char *taskId, const QString &title,
@@ -361,7 +441,7 @@ void injectManagedTask(QJsonObject &doc, const char *taskId, const QString &titl
                       {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
                       {QLatin1String("scheduledAt"),
                        next.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'hh:mm:ss.zzzZ"))}}},
-        {QLatin1String("target"), QJsonObject{{QLatin1String("kind"), QStringLiteral("new_once")}}},
+        {QLatin1String("target"), managedTaskTarget()},
         {QLatin1String("status"), QStringLiteral("active")},
         {QLatin1String("involvedSessionIds"), QJsonArray{}},
         {QLatin1String("createdAt"), nowIso},
@@ -834,7 +914,7 @@ bool DshProvision::injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &
                       {QLatin1String("timeZone"), QStringLiteral("Asia/Shanghai")},
                       {QLatin1String("scheduledAt"),
                        next.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'hh:mm:ss.zzzZ"))}}},
-        {QLatin1String("target"), QJsonObject{{QLatin1String("kind"), QStringLiteral("new_once")}}},
+        {QLatin1String("target"), managedTaskTarget()},
         {QLatin1String("status"), QStringLiteral("active")},
         {QLatin1String("involvedSessionIds"), QJsonArray{}},
         {QLatin1String("createdAt"),
@@ -885,6 +965,14 @@ bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &now
     } else {
         return false; // 用户改造：不动
     }
+    // T-099：target 同属托管字段——历史种子 new_once / 首跑后被桌面端钉死
+    // 的 session 一律升到 new（每次投递新建会话）；prompt 认不出（用户改造）
+    // 时 target 一并跟随不动，托管身份以 prompt 逐字为准
+    if (entry.value(QLatin1String("target")).toObject()
+            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
+        entry.insert(QLatin1String("target"), managedTaskTarget());
+        changed = true;
+    }
     if (!changed)
         return false;
     entry.insert(QLatin1String("record"), record);
@@ -913,10 +1001,23 @@ bool DshProvision::upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIs
     const QString prompt = record.value(QLatin1String("prompt")).toString();
     const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
                                       [&prompt](const QString &v) { return v == prompt; });
-    if (!knownOld)
+    if (!knownOld && prompt != versions.last())
         return false; // 已是最新版或用户改造：不动
-    record.insert(QLatin1String("prompt"), versions.last());
-    record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 待办自动管理"));
+    bool changed = false;
+    if (knownOld) {
+        record.insert(QLatin1String("prompt"), versions.last());
+        record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 待办自动管理"));
+        changed = true;
+    }
+    // T-099：target 同属托管字段（语义见 upgradeManagedDigestTask）——
+    // new_once / 被钉死的 session 一律升到 new；用户改造不动
+    if (entry.value(QLatin1String("target")).toObject()
+            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
+        entry.insert(QLatin1String("target"), managedTaskTarget());
+        changed = true;
+    }
+    if (!changed)
+        return false;
     entry.insert(QLatin1String("record"), record);
     entry.insert(QLatin1String("updatedAt"), nowIso);
     tasks.insert(taskId, entry);
@@ -943,10 +1044,23 @@ bool DshProvision::upgradeManagedMonthlyProbe(QJsonObject &doc, const QString &n
     const QString prompt = record.value(QLatin1String("prompt")).toString();
     const bool knownOld = std::any_of(versions.cbegin(), versions.cend() - 1,
                                       [&prompt](const QString &v) { return v == prompt; });
-    if (!knownOld)
+    if (!knownOld && prompt != versions.last())
         return false; // 已是最新版或用户改造：不动
-    record.insert(QLatin1String("prompt"), versions.last());
-    record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 月报探查"));
+    bool changed = false;
+    if (knownOld) {
+        record.insert(QLatin1String("prompt"), versions.last());
+        record.insert(QLatin1String("title"), QStringLiteral("GoodyBox 月报探查"));
+        changed = true;
+    }
+    // T-099：target 同属托管字段（语义见 upgradeManagedDigestTask）——
+    // new_once / 被钉死的 session 一律升到 new；用户改造不动
+    if (entry.value(QLatin1String("target")).toObject()
+            .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
+        entry.insert(QLatin1String("target"), managedTaskTarget());
+        changed = true;
+    }
+    if (!changed)
+        return false;
     entry.insert(QLatin1String("record"), record);
     entry.insert(QLatin1String("updatedAt"), nowIso);
     tasks.insert(taskId, entry);

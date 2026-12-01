@@ -679,6 +679,27 @@ private slots:
                  QStringLiteral("Asia/Shanghai"));
         QCOMPARE(record.value(QLatin1String("prompt")).toString(),
                  DshProvision::schedulePrompt());
+        // T-099：target = new（每次投递新建会话）+ create.cwd 关联默认工作区
+        const QJsonObject target =
+            doc.value(QLatin1String("tables"))
+                .toObject()
+                .value(QLatin1String("tasks"))
+                .toObject()
+                .value(QStringLiteral("poptools-daily-digest"))
+                .toObject()
+                .value(QLatin1String("target"))
+                .toObject();
+        QCOMPARE(target.value(QLatin1String("kind")).toString(), QStringLiteral("new"));
+        {
+            const QString wsDir = CalendarSettings::dataDir()
+                                  + QStringLiteral("/dsh-workspace");
+            const QString canon = QDir(wsDir).canonicalPath();
+            QCOMPARE(target.value(QLatin1String("create"))
+                         .toObject()
+                         .value(QLatin1String("cwd"))
+                         .toString(),
+                     canon.isEmpty() ? wsDir : canon);
+        }
         // 8:30 → 截断到整点 8:00 再 +1h = 9:00
         QCOMPARE(record.value(QLatin1String("scheduledAt")).toString(),
                  QStringLiteral("2026-11-30T09:00:00.000Z"));
@@ -811,6 +832,47 @@ private slots:
                          .value(QLatin1String("expression"))
                          .toString(),
                      QStringLiteral("0 * * * *"));
+        }
+
+        // T-099：被桌面端钉死的 session target（首跑后 new_once 落定态）+
+        // prompt 认得 → target 一并升到 new
+        {
+            QJsonObject pinDoc = DshProvision::scheduleRegistrySkeleton();
+            QVERIFY(DshProvision::injectDailyDigestSchedule(
+                pinDoc, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
+            QJsonObject pinEntry = pinDoc.value(QLatin1String("tables"))
+                                       .toObject()
+                                       .value(QLatin1String("tasks"))
+                                       .toObject()
+                                       .value(QStringLiteral("poptools-daily-digest"))
+                                       .toObject();
+            pinEntry.insert(QLatin1String("target"),
+                            QJsonObject{{QLatin1String("kind"), QStringLiteral("session")},
+                                        {QLatin1String("sessionId"),
+                                         QStringLiteral("session-schedule-deadbeef")}});
+            QJsonObject pinTables = pinDoc.value(QLatin1String("tables")).toObject();
+            QJsonObject pinTasks = pinTables.value(QLatin1String("tasks")).toObject();
+            pinTasks.insert(QStringLiteral("poptools-daily-digest"), pinEntry);
+            pinTables.insert(QLatin1String("tasks"), pinTasks);
+            pinDoc.insert(QLatin1String("tables"), pinTables);
+            QVERIFY(DshProvision::upgradeManagedDigestTask(
+                pinDoc, QStringLiteral("2026-11-30T11:00:00.000Z")));
+            const QJsonObject pinnedTarget =
+                pinDoc.value(QLatin1String("tables"))
+                    .toObject()
+                    .value(QLatin1String("tasks"))
+                    .toObject()
+                    .value(QStringLiteral("poptools-daily-digest"))
+                    .toObject()
+                    .value(QLatin1String("target"))
+                    .toObject();
+            QCOMPARE(pinnedTarget.value(QLatin1String("kind")).toString(),
+                     QStringLiteral("new"));
+            QVERIFY(pinnedTarget.value(QLatin1String("create"))
+                        .toObject()
+                        .value(QLatin1String("cwd"))
+                        .toString()
+                        .endsWith(QStringLiteral("/dsh-workspace")));
         }
 
         // 用户改造（保留预置字样但改写其余）→ 不动
@@ -1001,7 +1063,8 @@ private slots:
             QJsonObject doc = DshProvision::scheduleRegistrySkeleton();
             QVERIFY(DshProvision::injectDefaultSchedules(
                 doc, true, QDateTime(QDate(2026, 11, 30), QTime(8, 30, 0), Qt::UTC)));
-            // 把待办任务改写回旧版（其余任务保持最新版）
+            // 把待办任务改写回旧版 + 模拟首跑后被钉死的 session target
+            //（其余任务保持最新版）
             {
                 QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
                 QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
@@ -1011,24 +1074,34 @@ private slots:
                 record.insert(QLatin1String("prompt"),
                               DshProvision::todoAutoManagePromptLegacy());
                 entry.insert(QLatin1String("record"), record);
+                entry.insert(QLatin1String("target"),
+                             QJsonObject{{QLatin1String("kind"),
+                                          QStringLiteral("session")},
+                                         {QLatin1String("sessionId"),
+                                          QStringLiteral("session-schedule-beef")}});
                 tasks.insert(QStringLiteral("poptools-todo-automanage"), entry);
                 tables.insert(QLatin1String("tasks"), tasks);
                 doc.insert(QLatin1String("tables"), tables);
             }
             QVERIFY(DshProvision::syncScheduledTasks(doc, true, true, nowIso));
-            const QJsonObject record =
+            const QJsonObject entryAfter =
                 doc.value(QLatin1String("tables"))
                     .toObject()
                     .value(QLatin1String("tasks"))
                     .toObject()
                     .value(QStringLiteral("poptools-todo-automanage"))
-                    .toObject()
-                    .value(QLatin1String("record"))
                     .toObject();
+            const QJsonObject record = entryAfter.value(QLatin1String("record")).toObject();
             QCOMPARE(record.value(QLatin1String("prompt")).toString(),
                      DshProvision::todoAutoManagePrompt());
             QCOMPARE(record.value(QLatin1String("title")).toString(),
                      QStringLiteral("GoodyBox 待办自动管理"));
+            // T-099：钉死的 session target 随升级一并回到 new（每次新会话）
+            QCOMPARE(entryAfter.value(QLatin1String("target"))
+                         .toObject()
+                         .value(QLatin1String("kind"))
+                         .toString(),
+                     QStringLiteral("new"));
             QVERIFY(!DshProvision::syncScheduledTasks(doc, true, true, nowIso)); // 已最新幂等
         }
         // 用户改造的 prompt → 不动、无变更
@@ -1045,23 +1118,34 @@ private slots:
                 record.insert(QLatin1String("prompt"),
                               QStringLiteral("用户自己改写的待办 prompt"));
                 entry.insert(QLatin1String("record"), record);
+                entry.insert(QLatin1String("target"),
+                             QJsonObject{{QLatin1String("kind"),
+                                          QStringLiteral("session")},
+                                         {QLatin1String("sessionId"),
+                                          QStringLiteral("session-schedule-user")}});
                 tasks.insert(QStringLiteral("poptools-todo-automanage"), entry);
                 tables.insert(QLatin1String("tasks"), tasks);
                 doc.insert(QLatin1String("tables"), tables);
             }
             QVERIFY(!DshProvision::syncScheduledTasks(doc, true, true, nowIso));
-            const QString prompt =
+            const QJsonObject userEntry =
                 doc.value(QLatin1String("tables"))
                     .toObject()
                     .value(QLatin1String("tasks"))
                     .toObject()
                     .value(QStringLiteral("poptools-todo-automanage"))
-                    .toObject()
-                    .value(QLatin1String("record"))
-                    .toObject()
-                    .value(QLatin1String("prompt"))
-                    .toString();
-            QCOMPARE(prompt, QStringLiteral("用户自己改写的待办 prompt"));
+                    .toObject();
+            QCOMPARE(userEntry.value(QLatin1String("record"))
+                         .toObject()
+                         .value(QLatin1String("prompt"))
+                         .toString(),
+                     QStringLiteral("用户自己改写的待办 prompt"));
+            // 用户改造的 target 同样不碰（托管身份以 prompt 逐字为准）
+            QCOMPARE(userEntry.value(QLatin1String("target"))
+                         .toObject()
+                         .value(QLatin1String("sessionId"))
+                         .toString(),
+                     QStringLiteral("session-schedule-user"));
         }
         // 任务不存在（用户删过且开关关）→ 升级不复活
         {

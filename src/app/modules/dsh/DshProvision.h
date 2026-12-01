@@ -56,14 +56,19 @@ public:
     // 已是最新但触发表达式是旧窗口（0 9-21）→ 只补表达式产品升级（T-089
     // 全天每小时）。status/deliveryHistory 不动，entry.updatedAt 刷新；
     // prompt 不属于任何已知模板（用户改造）或任务不存在（用户删过）→
-    // 不动。不以文本内标记为可覆盖依据（用户可保留标记句改写其余内容）
+    // 不动。不以文本内标记为可覆盖依据（用户可保留标记句改写其余内容）。
+    // target 亦属托管字段（T-099）：new_once / 被钉死的 session → new
+    //（每次投递新建会话 + create.cwd 关联默认工作区），同样以 prompt 逐字
+    // 相等认托管身份
     static bool upgradeManagedDigestTask(QJsonObject &doc, const QString &nowIso);
 
     // 待办自动管理任务的版本化升级（T-095：prompt-only，语义同上——仅与
-    // 已知旧版逐字相等的托管任务原位升到 todoPromptVersions 最新版）
+    // 已知旧版逐字相等的托管任务原位升到 todoPromptVersions 最新版；
+    // T-099 追加 target 托管升级，语义同日报）
     static bool upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIso);
     // 月报探查任务的版本化升级（T-098：语义同上——仅与已知旧版逐字相等的
-    // 托管任务原位升到 monthlyProbePromptVersions 最新版）
+    // 托管任务原位升到 monthlyProbePromptVersions 最新版；T-099 追加
+    // target 托管升级，语义同日报）
     static bool upgradeManagedMonthlyProbe(QJsonObject &doc, const QString &nowIso);
 
     // ---- T-089：三条托管任务（记录/月报探查/待办自动管理）----
