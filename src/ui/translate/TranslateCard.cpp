@@ -30,7 +30,7 @@
 #include <windows.h> // SPI_GETCLIENTAREAANIMATION（系统"关闭动画效果"检查）
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -109,8 +109,8 @@ TranslateCard::TranslateCard(QWidget *parent)
     // 未按下时也接收 mouseMove，用于边缘缩放的光标反馈
     setMouseTracking(true);
 
-    // 跟随系统明暗主题。注意：本类在 poptools 命名空间，样式表类型选择器
-    // "TranslateCard {...}" 永远匹配不到 "poptools::TranslateCard"（会静默
+    // 跟随系统明暗主题。注意：本类在 goodybox 命名空间，样式表类型选择器
+    // "TranslateCard {...}" 永远匹配不到 "goodybox::TranslateCard"（会静默
     // 失效、底色回落到系统调色板），必须用 objectName ID 选择器
     setObjectName("translateCard");
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged,
@@ -616,4 +616,4 @@ void TranslateCard::syncActionUi()
     m_trTitle->setText(name);
 }
 
-} // namespace poptools
+} // namespace goodybox

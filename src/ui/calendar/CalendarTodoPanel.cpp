@@ -39,7 +39,7 @@
 #include <QVariantAnimation>
 #include <QWheelEvent>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 // 面板框架几何（本文件绘制与命中共用一套常量，禁散写字面量）
@@ -1558,4 +1558,4 @@ bool CalendarTodoPanel::event(QEvent *event)
     return QWidget::event(event);
 }
 
-} // namespace poptools
+} // namespace goodybox

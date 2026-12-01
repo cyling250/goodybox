@@ -7,7 +7,7 @@
 
 #include <cstring>
 
-namespace poptools {
+namespace goodybox {
 
 // 名字小写折叠：ASCII 快路径即可匹配用（fastfind 同策略），含非 ASCII 时
 // 整名 QString::toLower。建索引（upsert）与查询解析（parseSearchQuery）
@@ -271,4 +271,4 @@ bool FileIndex::load(const QString &filePath, QChar *drive, quint64 *volumeSeria
     return true;
 }
 
-} // namespace poptools
+} // namespace goodybox

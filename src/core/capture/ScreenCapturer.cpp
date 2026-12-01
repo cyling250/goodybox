@@ -10,7 +10,7 @@
 
 #include <cstring>
 
-namespace poptools {
+namespace goodybox {
 
 // 线程池可用的纯 GDI 虚拟桌面截屏。SM_*VIRTUAL* 系列本就物理像素（进程为
 // per-monitor DPI aware）；BitBlt 带 CAPTUREBLT 把分层窗口一并收进来，视觉
@@ -135,4 +135,4 @@ QRect ScreenCapturer::toPhysicalRect(const QRect &logicalGlobal)
     return QRect(tl, br - QPoint(1, 1));
 }
 
-} // namespace poptools
+} // namespace goodybox

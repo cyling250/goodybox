@@ -5,7 +5,7 @@
 
 class QLabel;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Win11 设置卡片组件（SettingCard / SettingCardGroup）。
@@ -55,4 +55,4 @@ private:
     int m_cardCount = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

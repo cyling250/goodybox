@@ -12,8 +12,8 @@ endif()
 
 # Release 构建生成 PDB（T-051 崩溃自诊的符号化需要；/Zi 不改变代码生成，
 # /OPT:REF /OPT:ICF 维持 Release 尺寸纪律）
-option(POPTOOLS_RELEASE_PDB "Release 构建生成 PDB（崩溃栈符号化）" ON) # 旧名兼容：构建参数身份保留
-if(MSVC AND POPTOOLS_RELEASE_PDB)
+option(GOODYBOX_RELEASE_PDB "Release 构建生成 PDB（崩溃栈符号化）" ON) # 旧名兼容：构建参数身份保留
+if(MSVC AND GOODYBOX_RELEASE_PDB)
     string(APPEND CMAKE_CXX_FLAGS_RELEASE " /Zi")
     string(APPEND CMAKE_EXE_LINKER_FLAGS_RELEASE " /DEBUG /OPT:REF /OPT:ICF")
 endif()
@@ -47,18 +47,18 @@ add_subdirectory(src/app)
 # WH_CALLWNDPROC 钩子注入 explorer，子类化 SHELLDLL_DefView/SysListView32，
 # WM_ERASEBKGND 中 AlphaBlend 共享内存位图；输出与 GoodyBox.exe 同目录
 #（应用侧经 QLibrary 从 exe 目录加载并 StartDock）
-add_library(poptools_calendar_hook SHARED src/hook/calendar_hook.cpp)
-set_target_properties(poptools_calendar_hook PROPERTIES
-    OUTPUT_NAME PopToolsCalendarHook
+add_library(goodybox_calendar_hook SHARED src/hook/calendar_hook.cpp)
+set_target_properties(goodybox_calendar_hook PROPERTIES
+    OUTPUT_NAME GoodyBoxCalendarHook
     # 注入 DLL 必须静态 CRT：explorer 进程内加载，动态 CRT 是一类静默注入失败源
     #（rlqd 原 build.bat 的 cl /LD 默认 /MT，同此理）
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-target_compile_definitions(poptools_calendar_hook PRIVATE WIN32_LEAN_AND_MEAN)
-target_link_libraries(poptools_calendar_hook PRIVATE user32 gdi32 comctl32 msimg32)
+target_compile_definitions(goodybox_calendar_hook PRIVATE WIN32_LEAN_AND_MEAN)
+target_link_libraries(goodybox_calendar_hook PRIVATE user32 gdi32 comctl32 msimg32)
 
 # ---- 单元测试（可选，默认开启；ctest 运行） ----
-option(POPTOOLS_BUILD_TESTS "Build unit tests" ON)
-if(POPTOOLS_BUILD_TESTS)
+option(GOODYBOX_BUILD_TESTS "Build unit tests" ON)
+if(GOODYBOX_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
@@ -76,9 +76,9 @@ qt_add_executable(GoodyBox WIN32
 )
 
 target_link_libraries(GoodyBox PRIVATE
-    poptools_modules      # 功能模块聚合（截图 / 贴图 / 划词翻译；拔插改此处一行）
-    poptools_ui_settings  # 设置界面（外壳自有，不属于任何模块）
-    poptools_app_infra    # 组合根基础设施（AppServices / FeatureRegistry）
+    goodybox_modules      # 功能模块聚合（截图 / 贴图 / 划词翻译；拔插改此处一行）
+    goodybox_ui_settings  # 设置界面（外壳自有，不属于任何模块）
+    goodybox_app_infra    # 组合根基础设施（AppServices / FeatureRegistry）
 )
 
 # 应用版本号宏（关于对话框/更新检查用）：与 project VERSION 单一来源，随构建注入
@@ -155,22 +155,22 @@ if(EXISTS "${RAPIDOCR_DIR}/RapidOCR-json.exe")
 endif()
 
 # ---- M2 MCP 能力桥服务器（T-074）：dsh mcp-manager 经 stdio 拉起，桌面能力
-# 以工具面暴露（活动数据/日报月报落盘/截图/OCR）。工具本体在 poptools_mcpserver
+# 以工具面暴露（活动数据/日报月报落盘/截图/OCR）。工具本体在 goodybox_mcpserver
 # 静态库（纯函数可单测），exe 只做 MCP 协议框架；console 子系统（stdio 通信）
-add_library(poptools_mcpserver STATIC
+add_library(goodybox_mcpserver STATIC
     src/mcpserver/McpTools.cpp
     src/mcpserver/McpTools.h
     src/mcpserver/McpToolsDomain.cpp
 )
-target_link_libraries(poptools_mcpserver PUBLIC poptools_core Qt6::Core Qt6::Gui)
-target_include_directories(poptools_mcpserver PUBLIC "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(goodybox_mcpserver PUBLIC goodybox_core Qt6::Core Qt6::Gui)
+target_include_directories(goodybox_mcpserver PUBLIC "${CMAKE_SOURCE_DIR}/src")
 
 add_executable(goodybox_mcp_server
     src/mcpserver/main.cpp
 )
 target_link_libraries(goodybox_mcp_server PRIVATE
-    poptools_mcpserver
-    poptools_core # RapidOcrService（OCR 工具异步引擎子进程）
+    goodybox_mcpserver
+    goodybox_core # RapidOcrService（OCR 工具异步引擎子进程）
     Qt6::Core
     Qt6::Gui
 )

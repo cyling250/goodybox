@@ -6,7 +6,7 @@
 #include <QPainter>
 #include <QStyleHints>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kTrackW = 40;          // 胶囊宽
@@ -89,4 +89,4 @@ void ToggleSwitch::leaveEvent(QEvent *event)
     QAbstractButton::leaveEvent(event);
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -16,7 +16,7 @@
 
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 class GlobalMouseHook;
 
@@ -156,4 +156,4 @@ private:
     bool m_lastMonthLinkHov = false; // 月报链接悬停态（变化才重绘）
 };
 
-} // namespace poptools
+} // namespace goodybox

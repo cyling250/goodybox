@@ -15,7 +15,7 @@
 #include <QTimer>
 #include <QUrl>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kFeedTimeoutMs = 15000;
@@ -454,4 +454,4 @@ void DshDesktopSetupService::launchDesktop()
     emit done();
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -7,7 +7,7 @@
 
 #include "ToolBar.h"
 
-namespace poptools {
+namespace goodybox {
 
 OcrController::OcrController(CaptureContext *ctx, RapidOcrService *ocr, OcrHostCallbacks host)
     : QObject(nullptr) // 无 Qt 父子所有权：由 CaptureWindow 的 unique_ptr 独占管理
@@ -220,4 +220,4 @@ void OcrController::onBoxesTranslate(bool ok, const QVector<OcrBox> &boxes, cons
         m_host.translateRequested(text);
 }
 
-} // namespace poptools
+} // namespace goodybox

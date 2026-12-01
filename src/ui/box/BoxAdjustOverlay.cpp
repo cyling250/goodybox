@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kEdgeGrab = 14; // 右缘列数热区（逻辑 px）
@@ -239,4 +239,4 @@ void BoxAdjustOverlay::mouseReleaseEvent(QMouseEvent *event)
     QWidget::mouseReleaseEvent(event);
 }
 
-} // namespace poptools
+} // namespace goodybox

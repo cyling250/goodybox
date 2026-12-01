@@ -1,7 +1,7 @@
 #include "AnnotationCanvas.h"
 #include "AnnotationPainter.h"
 
-namespace poptools {
+namespace goodybox {
 
 void AnnotationCanvas::addItem(const AnnotationItem &item)
 {
@@ -87,4 +87,4 @@ void AnnotationCanvas::clear()
     m_redoStack.clear();
 }
 
-} // namespace poptools
+} // namespace goodybox

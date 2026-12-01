@@ -11,7 +11,7 @@
 #include "core/settings/Settings.h"
 #include "ui/capture/CaptureWindow.h"
 
-namespace poptools {
+namespace goodybox {
 
 // 装配截图链：建 CaptureWindow → 发布 captureActive/Intercept 槽位 →
 // 注册 F1（F1 即唯一截图入口，T-069b 起「截图」托盘入口已撤）
@@ -75,4 +75,4 @@ void CaptureModule::shutdown()
     }
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -4,13 +4,13 @@
 #include <QString>
 #include <QStringList>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 二维码识别（zxing-cpp 后端）。
 //
 // 依赖以 green 套件形式存在：tools/zxing（scripts/install_zxing.py 下载），
-// CMake 检测到时定义 POPTOOLS_HAVE_ZXING 并静态编入；缺失时 scan()
+// CMake 检测到时定义 GOODYBOX_HAVE_ZXING 并静态编入；缺失时 scan()
 // 恒返回空、available() 为 false，功能提示"组件未安装"，不阻断构建。
 // ============================================================
 namespace qr {
@@ -24,4 +24,4 @@ QStringList scan(const QImage &image);
 
 } // namespace qr
 
-} // namespace poptools
+} // namespace goodybox

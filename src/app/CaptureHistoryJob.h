@@ -12,7 +12,7 @@
 #include <QTimer>
 #include <QVector>
 
-namespace poptools {
+namespace goodybox {
 
 class RapidOcrService;
 struct OcrBox;
@@ -144,4 +144,4 @@ private:
     int m_lastPruneDay = -1; // 每日一轮清理的当日标记
 };
 
-} // namespace poptools
+} // namespace goodybox

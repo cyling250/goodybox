@@ -11,7 +11,7 @@
 #include <QStandardPaths>
 #include <QUrl>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kTimeoutMs = 600000;    // 安装包 ~60MB，10 分钟上限
@@ -90,4 +90,4 @@ void UpdateDownloader::downloadAndInstall(const QString &installerUrl)
     });
 }
 
-} // namespace poptools
+} // namespace goodybox

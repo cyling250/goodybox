@@ -9,7 +9,7 @@
 #include "core/settings/Settings.h"
 #include "ui/search/SearchWindow.h"
 
-namespace poptools {
+namespace goodybox {
 
 SearchModule::SearchModule(QObject *parent)
     : QObject(parent)
@@ -72,4 +72,4 @@ void SearchModule::toggleWindow()
         m_window->togglePopup();
 }
 
-} // namespace poptools
+} // namespace goodybox

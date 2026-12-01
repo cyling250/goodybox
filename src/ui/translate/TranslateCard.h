@@ -12,7 +12,7 @@ class QLabel;
 class QProgressBar;
 class QVariantAnimation;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 划词翻译结果卡片
@@ -101,4 +101,4 @@ private:
     QString m_editSheet;        // 当前主题的文本框内联样式（applyTheme 生成）
 };
 
-} // namespace poptools
+} // namespace goodybox

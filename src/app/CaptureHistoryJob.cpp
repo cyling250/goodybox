@@ -10,7 +10,7 @@
 #include <QThreadPool>
 #include <QTimer>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kOcrTimeoutMs = 120000;  // 单张 OCR 看门狗（引擎冷启动余量）
@@ -154,4 +154,4 @@ void CaptureHistoryJob::finishLabeling(const QString &png, const QVector<OcrBox>
         f.write(QJsonDocument(label).toJson(QJsonDocument::Compact));
 }
 
-} // namespace poptools
+} // namespace goodybox

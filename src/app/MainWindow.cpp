@@ -29,7 +29,7 @@
 #include "ui/settings/SettingsDialog.h"
 #include "ui/shared/DesktopSurfaceHost.h"
 
-namespace poptools {
+namespace goodybox {
 
 // 装配顺序即生命周期契约：共享服务 → 模块 initAll → 外壳自有菜单项；
 // 成员析构逆序保证模块先于服务消亡
@@ -38,7 +38,7 @@ MainWindow::MainWindow(QObject *parent)
 {
     // T-068 主线程输入探针（诊断设施）：必须在任何模块装钩子之前建好
     // （探针的心跳与钩子打点都在主线程，见 MainThreadProbe 头注释）。
-    // 诊断探针，POPTOOLS_PROBE=1 启用——创建门控在 MainThreadProbe::instance()
+    // 诊断探针，GOODYBOX_PROBE=1 启用——创建门控在 MainThreadProbe::instance()
     // 内部（自动创建式单例，托盘菜单/F1 mark 也会拉起，仅此处判环境变量
     // 拦不住）；未启用时此处返回 null，零开销。根因定案后随探针一并移除
     MainThreadProbe::instance();
@@ -283,4 +283,4 @@ void MainWindow::onShowSettings(bool openCalendarPage)
     dlg.exec();
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -22,7 +22,7 @@
 - **归档分册变化**：新建 `header-updates-002.md`、`tasks-078.md`、`pits-062-071.md`；远端已建 `pits-054-061.md`，与本地 11-28 的 `pits-054-065.md` 重复 → 删除本地那份（P-063~P-065 已并入 pits-062-071）
 - **验证**：合并后重建 0 错误 0 编译警告；ctest 79 槽全绿（跑前修饰键自检通过）
 - **回滚点**：`stash@{0}`（拉取前本地完整状态）+ `temp_scripts/pre_pull_backup_20261130/`（冲突文档两侧原文）——确认无误后可 `git stash drop`
-- **随 v0.6.0 更新的认知**：关于框与更新检查改走 `POPTOOLS_VERSION` 宏，版本号只需 CMake + iss 两处同步；v0.6.0 安装包不在本机（本机 dist/ 仍是 0.5.1）；P-080 新坑——强杀 PopTools 会使钩子 DLL 成孤儿、数分钟后可致 explorer 闪退，构建前须走托盘优雅退出而非 `taskkill /F`
+- **随 v0.6.0 更新的认知**：关于框与更新检查改走 `GOODYBOX_VERSION` 宏，版本号只需 CMake + iss 两处同步；v0.6.0 安装包不在本机（本机 dist/ 仍是 0.5.1）；P-080 新坑——强杀 GoodyBox 会使钩子 DLL 成孤儿、数分钟后可致 explorer 闪退，构建前须走托盘优雅退出而非 `taskkill /F`
 
 ## 批次计划与结果
 
@@ -57,4 +57,4 @@
 - **待用户决策项**：见「主审过滤记录」[需人工确认] 清单（API key 加密迁移、更新哈希校验、box_add 边界、监控 OCR 快照默认值、日程竞态合并协议、贴图销毁豁免、导入日程预览、dshSummariesChanged 死信号、BoxCatalog 路径归一、ensureMeta 删除）
 - **批间遗留（验收发现，非阻塞）**：qr_scan_fixture 相对路径依赖 ctest 工作目录（直跑测试 exe 假报，建议 add_test 补 WORKING_DIRECTORY）；SettingsDialog.cpp:552 hint"托盘菜单可一键启停"文案与 T-069b 后现状矛盾；划词卡片动作按钮 translateRequested lambda 无 busy 提示（与批 6 修的两处同性质）；README:3 标语未含新功能（轻度保守非失真）
 - **后置批**：domain_tests 拆分、ClipboardListener/hook 协议/UI 纯逻辑抽测、F1 主链线程池化（需先确认 CAPTUREBLT 语义）、README 架构段后续微调
-- **覆盖率**：用户授权安装 OpenCppCoverage 后跑基线（`OpenCppCoverage --cover_children --sources F:\poptools\src -- ctest -C Release --test-dir F:\poptools\build --output-on-failure`）→ 下次 `/optimize 测试` 续
+- **覆盖率**：用户授权安装 OpenCppCoverage 后跑基线（`OpenCppCoverage --cover_children --sources F:\goodybox\src -- ctest -C Release --test-dir F:\goodybox\build --output-on-failure`）→ 下次 `/optimize 测试` 续

@@ -8,12 +8,12 @@
 - 保留：CrashReporter（通用崩溃自诊）、DesktopStack Ball 层（Goody 悬浮球）、P-031（贴底通用教训）、坑 P-029/P-046。
 - ctest 89 用例全绿（108→89，日历/收纳盒/desktopband 用例随代码清除）。
 
-## 1. 移植架构（照搬 rlqd，跨进程标识改 PopTools 命名）
+## 1. 移植架构（照搬 rlqd，跨进程标识改 GoodyBox 命名）
 
-**注入 DLL** `src/hook/calendar_hook.cpp` → `PopToolsCalendarHook.dll`（CMake 目标 poptools_calendar_hook，纯 Win32，user32/gdi32/comctl32/msimg32）：
+**注入 DLL** `src/hook/calendar_hook.cpp` → `GoodyBoxCalendarHook.dll`（CMake 目标 goodybox_calendar_hook，纯 Win32，user32/gdi32/comctl32/msimg32）：
 - 导出 `StartDock(hostWnd)`：OpenFileMapping 写 hostWnd → 定位 ProgMan→SHELLDLL_DefView→SysListView32 → 对 explorer 桌面线程 `SetWindowsHookExW(WH_CALLWNDPROC)`（本 DLL 随钩子注入）→ PostMessage WM_NULL 触发；`StopDock()`：摘钩子 + WM_APP+0x102 通知框架窗 CleanupExplorer。
 - explorer 内：子类化 SHELLDLL_DefView（WM_ERASEBKGND 先 DefSubclassProc 画壁纸再 AlphaBlend 共享位图；WM_NOTIFY 转发 NM_CLICK/NM_DBLCLK + LVM_HITTEST 图标标记）与 SysListView32（WM_ERASEBKGND 返 1 保持透明；鼠标 move/down/up/dblclk 转发）；框架窗 1s 定时器 = explorer 重启自愈。
-- 协议：SHM `Local\PopToolsCalendarShared_v1`（4096 头 + magic CLK1/width/height/ready/hostWnd/rect/seq）；WM_APP+0x101（刷新）/0x102（停止）/0x103（事件：EV_MOVE/DOWN/UP/DBLCLK/LEAVE，wParam 低 16 位事件+高 16 位图标标记，lParam 屏幕物理坐标）。日志 %TEMP%\PopToolsCalendarHook.log。
+- 协议：SHM `Local\GoodyBoxCalendarShared_v1`（4096 头 + magic CLK1/width/height/ready/hostWnd/rect/seq）；WM_APP+0x101（刷新）/0x102（停止）/0x103（事件：EV_MOVE/DOWN/UP/DBLCLK/LEAVE，wParam 低 16 位事件+高 16 位图标标记，lParam 屏幕物理坐标）。日志 %TEMP%\GoodyBoxCalendarHook.log。
 
 **Qt 应用侧** `src/ui/calendar/`：
 - `CalendarSharedCanvas`：CreateFileMapping(命名)+CreateDIBSection(**hSection 绑共享段**, offset 4096)——QImage(Format_ARGB32_Premultiplied) 直接包住 DIB 位内存，QPainter 画即共享段写，explorer 直接 AlphaBlend 读（预乘 alpha 匹配 AC_SRC_ALPHA）。
@@ -35,9 +35,9 @@
 
 ## 4. 数据与打包
 
-- `%LOCALAPPDATA%\PopTools\calendar\settings.json + tasks.json`（JSON 与 rlqd 逐字段同构；tasks 兼容旧格式 `{"All":[{"Key","Value"}]}`；`CalendarSettings::setDataDirOverride` 供单测重定向）。
+- `%LOCALAPPDATA%\GoodyBox\calendar\settings.json + tasks.json`（JSON 与 rlqd 逐字段同构；tasks 兼容旧格式 `{"All":[{"Key","Value"}]}`；`CalendarSettings::setDataDirOverride` 供单测重定向）。
 - 皮肤贴图（9Grid 三张 PNG）复制入 `src/resources/calendar/` 走 qrc，不依赖外部文件；DLL 由 CMake 输出到 build/Release 与 exe 同目录（Inno 打包整目录自动带上）。
-- 消息通道/SHM/窗口标识已改 PopTools 命名——**与 rlqd 复刻版/原版 DesktopCal 不可同时运行**（都子类化同两个桌面窗口，后注入者覆盖前者上屏）。
+- 消息通道/SHM/窗口标识已改 GoodyBox 命名——**与 rlqd 复刻版/原版 DesktopCal 不可同时运行**（都子类化同两个桌面窗口，后注入者覆盖前者上屏）。
 
 ## 5. 已知限制与验收状态
 

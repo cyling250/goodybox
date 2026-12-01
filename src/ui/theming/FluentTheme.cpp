@@ -8,7 +8,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 QFont uiFluentFont(int pixelSize, QFont::Weight weight)
 {
@@ -139,4 +139,4 @@ void applyFluentWindowChrome(QWidget *window, bool dark)
 #endif
 }
 
-} // namespace poptools
+} // namespace goodybox

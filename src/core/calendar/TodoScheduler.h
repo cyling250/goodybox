@@ -5,7 +5,7 @@
 
 #include "core/calendar/CalendarTaskStore.h"
 
-namespace poptools {
+namespace goodybox {
 
 // 一条到期代办（TodoScheduler 扫描结果；标记 notified 由调用方按下标回写）
 struct TodoDue
@@ -59,4 +59,4 @@ enum class TodoVisualState
 TodoVisualState todoVisualState(const CalendarTaskItem &item, const QDate &date,
                                 const QDate &today, const QTime &now);
 
-} // namespace poptools
+} // namespace goodybox

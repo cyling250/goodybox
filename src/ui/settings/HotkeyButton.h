@@ -2,7 +2,7 @@
 
 #include <QPushButton>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 热键录入按钮（T-097 设置页热键卡片）。
@@ -37,4 +37,4 @@ private:
     quint32 m_mods = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

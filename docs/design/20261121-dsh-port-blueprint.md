@@ -1,6 +1,6 @@
 # DeepSeek Harness 全量照搬蓝图（T-074 · M0）
 
-> 状态（2026-11-28）：本蓝图 M0 定稿后已被 T-078 决策改道——放弃 Qt 壳等价替换，直接采用官方 dsh 桌面端，PopTools 退后台服务；见 handover.md T-078。
+> 状态（2026-11-28）：本蓝图 M0 定稿后已被 T-078 决策改道——放弃 Qt 壳等价替换，直接采用官方 dsh 桌面端，GoodyBox 退后台服务；见 handover.md T-078。
 >
 > 状态：M0 定稿 2026-11-21 · Agent_20261121184000
 > 配套：需求单 requirements/20261121-dsh-full-port.md ·
@@ -12,12 +12,12 @@
 ## 一、定案：sidecar 原样移植（Qt 壳替换 Electron 壳）
 
 **决定性事实**：dsh 自家的桌面形态（apps/desktop）就是「Electron 44 壳：宿主进程跑
-`dsh web` profile + 窗口加载 Web 前端资产」。PopTools 做完全相同的事，只把 Electron 壳
+`dsh web` profile + 窗口加载 Web 前端资产」。GoodyBox 做完全相同的事，只把 Electron 壳
 换成 Qt/C++ 壳——**这不是仿制，是 dsh 生产部署形态的等价实现**。
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│ C++ 壳（PopTools 现有底座）                                  │
+│ C++ 壳（GoodyBox 现有底座）                                  │
 │ 主窗口/托盘/热键/悬浮球（保留） · WebView2 宿主 · sidecar 管理 │
 │ MCP 能力 server：截图·贴图·OCR·注入日历·活动监控·文件检索·通知 │
 └──────────────┬───────────────────────────┬─────────────────┘
@@ -38,7 +38,7 @@ agent loop/Cordis 后与上游永久分叉，每次上游更新都要人工追�
 （内核+前端+插件）零改动，升级 = npm 升版本 + 桥接面回归。
 
 **桥接面纪律（唯一接缝）**：C++ 与 dsh 之间只允许三类接触——
-1. **MCP 能力桥**：PopTools 桌面能力经 C++ MCP server 暴露，dsh 的 mcp-manager 原生接入
+1. **MCP 能力桥**：GoodyBox 桌面能力经 C++ MCP server 暴露，dsh 的 mcp-manager 原生接入
    （dsh「Everything is a Plugin」+ MCP 是其标准扩展缝，更新最安全）；
 2. **生命周期管理**：sidecar 进程启停/健康检查/端口协商/版本核对；
 3. **展示集成**：无边框窗、托盘、悬浮球、全局热键 → 路由到 dsh 会话窗。
@@ -55,8 +55,8 @@ agent loop/Cordis 后与上游永久分叉，每次上游更新都要人工追�
 | Node 运行时 | nodejs.org 官方 zip（win-x64，v24 LTS ≥24.9） | `tools/node/`（install_dsh.py 一并装） |
 | WebView2 loader SDK | NuGet 包（头文件+lib+loader dll） | `tools/webview2/`（install_webview2.py） |
 | WebView2 运行时 | 系统自带（本机已确认 157.0.4341.x；Win11 通用） | 无需分发 |
-| dsh home/配置 | 独立目录，不与 PopTools.ini 混放 | `%LOCALAPPDATA%/PopTools/dsh-home/`（M1 探明 DSH 环境变量口径） |
-| API Key | dsh credentials-local 自己管 | PopTools 不读不存（移交备忘①不破） |
+| dsh home/配置 | 独立目录，不与 GoodyBox.ini 混放 | `%LOCALAPPDATA%/GoodyBox/dsh-home/`（M1 探明 DSH 环境变量口径） |
+| API Key | dsh credentials-local 自己管 | GoodyBox 不读不存（移交备忘①不破） |
 
 ## 三、分期清单（每期构建 0 编译警告 + ctest 绿 + 用户目测验收）
 
@@ -69,7 +69,7 @@ agent loop/Cordis 后与上游永久分叉，每次上游更新都要人工追�
   4. 端到端：WebView2 打开 localhost → dsh 界面出现 → 建会话 → 发消息 → 流式回复
 - **M2 桌面能力桥**：C++ MCP server（第一批 tools：截图/贴图/OCR/日历读写/活动监控摘要/
   文件检索/桌面通知）→ dsh mcp-manager 配置接入 → agent 实际调用桌面工具验收；
-  审批对齐：dsh approval fail-closed + PopTools PermissionManager 三模式语义一致
+  审批对齐：dsh approval fail-closed + GoodyBox PermissionManager 三模式语义一致
 - **M3 产品融合**：悬浮球/热键/托盘入口路由 dsh 会话窗；设置页接管 dsh 配置项；
   旧 GoodyWindow 转退役开关（默认新 UI，设置页可回旧）；会话数据现状处置（旧 v3
   会话保留只读，不强行迁移）
@@ -86,10 +86,10 @@ agent loop/Cordis 后与上游永久分叉，每次上游更新都要人工追�
 | npm 安装面依赖代理/网络 | install_dsh.py 幂等 + 版本锁定 + 本地缓存；离线场景报告不硬撑 |
 | Node 版本绑定 >=24.9 | install 脚本锁定具体 v24.x zip，随 dsh engines 更新 |
 | WebView2 在 Qt 无边框窗内的圆角/z序/IME | M1-1 PoC 专门验；圆角可退矩形窗（dsh 原生也是矩形内容区） |
-| dsh 端口占用/多实例 | 端口协商 + 单实例守卫（PopTools 托盘已有单实例） |
+| dsh 端口占用/多实例 | 端口协商 + 单实例守卫（GoodyBox 托盘已有单实例） |
 | sidecar 卡死/崩溃 | 健康探测 + 自动重启 + 用户可见状态 |
 | 性能红线 | sidecar 独立进程不占 Qt 主线程；红线各条照守（钩子/脏矩形等不变） |
-| 安全 | dsh 自带 bash/fs 工具 + PopTools 桌面能力——审批 fail-closed 对齐；
+| 安全 | dsh 自带 bash/fs 工具 + GoodyBox 桌面能力——审批 fail-closed 对齐；
   API Key 走 dsh credentials-local；`extensions/cordis-runner`（模型自改插件树）不启用 |
 | **回退方案** | sidecar 路线失败 → 盘点报告 f 节移植矩阵：核心契约层五件套 C++ 语义移植
   （会话日志/投影/loop/工具管线/compaction，≈1.5-2 万行） |

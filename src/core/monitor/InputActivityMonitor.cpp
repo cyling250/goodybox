@@ -2,7 +2,7 @@
 
 #include <QDateTime>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr qint64 kCheckpointMs = 60 * 1000; // 同窗长会话切片周期
@@ -98,4 +98,4 @@ void InputActivityMonitor::closeSegment(bool idleEnded)
     m_hasCur = false;
 }
 
-} // namespace poptools
+} // namespace goodybox

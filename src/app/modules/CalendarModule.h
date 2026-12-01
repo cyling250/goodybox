@@ -10,7 +10,7 @@
 class QTimer;
 class QWidget;
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 class CalendarPanel;
@@ -46,4 +46,4 @@ private:
     QPointer<QWidget> m_activeAlert;        // 当前在飞的提醒窗（未决则不扫不弹）
 };
 
-} // namespace poptools
+} // namespace goodybox

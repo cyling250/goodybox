@@ -5,7 +5,7 @@
 #include <QString>
 #include <functional>
 
-namespace poptools {
+namespace goodybox {
 
 // 一段"前台窗口 + 输入活动"记录（timeline.jsonl 的一行）
 struct TimelineSegment
@@ -19,7 +19,7 @@ struct TimelineSegment
     int clicks = 0;       // 点击次数
     bool idleEnded = false; // 以空闲超时结束（end=最后一次输入时刻）
 };
-Q_DECLARE_METATYPE(poptools::TimelineSegment)
+Q_DECLARE_METATYPE(goodybox::TimelineSegment)
 
 // ============================================================
 // 键鼠输入状态机：把键盘/鼠标事件聚合成"带活跃度标注的窗口时间线"。
@@ -59,7 +59,7 @@ public slots:
     void flush();
 
 signals:
-    void segmentClosed(const poptools::TimelineSegment &seg);
+    void segmentClosed(const goodybox::TimelineSegment &seg);
 
 private:
     qint64 now() const;
@@ -78,4 +78,4 @@ private:
     QString m_lastApp, m_lastTitle;
 };
 
-} // namespace poptools
+} // namespace goodybox

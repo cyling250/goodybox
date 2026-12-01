@@ -1,20 +1,20 @@
 # ============================================================
-# poptools_app：应用层——组合根基础设施 + 功能模块目标。
+# goodybox_app：应用层——组合根基础设施 + 功能模块目标。
 #
 # 目标划分（兑现 README「拔插功能 = 组合根删一处 add() + CMake 删一个目标」）：
-#   * poptools_app_infra      组合根基础设施（AppServices / FeatureRegistry /
+#   * goodybox_app_infra      组合根基础设施（AppServices / FeatureRegistry /
 #                             IFeatureModule），供可执行与单元测试共用（测试
 #                             目标不再手抄源文件）；
-#   * poptools_module_<id>    一个功能模块一个静态库（模块源 + 其界面库），
+#   * goodybox_module_<id>    一个功能模块一个静态库（模块源 + 其界面库），
 #                             拔插功能 = 可执行链接行增删一个模块目标；
-#   * poptools_modules        聚合接口目标，可执行只链接它。
+#   * goodybox_modules        聚合接口目标，可执行只链接它。
 # ============================================================
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
 # ---- 组合根基础设施 ----
-add_library(poptools_app_infra STATIC
+add_library(goodybox_app_infra STATIC
     AppServices.cpp
     AppServices.h
     CrashReporter.cpp
@@ -22,105 +22,105 @@ add_library(poptools_app_infra STATIC
     FeatureRegistry.h
     IFeatureModule.h
 )
-target_link_libraries(poptools_app_infra PUBLIC
-    poptools_core
+target_link_libraries(goodybox_app_infra PUBLIC
+    goodybox_core
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
 )
-target_include_directories(poptools_app_infra PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_include_directories(goodybox_app_infra PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 # ---- 功能模块：截图（模块源 + 其界面库） ----
-add_library(poptools_module_capture STATIC
+add_library(goodybox_module_capture STATIC
     modules/CaptureModule.cpp
     modules/CaptureModule.h
 )
-target_link_libraries(poptools_module_capture PUBLIC
-    poptools_app_infra
-    poptools_ui_capture
+target_link_libraries(goodybox_module_capture PUBLIC
+    goodybox_app_infra
+    goodybox_ui_capture
 )
 
 # ---- 功能模块：贴图 ----
-add_library(poptools_module_pin STATIC
+add_library(goodybox_module_pin STATIC
     modules/PinModule.cpp
     modules/PinModule.h
 )
-target_link_libraries(poptools_module_pin PUBLIC
-    poptools_app_infra
-    poptools_ui_pin
+target_link_libraries(goodybox_module_pin PUBLIC
+    goodybox_app_infra
+    goodybox_ui_pin
 )
 
 # ---- 功能模块：划词翻译 ----
-add_library(poptools_module_selectiontranslate STATIC
+add_library(goodybox_module_selectiontranslate STATIC
     modules/SelectionTranslateModule.cpp
     modules/SelectionTranslateModule.h
 )
-target_link_libraries(poptools_module_selectiontranslate PUBLIC
-    poptools_app_infra
-    poptools_ui_translate
+target_link_libraries(goodybox_module_selectiontranslate PUBLIC
+    goodybox_app_infra
+    goodybox_ui_translate
 )
 
 # ---- 功能模块：桌面日历（注入式贴壁纸日历） ----
-add_library(poptools_module_calendar STATIC
+add_library(goodybox_module_calendar STATIC
     modules/CalendarModule.cpp
     modules/CalendarModule.h
 )
-target_link_libraries(poptools_module_calendar PUBLIC
-    poptools_app_infra
-    poptools_ui_calendar
+target_link_libraries(goodybox_module_calendar PUBLIC
+    goodybox_app_infra
+    goodybox_ui_calendar
 )
 
 # ---- 功能模块：桌面收纳盒（T-059：贴壁纸虚拟文件夹） ----
-add_library(poptools_module_box STATIC
+add_library(goodybox_module_box STATIC
     modules/BoxModule.cpp
     modules/BoxModule.h
 )
-target_link_libraries(poptools_module_box PUBLIC
-    poptools_app_infra
-    poptools_ui_box
+target_link_libraries(goodybox_module_box PUBLIC
+    goodybox_app_infra
+    goodybox_ui_box
 )
 
 # ---- 功能模块：活动监控（无独立窗口，仅 core 服务接线） ----
-add_library(poptools_module_activitymonitor STATIC
+add_library(goodybox_module_activitymonitor STATIC
     modules/ActivityMonitorModule.cpp
     modules/ActivityMonitorModule.h
 )
-target_link_libraries(poptools_module_activitymonitor PUBLIC
-    poptools_app_infra
+target_link_libraries(goodybox_module_activitymonitor PUBLIC
+    goodybox_app_infra
 )
 
 # ---- 功能模块：DeepSeek Harness 后台服务（热键+桌面端唤起；悬浮球已退役） ----
-add_library(poptools_module_dsh STATIC
+add_library(goodybox_module_dsh STATIC
     modules/DshModule.cpp
     modules/DshModule.h
     modules/dsh/DshProvision.cpp
     modules/dsh/DshProvision.h
 )
-target_link_libraries(poptools_module_dsh PUBLIC
-    poptools_app_infra
-    poptools_ui_dsh
+target_link_libraries(goodybox_module_dsh PUBLIC
+    goodybox_app_infra
+    goodybox_ui_dsh
     
 )
 
 # ---- 功能模块：全盘文件秒搜（T-093：$MFT 直读索引 + Alt+Q 搜索框） ----
-add_library(poptools_module_search STATIC
+add_library(goodybox_module_search STATIC
     modules/SearchModule.cpp
     modules/SearchModule.h
 )
-target_link_libraries(poptools_module_search PUBLIC
-    poptools_app_infra
-    poptools_ui_search
+target_link_libraries(goodybox_module_search PUBLIC
+    goodybox_app_infra
+    goodybox_ui_search
 )
 
-# ---- 聚合目标：可执行只链接 poptools_modules ----
-add_library(poptools_modules INTERFACE)
-target_link_libraries(poptools_modules INTERFACE
-    poptools_module_capture
-    poptools_module_pin
-    poptools_module_selectiontranslate
-    poptools_module_activitymonitor
-    poptools_module_calendar
-    poptools_module_box
-    poptools_module_dsh
-    poptools_module_search
+# ---- 聚合目标：可执行只链接 goodybox_modules ----
+add_library(goodybox_modules INTERFACE)
+target_link_libraries(goodybox_modules INTERFACE
+    goodybox_module_capture
+    goodybox_module_pin
+    goodybox_module_selectiontranslate
+    goodybox_module_activitymonitor
+    goodybox_module_calendar
+    goodybox_module_box
+    goodybox_module_dsh
+    goodybox_module_search
 )

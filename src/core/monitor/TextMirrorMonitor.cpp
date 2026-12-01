@@ -15,25 +15,25 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kTypingDebounceMs = 350; // 连打合并：最后一键后 350ms 才读
 constexpr int kSwitchDebounceMs = 120; // 切窗/粘贴后的快速一拍
 constexpr int kMinReadGapMs = 250;     // 限流：两次 UIA 读最小间隔
 
-// ---- 可选诊断（常驻，环境变量 POPTOOLS_MIRROR_DEBUG=1 开启，默认零
-// 开销）：每次取文回包与触发跳过写 %TEMP%\poptools_mirror_debug.jsonl。
+// ---- 可选诊断（常驻，环境变量 GOODYBOX_MIRROR_DEBUG=1 开启，默认零
+// 开销）：每次取文回包与触发跳过写 %TEMP%\goodybox_mirror_debug.jsonl。
 // T-066 验收期凭它定位了"RuntimeId 重建吞增量"（261 读全 ok、同一聊天框
 // 10+ 字段身份），保留作现场诊断工具 ----
 void mirrorDebugLog(const QJsonObject &o)
 {
-    static const bool enabled = qEnvironmentVariableIsSet("POPTOOLS_MIRROR_DEBUG");
+    static const bool enabled = qEnvironmentVariableIsSet("GOODYBOX_MIRROR_DEBUG");
     if (!enabled)
         return;
     QJsonObject row = o;
     row.insert("dbgTs", QDateTime::currentMSecsSinceEpoch());
-    QFile f(qEnvironmentVariable("TEMP") + QStringLiteral("/poptools_mirror_debug.jsonl"));
+    QFile f(qEnvironmentVariable("TEMP") + QStringLiteral("/goodybox_mirror_debug.jsonl"));
     if (f.open(QIODevice::WriteOnly | QIODevice::Append))
         f.write(QJsonDocument(row).toJson(QJsonDocument::Compact) + QByteArrayLiteral("\n"));
 }
@@ -305,4 +305,4 @@ void TextMirrorStore::touch(const QString &key)
     m_lru.append(key);
 }
 
-} // namespace poptools
+} // namespace goodybox

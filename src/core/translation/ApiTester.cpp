@@ -9,7 +9,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 
-namespace poptools {
+namespace goodybox {
 
 ApiTester::ApiTester(QObject *parent)
     : QObject(parent)
@@ -107,4 +107,4 @@ void ApiTester::test(const QString &baseUrl, const QString &apiKey, const QStrin
     });
 }
 
-} // namespace poptools
+} // namespace goodybox

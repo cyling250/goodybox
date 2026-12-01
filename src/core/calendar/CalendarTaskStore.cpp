@@ -11,7 +11,7 @@
 #include <QSaveFile>
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -187,4 +187,4 @@ bool CalendarTaskStore::hasTasks(const QDate &date) const
     return m_days.value(keyFor(date)).size() > 0;
 }
 
-} // namespace poptools
+} // namespace goodybox

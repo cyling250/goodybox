@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kVersion = 2;
@@ -215,4 +215,4 @@ void BoxCatalog::setHiddenAll(bool hidden)
     save();
 }
 
-} // namespace poptools
+} // namespace goodybox

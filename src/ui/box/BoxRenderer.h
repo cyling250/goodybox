@@ -13,7 +13,7 @@
 
 class QPainter;
 
-namespace poptools {
+namespace goodybox {
 
 // 盒内条目（文件夹门户：即目录项的视图快照）
 struct BoxItem
@@ -68,4 +68,4 @@ private:
     mutable QHash<int, QFontMetrics> m_fontMetricsCache; // 键同 font() 折叠（T-071）
 };
 
-} // namespace poptools
+} // namespace goodybox

@@ -1,6 +1,6 @@
 # 📋 需求单：UI 现代化改版（Win11 Fluent 风）
 
-**一句话目标**：以 Windows 11 Fluent Design 为基准，对 poptools 全部界面做整体现代化改版，本轮先出设计方案，用户确认后落码。
+**一句话目标**：以 Windows 11 Fluent Design 为基准，对 goodybox 全部界面做整体现代化改版，本轮先出设计方案，用户确认后落码。
 
 **场景**：项目开发（接手已有项目，Qt Widgets C++ 桌面工具箱）
 

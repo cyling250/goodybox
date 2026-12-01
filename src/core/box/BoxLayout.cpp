@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 // ceil(entryCount/capacity)；capacity<=0 或 0 条目 → 1（空盒也要能布局出一页）
 int BoxLayout::pageCountFor(int entryCount, int capacity)
@@ -153,4 +153,4 @@ int BoxLayout::hitDot(const QPoint &p) const
     return -1;
 }
 
-} // namespace poptools
+} // namespace goodybox

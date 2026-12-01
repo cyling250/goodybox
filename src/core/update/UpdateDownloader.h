@@ -7,7 +7,7 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // UpdateDownloader（T-077）：GoodyBox 安装包下载 + 静默安装。
@@ -44,4 +44,4 @@ private:
     QString m_tempPath;
 };
 
-} // namespace poptools
+} // namespace goodybox

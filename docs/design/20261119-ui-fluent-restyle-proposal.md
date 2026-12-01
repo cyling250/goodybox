@@ -34,7 +34,7 @@
 ### 选型结论：**零新依赖，自研轻量 Fluent 视觉层**
 
 1. 三个 C++ Fluent 库全是 2026 上半年新生儿（最高 277★），做地基太险；GPL 版功能最全但传染。
-2. poptools 已有现成底座：ThemeColors 语义色板（明暗双套）+ P-022/P-023 样式纪律 + 强自绘能力（BoxRenderer/CalendarRenderer/悬浮球全自绘），自研边际成本低。
+2. goodybox 已有现成底座：ThemeColors 语义色板（明暗双套）+ P-022/P-023 样式纪律 + 强自绘能力（BoxRenderer/CalendarRenderer/悬浮球全自绘），自研边际成本低。
 3. Mica 直接调 Win32 官方 API `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE)`，约 20 行，不需要 QGoodWindow 整库。
 4. 聊天渲染现有架构（AutoHeightBrowser + setMarkdown）底层正是调研推荐的最优解（Qt 内置 md4c），**架构不动，只做视觉升级**；代码高亮已有自研 GoodyCodeHighlighter，无需引 KSyntaxHighlighting。
 5. SettingCard 卡片组件自研（QWidget 组合，人天级），落自家 ui 库可控。

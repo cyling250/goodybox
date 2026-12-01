@@ -8,7 +8,7 @@
 #include <windows.h>
 #include <winioctl.h>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -667,4 +667,4 @@ bool UsnJournal::isIndexableVolume(QChar drive, quint64 *volumeSerial)
     return true;
 }
 
-} // namespace poptools
+} // namespace goodybox

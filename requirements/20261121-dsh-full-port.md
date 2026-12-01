@@ -1,18 +1,18 @@
 # 📋 需求单：DeepSeek Harness 全量照搬——dsh 原样移植 + C++ 壳（T-074）
 
-**一句话目标**：把 DeepSeek Harness（dsh）**原样**移植进 PopTools——界面、核心 agent 架构、
+**一句话目标**：把 DeepSeek Harness（dsh）**原样**移植进 GoodyBox——界面、核心 agent 架构、
 Cordis 插件架构、内置插件设计全部照搬，C++ 只做壳（桌面能力宿主 + 运行时托管），
 后续跟随 dsh 上游更新。
 
 **场景**：项目开发（接手已有项目，架构升级，L 级跨会话工程）
 
 **交付物**：
-1. M0 全量蓝图：dsh→PopTools 模块映射 + 分期清单（docs/design/20261121-dsh-port-blueprint.md）
-2. dsh 运行时落地：dsh 前端（React）+ 内核在 PopTools 窗口内原样运行（WebView2 嵌入；
+1. M0 全量蓝图：dsh→GoodyBox 模块映射 + 分期清单（docs/design/20261121-dsh-port-blueprint.md）
+2. dsh 运行时落地：dsh 前端（React）+ 内核在 GoodyBox 窗口内原样运行（WebView2 嵌入；
    内核载体按盘点报告定案）
 3. C++ 壳：窗口/托盘/热键/悬浮球保留 + 桌面能力桥接 API（截图/OCR/注入日历/活动监控/
    文件系统 → dsh 插件可调用）
-4. 全系统插件化路线：PopTools 现有六模块 → dsh 插件的迁移路径（桌面端智能管家，
+4. 全系统插件化路线：GoodyBox 现有六模块 → dsh 插件的迁移路径（桌面端智能管家，
    其余皆插件——用户 2026-11-21 拍板）
 
 **关键约束**：
@@ -28,7 +28,7 @@ Cordis 插件架构、内置插件设计全部照搬，C++ 只做壳（桌面能
 **验收标准**：
 - Goody 窗内呈现 dsh 原版界面（像素级一致）
 - dsh 上游更新可低摩擦合入：改动集中在桥接面与资源替换，无内核语义重写
-- dsh 插件可在 PopTools 内安装/运行/管理；桌面能力经桥接面可被插件调用
+- dsh 插件可在 GoodyBox 内安装/运行/管理；桌面能力经桥接面可被插件调用
 - 每期构建 0 编译警告 + ctest 绿 + 用户目测验收
 
 **AI代决假设**：
@@ -42,4 +42,4 @@ Cordis 插件架构、内置插件设计全部照搬，C++ 只做壳（桌面能
 - 内核载体：dsh agent 内核（TS）跑在 WebView2 JS 上下文（Node API 由 C++ 壳垫片）
   vs Node sidecar 进程 vs 混合——取决于 dsh 内核对 Node API 的依赖面
 - 分期清单细化：内核先行 or 界面先行的顺序
-- Cordis 插件的加载形态：dsh 内置插件原样 + PopTools 桌面能力包装为宿主插件的接法
+- Cordis 插件的加载形态：dsh 内置插件原样 + GoodyBox 桌面能力包装为宿主插件的接法

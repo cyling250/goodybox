@@ -9,7 +9,7 @@
 **一句话结论**：dsh 是约 **96 万行生产源码（917k TS/TSX + 44k CSS）、约 190 个子包、vende 了整个
 插件框架（Cordis）、并带生成式 RPC 编译器（Typert）** 的 pnpm monorepo。C++ 全量移植不可行；
 但 dsh 自家桌面形态就是「宿主进程跑 harness + webserver（127.0.0.1:3080）+ Electron 窗加载
-Web 前端」——**PopTools 用 Qt/C++ 壳替换 Electron 壳即可原样运行 dsh**（sidecar 路线），
+Web 前端」——**GoodyBox 用 Qt/C++ 壳替换 Electron 壳即可原样运行 dsh**（sidecar 路线），
 与用户「原样移植 + 套壳 + 跟随上游更新」的批注完全吻合。
 
 ## a. 包结构总表
@@ -295,7 +295,7 @@ Web 前端」——**PopTools 用 Qt/C++ 壳替换 Electron 壳即可原样运�
 | HMR | 2.2k | 不搬 |
 | Python SDK / Electron desktop / ACP | ~30k | 不搬 |
 
-**量化判断**：与 PopTools 价值直接对应的核心契约层约 **4–5 万行 TS**，语义移植为 C++ 约 **1.5–2 万行**；
+**量化判断**：与 GoodyBox 价值直接对应的核心契约层约 **4–5 万行 TS**，语义移植为 C++ 约 **1.5–2 万行**；
 其余 90%+ 是 Web/Electron/实验/生态件。sidecar 路线下这份工作量整体不需要——dsh 原样运行，
 C++ 只做壳与 MCP 桥。
 
@@ -304,4 +304,4 @@ C++ 只做壳与 MCP 桥。
 - 分发渠道已验证（2026-11-21）：npm `@deepseek-ai/dsh@0.2.2-rc.5`（engines node>=24.9，bin lib/bin.js，
   91 依赖，主包解压 6.2MB/536 文件，自拉 @deepseek-ai/dsh-* 包族 + cordis 4.1）；GitHub Release 无
   二进制资产（仅源码包）。
-- 未读取 `build/Release/PopTools.ini`；未触碰 PopTools 源码。
+- 未读取 `build/Release/GoodyBox.ini`；未触碰 GoodyBox 源码。

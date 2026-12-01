@@ -97,7 +97,7 @@ def install_dsh(force: bool, dsh_version: str) -> None:
         raise RuntimeError(f"npm 不存在：{npm_cmd}（先装 Node）")
     DSH_DIR.mkdir(parents=True, exist_ok=True)
     (DSH_DIR / "package.json").write_text(
-        json.dumps({"name": "poptools-dsh-runtime",
+        json.dumps({"name": "goodybox-dsh-runtime",
                     "private": True,
                     "dependencies": {"@deepseek-ai/dsh": dsh_version}},
                    indent=2),

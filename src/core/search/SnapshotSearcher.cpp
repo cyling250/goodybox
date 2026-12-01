@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 SnapshotSearcher::SnapshotSearcher(QString indexDir)
     : m_indexDir(std::move(indexDir))
@@ -95,4 +95,4 @@ SnapshotSearchOutcome SnapshotSearcher::search(const SearchQuery &query, int lim
     return out;
 }
 
-} // namespace poptools
+} // namespace goodybox

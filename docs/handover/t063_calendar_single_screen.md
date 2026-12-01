@@ -24,7 +24,7 @@
 
 ## 2. 修复方案
 
-### 2.1 协议 v2（共享头 40B → 56B，段名 `Local\PopToolsCalendarShared_v2`）
+### 2.1 协议 v2（共享头 40B → 56B，段名 `Local\GoodyBoxCalendarShared_v2`）
 头部追加 `screenLeft/Top/Right/Bottom`：日历所在屏矩形（虚拟桌面物理坐标）。
 - DLL 侧 `GetScreenClientRect()`：头部矩形 − DefView 客户原点（ClientToScreen）→ 客户区坐标；
   头部未携带时兜底取客户原点所在显示器（MonitorFromPoint）。
@@ -70,7 +70,7 @@
 - **节流**：renderDuringAdjust 与上次发布 <12ms 时合并，QTimer::singleShot 补末帧（~80fps 上限）。
 - **旧代码驻留坑**：explorer 已加载同路径 DLL 时，重编译后 LoadLibrary 返回旧模块——
   explorer 端 mapped 日志行带 `(build 20261117b)` 才是新代码；否则需重启 explorer
-  （PopTools watchdog 2s 内自动重注入）。
+  （GoodyBox watchdog 2s 内自动重注入）。
 
 ## 5. 拖动闪动+不跟手三轮迭代（用户以其桌面软件开发经验点名两大经典症状）
 **一轮（残影消失后复测：闪动+不跟手）**：
@@ -149,13 +149,13 @@ onConfirmed 在 render(true) 后追加**一次全失效兜底**（窄失效区�
 - 构建 Release 全绿；ctest 96/96 绿（2026-11-17）。
 - 真机截图自验：主屏置位 → 主屏正常、副屏干净无花屏无复制（calendar_verify_primary2_*.png）。
 - 副屏置位试验（settings.json X=2450,Y=100 + 重启）：**用户实拍确认副屏日历渲染良好、主屏无日历**。
-- 注入日志 `%TEMP%\PopToolsCalendarHook.log`：v3 段 mapped、subclass ok=1/1、
+- 注入日志 `%TEMP%\GoodyBoxCalendarHook.log`：v3 段 mapped、subclass ok=1/1、
   `dib created x2`（双缓冲）、ready=1；轮次验证标记：mapped 行 `(build 20261117b)`、
   dib 行 `(build 20261117c dblbuf)`。
 
 ## 7. 已知边界与注意
 - **混 DPI**（双屏不同缩放比）公式上支持（原点感知换算），未实测；本机双屏同 DPI。
-- **taskkill 强杀 PopTools** 不走 StopDock：explorer 内残留旧 DLL 子类实例。旧实例读不到 v1 段
+- **taskkill 强杀 GoodyBox** 不走 StopDock：explorer 内残留旧 DLL 子类实例。旧实例读不到 v1 段
   （应用已用 v2）走「协议不可用→纯系统擦除」，且新 DLL 在子类链上层命中即 return，实测无干扰；
   要彻底清干净可重启 explorer。
 - **试验遗留**：settings.json 现停在副屏 (2450,100)（试验位）。用户可用日历头部「调整」按钮跨屏拖回。

@@ -7,7 +7,7 @@
 
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 class ActivityStore;
 
@@ -81,4 +81,4 @@ private:
     ClipboardCodec::ClipboardDeduper m_deduper; // 去重/repeat 纯状态机
 };
 
-} // namespace poptools
+} // namespace goodybox

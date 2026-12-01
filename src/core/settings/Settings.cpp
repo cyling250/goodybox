@@ -4,11 +4,12 @@
 #include <QDir>
 #include <QTime>
 
-namespace poptools {
+namespace goodybox {
 
-// 配置文件存放在可执行文件旁（构建输出/安装目录），随程序打包分发、便于查看
+// 配置文件存放在可执行文件旁（构建输出/安装目录），随程序打包分发、便于
+// 查看（GoodyBox.ini，T-101 起）
 Settings::Settings()
-    : m_s(QCoreApplication::applicationDirPath() + "/PopTools.ini",
+    : m_s(QCoreApplication::applicationDirPath() + QStringLiteral("/GoodyBox.ini"),
           QSettings::IniFormat)
 {
 }
@@ -46,7 +47,7 @@ void Settings::syncChecked()
         static bool warned = false;
         if (!warned) {
             warned = true;
-            qWarning("PopTools.ini 不可写（目录权限不足？），设置将无法保存");
+            qWarning("GoodyBox.ini 不可写（目录权限不足？），设置将无法保存");
         }
     }
 }
@@ -267,8 +268,8 @@ void Settings::setTranslateTerms(const QList<TermPair> &terms)
 
 QString Settings::pinSaveDir() const
 {
-    // 默认贴图文件夹：软件目录（exe 旁）下的 tempPopTools
-    const QString def = QCoreApplication::applicationDirPath() + "/tempPopTools";
+    // 默认贴图文件夹：软件目录（exe 旁）下的 tempGoodyBox（T-101 改名）
+    const QString def = QCoreApplication::applicationDirPath() + "/tempGoodyBox";
     return m_s.value("pin/saveDir", def).toString();
 }
 
@@ -280,7 +281,7 @@ void Settings::setPinSaveDir(const QString &dir)
 
 bool Settings::autoStartEnabled() const
 {
-    return autoStartRegistry().contains("PopTools");
+    return autoStartRegistry().contains("GoodyBox");
 }
 
 void Settings::setAutoStartEnabled(bool on)
@@ -290,9 +291,9 @@ void Settings::setAutoStartEnabled(bool on)
         // Run 值要求带引号的可执行文件路径
         const QString exe =
             "\"" + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) + "\"";
-        reg.setValue("PopTools", exe);
+        reg.setValue("GoodyBox", exe);
     } else {
-        reg.remove("PopTools");
+        reg.remove("GoodyBox");
     }
     reg.sync();
 }
@@ -423,4 +424,4 @@ void Settings::setUpdateIgnoredVersion(const QString &version)
     syncChecked();
 }
 
-} // namespace poptools
+} // namespace goodybox

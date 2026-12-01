@@ -2,7 +2,7 @@
 """启动/内存性能基线采样（发版流程用，防劣化有据可查）。
 
 流程：
-  1. 结束现有 GoodyBox.exe（PopTools.exe 为改名前旧名，也一并清理）/ RapidOCR-json.exe
+  1. 结束现有 GoodyBox.exe/ RapidOCR-json.exe
      （引擎迁移前旧名 PaddleOCR-json.exe 同样清理；/T 杀进程树，进程不存在时静默跳过）
   2. 启动 build/Release/GoodyBox.exe，WaitForInputIdle 等待托盘就绪，计启动耗时
   3. 稳定 2 秒后采样主进程工作集内存；若 OCR 子进程已拉起则一并列出
@@ -55,7 +55,7 @@ def kill_existing():
     只杀旧名会让上一会话的 OCR 子进程变孤儿（~770MB 常驻）跨轮累积；
     /T 杀进程树；旧名 PaddleOCR-json.exe 保留兜底清理。进程不存在时
     taskkill 非零退出，check=False 静默容错"""
-    for name in ("GoodyBox.exe", "PopTools.exe", "RapidOCR-json.exe", "PaddleOCR-json.exe"):
+    for name in ("GoodyBox.exe", "RapidOCR-json.exe", "PaddleOCR-json.exe"):
         subprocess.run(["taskkill", "/F", "/T", "/IM", name],
                        capture_output=True, check=False)
     time.sleep(0.6)
@@ -95,7 +95,7 @@ def ocr_child_mb():
 
 
 def main():
-    ap = argparse.ArgumentParser(description="PopTools 启动/内存性能基线采样")
+    ap = argparse.ArgumentParser(description="GoodyBox 启动/内存性能基线采样")
     ap.add_argument("--exe", default=DEFAULT_EXE, help="待测 exe 路径")
     ap.add_argument("--jsonl", default=DEFAULT_JSONL, help="结果追加文件（JSONL）")
     args = ap.parse_args()

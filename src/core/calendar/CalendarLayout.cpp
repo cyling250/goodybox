@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 CalendarLayout::CalendarLayout(const QRect &panelRect, int year_, int month_)
     : panel(panelRect)
@@ -84,4 +84,4 @@ int CalendarLayout::hitHeader(const QPoint &p) const
     return -1;
 }
 
-} // namespace poptools
+} // namespace goodybox

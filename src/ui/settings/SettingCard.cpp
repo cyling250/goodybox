@@ -3,7 +3,7 @@
 #include <QLabel>
 #include <QHBoxLayout>
 
-namespace poptools {
+namespace goodybox {
 
 SettingCard::SettingCard(const QString &title, const QString &desc, QWidget *parent)
     : QWidget(parent)
@@ -74,4 +74,4 @@ void SettingCardGroup::addCard(SettingCard *card)
     ++m_cardCount;
 }
 
-} // namespace poptools
+} // namespace goodybox

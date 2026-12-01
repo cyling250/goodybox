@@ -18,7 +18,7 @@
 #include <QHash>
 #include <functional>
 
-namespace poptools
+namespace goodybox
 {
 
     // ============================================================
@@ -183,8 +183,8 @@ namespace poptools
         m_dark = true;
 
         setAttribute(Qt::WA_StyledBackground);
-        // 注意：不能用类型选择器 "ToolBar { ... }" —— 类位于 poptools 命名空间，
-        // QMetaObject::className() 返回 "poptools::ToolBar"，样式表类型选择器失配 → 底衬丢失。
+        // 注意：不能用类型选择器 "ToolBar { ... }" —— 类位于 goodybox 命名空间，
+        // QMetaObject::className() 返回 "goodybox::ToolBar"，样式表类型选择器失配 → 底衬丢失。
         // 改用 objectName ID 选择器（#annotationToolBar）与命名空间解耦。
         setObjectName("annotationToolBar");
         // 常暗玻璃面板（2026-11-19 收编：色值取 Fluent token 深色套，底/悬停/
@@ -581,4 +581,4 @@ void ToolBar::onFontSizeCommitted()
         syncFontSizeDisplay();
     }
 
-} // namespace poptools
+} // namespace goodybox

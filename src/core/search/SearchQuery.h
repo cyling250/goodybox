@@ -6,7 +6,7 @@
 
 #include "FileIndex.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 查询解析与纯匹配（T-093 扩展语法子集，用户拍板）：
@@ -64,4 +64,4 @@ struct SearchOutcome
 SearchOutcome searchFileIndex(const FileIndex &index, const QString &rootPrefix,
                               const SearchQuery &query, int limit, int sizeStatCap);
 
-} // namespace poptools
+} // namespace goodybox

@@ -11,7 +11,7 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 纯函数与纯数据（domain_tests 共用，无 IO）——官方 stable 更新源的
@@ -239,4 +239,4 @@ private:
     bool m_userCancelled = false;
 };
 
-} // namespace poptools
+} // namespace goodybox

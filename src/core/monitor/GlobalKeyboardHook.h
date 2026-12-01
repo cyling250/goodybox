@@ -2,7 +2,7 @@
 
 #include <QObject>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Windows 全局低级键盘钩子（WH_KEYBOARD_LL）——活动监控专用。
@@ -48,4 +48,4 @@ private:
     bool m_active = false;
 };
 
-} // namespace poptools
+} // namespace goodybox

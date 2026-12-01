@@ -10,7 +10,7 @@
 
 class QNetworkAccessManager;
 
-namespace poptools {
+namespace goodybox {
 
 // 三段数值版本比较（纯函数，UpdateChecker 与单元测试共用）：容错 "v" 前缀与
 // "0.5" / "0.5.0" 段数差；解析失败（预发布标签等）一律视为不比当前新
@@ -94,4 +94,4 @@ private:
     QNetworkAccessManager *m_nam = nullptr;
 };
 
-} // namespace poptools
+} // namespace goodybox

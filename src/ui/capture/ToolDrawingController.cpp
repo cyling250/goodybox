@@ -1,6 +1,6 @@
 #include "ToolDrawingController.h"
 
-namespace poptools {
+namespace goodybox {
 
 void ToolDrawingController::setTool(Tool t)
 {
@@ -151,4 +151,4 @@ AnnotationItem ToolDrawingController::buildMosaicItem(const QPolygonF &points, q
     return draft;
 }
 
-} // namespace poptools
+} // namespace goodybox

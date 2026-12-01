@@ -2,7 +2,7 @@
 
 #include <QtGlobal> // quintptr
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 密码框检测：判定"前台焦点控件是否为密码输入框"。
@@ -37,4 +37,4 @@ void cacheUiaPassword(quintptr hwnd, bool pwd);
 
 } // namespace PasswordFieldGuard
 
-} // namespace poptools
+} // namespace goodybox

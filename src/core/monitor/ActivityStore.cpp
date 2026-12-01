@@ -12,7 +12,7 @@
 #include <QThread>
 #include <QTimer>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kFlushThresholdLines = 64;  // 缓冲满 64 行立即移交（正常键入速率下约几秒的量）
@@ -241,6 +241,6 @@ void ActivityStore::sendAll()
     m_bufs.clear();
 }
 
-} // namespace poptools
+} // namespace goodybox
 
 #include "ActivityStore.moc"

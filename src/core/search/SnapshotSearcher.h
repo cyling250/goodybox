@@ -10,7 +10,7 @@
 #include "SearchQuery.h"
 #include "UsnJournal.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // SnapshotSearcher：MCP server 进程侧的免线程查询器（T-093）。
@@ -56,4 +56,4 @@ private:
     QVector<Vol> m_cache;
 };
 
-} // namespace poptools
+} // namespace goodybox

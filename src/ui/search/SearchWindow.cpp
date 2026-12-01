@@ -27,7 +27,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -315,4 +315,4 @@ void SearchWindow::activateSelected(bool revealFolder)
     hide(); // 打开/定位后即藏（Alt+Q 唤回继续搜）
 }
 
-} // namespace poptools
+} // namespace goodybox

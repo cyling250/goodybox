@@ -7,7 +7,7 @@
 #include "ForegroundHkl.h"
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr qint64 kLetterWindowMs = 3000; // 字母键的"组合期"有效窗口
@@ -69,4 +69,4 @@ void ImeCommitDetector::onKeyEvent(int vk, bool down)
     emit commitDetected();
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -2,7 +2,7 @@
 
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 
@@ -32,4 +32,4 @@ public:
     virtual void shutdown() { }
 };
 
-} // namespace poptools
+} // namespace goodybox

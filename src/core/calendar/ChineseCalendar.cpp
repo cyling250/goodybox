@@ -2,7 +2,7 @@
 
 #include <QDateTime>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -320,4 +320,4 @@ QString ChineseCalendar::monthTitle(const QDate &today, int year, int month)
     return QStringLiteral("%1年%2月").arg(year).arg(month);
 }
 
-} // namespace poptools
+} // namespace goodybox

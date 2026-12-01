@@ -5,7 +5,7 @@
 
 #include "IFeatureModule.h"
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 
@@ -44,4 +44,4 @@ private:
     std::vector<std::unique_ptr<IFeatureModule>> m_modules;
 };
 
-} // namespace poptools
+} // namespace goodybox

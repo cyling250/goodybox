@@ -3,7 +3,7 @@
 #include <QRect>
 #include <QVector>
 
-namespace poptools {
+namespace goodybox {
 
 enum class BoxHeaderKind
 {
@@ -79,4 +79,4 @@ public:
     static int pageCountFor(int entryCount, int capacity);
 };
 
-} // namespace poptools
+} // namespace goodybox

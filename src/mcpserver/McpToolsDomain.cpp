@@ -22,7 +22,7 @@
 #include <map>
 #include <memory>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -196,7 +196,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         tasksGetProps.insert(QStringLiteral("date_start"), strProp(QStringLiteral("起始日期 YYYY-MM-DD，默认今天")));
         tasksGetProps.insert(QStringLiteral("date_end"), strProp(QStringLiteral("结束日期 YYYY-MM-DD，默认同 start")));
         reg.append(makeTool(
-            QStringLiteral("poptools_calendar_tasks_get"),
+            QStringLiteral("goodybox_calendar_tasks_get"),
             QStringLiteral("读取桌面日历日程（按日期范围）。日程也用于回答「昨天有什么计划/接下来要做什么」。"),
             objectSchema(tasksGetProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -219,7 +219,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         taskAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("日程内容")));
         taskAddProps.insert(QStringLiteral("time"), strProp(QStringLiteral("可选 HH:mm 时间前缀")));
         reg.append(makeTool(
-            QStringLiteral("poptools_calendar_task_add"),
+            QStringLiteral("goodybox_calendar_task_add"),
             QStringLiteral("新增一条日程（写入桌面日历，立即生效）。替用户记日程/安排计划时用。"),
             objectSchema(taskAddProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -253,7 +253,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         taskDelProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
         taskDelProps.insert(QStringLiteral("match"), strProp(QStringLiteral("日程文本子串（删除第一条匹配）")));
         reg.append(makeTool(
-            QStringLiteral("poptools_calendar_task_delete"),
+            QStringLiteral("goodybox_calendar_task_delete"),
             QStringLiteral("删除一条日程（按文本子串匹配第一条）。"),
             objectSchema(taskDelProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -286,7 +286,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 return true;
             }));
         reg.append(makeTool(
-            QStringLiteral("poptools_calendar_settings_get"),
+            QStringLiteral("goodybox_calendar_settings_get"),
             QStringLiteral("读取桌面日历显示设置（农历/周数/日程/毛玻璃/字体缩放等）。"),
             objectSchema(QJsonObject{}),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -304,7 +304,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         calSetProps.insert(QStringLiteral("show_list"), boolProp(QStringLiteral("显示日历清单（false=从桌面隐藏）")));
         calSetProps.insert(QStringLiteral("remind_lead_minutes"), intProp(QStringLiteral("代办提醒全局默认提前量（分钟，0=不提醒，上限 720）")));
         reg.append(makeTool(
-            QStringLiteral("poptools_calendar_settings_set"),
+            QStringLiteral("goodybox_calendar_settings_set"),
             QStringLiteral("修改桌面日历显示设置（只传要改的字段，立即生效）。"
                            "用户说「把日历的农历关掉」这类需求时用。"),
             objectSchema(calSetProps),
@@ -347,7 +347,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoListProps.insert(QStringLiteral("date_end"), strProp(QStringLiteral("结束日期 YYYY-MM-DD，默认 start+7 天")));
         todoListProps.insert(QStringLiteral("include_done"), boolProp(QStringLiteral("是否包含已完成条目（默认 true）")));
         reg.append(makeTool(
-            QStringLiteral("poptools_todo_list"),
+            QStringLiteral("goodybox_todo_list"),
             QStringLiteral("读取代办清单（含 id/完成态/时间/提前提醒）。回答「今天/接下来有什么事」；"
                            "完成/删除/修改前先取条目 id。"),
             objectSchema(todoListProps),
@@ -426,7 +426,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoAddProps.insert(QStringLiteral("time"), strProp(QStringLiteral("可选 HH:mm；不带时间 = 全天代办（不参与提醒）")));
         todoAddProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("可选 提前提醒分钟数：缺省=跟随全局默认；0=这条不提醒；上限 720")));
         reg.append(makeTool(
-            QStringLiteral("poptools_todo_add"),
+            QStringLiteral("goodybox_todo_add"),
             QStringLiteral("新增一条代办（写入桌面日历当天，立即生效）。替用户记事/安排计划时用；"
                            "标题严格 ≤10 个汉字，超出先归纳压缩再写入，细节放 desc 简介"
                            "（可较长，卡片展开显示）；带 time 的代办到期前会按提前量弹"
@@ -480,7 +480,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoCompleteProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
         todoCompleteProps.insert(QStringLiteral("done"), boolProp(QStringLiteral("true=标记完成（默认），false=取消完成")));
         reg.append(makeTool(
-            QStringLiteral("poptools_todo_complete"),
+            QStringLiteral("goodybox_todo_complete"),
             QStringLiteral("标记代办完成/取消完成（按 id 或文本子串定位）。用户说「把 XX 那件事完成了」时用。"),
             objectSchema(todoCompleteProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -519,7 +519,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoDelProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
         todoDelProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（删除第一条匹配）；id 优先")));
         reg.append(makeTool(
-            QStringLiteral("poptools_todo_delete"),
+            QStringLiteral("goodybox_todo_delete"),
             QStringLiteral("删除一条代办（按 id 或文本子串定位第一条）。"),
             objectSchema(todoDelProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -562,7 +562,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoEditProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("提前提醒分钟数：-1/缺省=跟随全局；0=不提醒；上限 720（改动会重置提醒状态）")));
         todoEditProps.insert(QStringLiteral("reset_reminder"), boolProp(QStringLiteral("true=重置提醒状态为未提醒（默认 false）")));
         reg.append(makeTool(
-            QStringLiteral("poptools_todo_edit"),
+            QStringLiteral("goodybox_todo_edit"),
             QStringLiteral("修改一条代办（标题/简介/时间/提前提醒，只传要改的字段）。"),
             objectSchema(todoEditProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -638,7 +638,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
 
         // ---- 活动监控域（Settings ini + settings.dirty → 主 app sync + 广播） ----
         reg.append(makeTool(
-            QStringLiteral("poptools_activity_settings_get"),
+            QStringLiteral("goodybox_activity_settings_get"),
             QStringLiteral("读取活动监控设置（总开关/OCR 快照/空闲阈值/保留天数）。"),
             objectSchema(QJsonObject{}),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -657,7 +657,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         actSetProps.insert(QStringLiteral("idle_sec"), intProp(QStringLiteral("判定离开的空闲秒数（10~3600）")));
         actSetProps.insert(QStringLiteral("retention_days"), intProp(QStringLiteral("日志保留天数")));
         reg.append(makeTool(
-            QStringLiteral("poptools_activity_settings_set"),
+            QStringLiteral("goodybox_activity_settings_set"),
             QStringLiteral("修改活动监控设置（只传要改的字段，立即生效）。"
                            "总开关涉及隐私，agent 应先复述再执行。"),
             objectSchema(actSetProps),
@@ -681,7 +681,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
 
         // ---- 收纳盒域 ----
         reg.append(makeTool(
-            QStringLiteral("poptools_box_catalog_get"),
+            QStringLiteral("goodybox_box_catalog_get"),
             QStringLiteral("读取桌面收纳盒清单（名称/绑定目录/显隐）。"
                            "用户说「帮我整理桌面文件夹」时先看现状再给方案。"),
             objectSchema(QJsonObject{}),
@@ -704,7 +704,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         boxAddProps.insert(QStringLiteral("name"), strProp(QStringLiteral("盒显示名")));
         boxAddProps.insert(QStringLiteral("dir"), strProp(QStringLiteral("绑定文件夹绝对路径；缺省=新建托管目录")));
         reg.append(makeTool(
-            QStringLiteral("poptools_box_add"),
+            QStringLiteral("goodybox_box_add"),
             QStringLiteral("新建一个桌面收纳盒（可绑定既有文件夹）。"
                            "桌面整理方案确定后用本工具落地。"),
             objectSchema(boxAddProps),
@@ -732,7 +732,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         QJsonObject boxDelProps;
         boxDelProps.insert(QStringLiteral("id"), strProp(QStringLiteral("盒 id（catalog_get 取）")));
         reg.append(makeTool(
-            QStringLiteral("poptools_box_remove"),
+            QStringLiteral("goodybox_box_remove"),
             QStringLiteral("解除一个收纳盒绑定（绝不删除文件夹本身）。"),
             objectSchema(boxDelProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -756,7 +756,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         translateProps.insert(QStringLiteral("text"), strProp(QStringLiteral("待翻译文本")));
         translateProps.insert(QStringLiteral("target"), strProp(QStringLiteral("目标语言代码，缺省=用户设置的目标语言")));
         reg.append(makeTool(
-            QStringLiteral("poptools_translate_text"),
+            QStringLiteral("goodybox_translate_text"),
             QStringLiteral("用 GoodyBox 配置的翻译 API 翻译文本（划词翻译同款管线）。"),
             objectSchema(translateProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -797,7 +797,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
 
         // ---- 系统域 ----
         reg.append(makeTool(
-            QStringLiteral("poptools_system_info"),
+            QStringLiteral("goodybox_system_info"),
             QStringLiteral("GoodyBox 自身信息（版本/数据目录/模块状态）——回答「GoodyBox 有什么功能/设置在哪」时用。"),
             objectSchema(QJsonObject{}),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -821,7 +821,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         QJsonObject sysGetProps;
         sysGetProps.insert(QStringLiteral("keys"), strProp(QStringLiteral("逗号分隔：autostart,pin_save_dir,hotkeys；缺省=全部")));
         reg.append(makeTool(
-            QStringLiteral("poptools_system_settings_get"),
+            QStringLiteral("goodybox_system_settings_get"),
             QStringLiteral("读取 GoodyBox 全局设置（开机启动/贴图保存目录/各功能热键）。"),
             objectSchema(sysGetProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -849,7 +849,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         sysSetProps.insert(QStringLiteral("autostart"), boolProp(QStringLiteral("开机启动")));
         sysSetProps.insert(QStringLiteral("pin_save_dir"), strProp(QStringLiteral("贴图默认保存文件夹")));
         reg.append(makeTool(
-            QStringLiteral("poptools_system_settings_set"),
+            QStringLiteral("goodybox_system_settings_set"),
             QStringLiteral("修改 GoodyBox 全局设置（只传要改的字段，立即生效）。"),
             objectSchema(sysSetProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -870,7 +870,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         QJsonObject capListProps;
         capListProps.insert(QStringLiteral("month"), strProp(QStringLiteral("按月过滤 YYYY-MM；缺省=全部")));
         reg.append(makeTool(
-            QStringLiteral("poptools_capture_history_list"),
+            QStringLiteral("goodybox_capture_history_list"),
             QStringLiteral("列出截图历史（每次张贴自动归档 captures/年-月/，OCR 标注自动补写）。"
                            "用户问「最近截了哪些图/那张图里写了什么」时用。"),
             objectSchema(capListProps),
@@ -920,7 +920,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         QJsonObject capSearchProps;
         capSearchProps.insert(QStringLiteral("query"), strProp(QStringLiteral("关键词（匹配截图 OCR 文本）")));
         reg.append(makeTool(
-            QStringLiteral("poptools_capture_history_search"),
+            QStringLiteral("goodybox_capture_history_search"),
             QStringLiteral("按 OCR 文本搜索截图历史（找「写过 XX 的那张图」）。命中后用图片路径做深度解读。"),
             objectSchema(capSearchProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
@@ -978,7 +978,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         fileSearchProps.insert(QStringLiteral("limit"),
                                intProp(QStringLiteral("可选 返回上限，默认 50，最大 200")));
         reg.append(makeTool(
-            QStringLiteral("poptools_search_files"),
+            QStringLiteral("goodybox_search_files"),
             QStringLiteral("全盘文件秒搜（NTFS USN 索引）：按文件名找任意文件。"
                            "「XX 文件在哪/找一下我那个 PPT」类请求用它，命中后拿"
                            "返回的 path 直接打开/读取。仅覆盖 NTFS 本地固定盘。"),
@@ -1039,7 +1039,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
 
         // ---- 上下文管理域（AI 自管理目录：千级日志先索引后取文） ----
         reg.append(makeTool(
-            QStringLiteral("poptools_digest_list"),
+            QStringLiteral("goodybox_digest_list"),
             QStringLiteral("列出全部日报/月报清单（名称/时间/标题）。"
                            "用户问「我之前哪天写过什么/找一下某个事」时，先查本目录定位，"
                            "再用 read_digest 按需读单篇——不要整批读入。"),
@@ -1057,7 +1057,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         searchProps.insert(QStringLiteral("query"), strProp(QStringLiteral("关键词（逐文件包含匹配）")));
         searchProps.insert(QStringLiteral("scope"), strProp(QStringLiteral("daily/monthly/all，默认 all")));
         reg.append(makeTool(
-            QStringLiteral("poptools_digest_search"),
+            QStringLiteral("goodybox_digest_search"),
             QStringLiteral("全文搜索所有日报/月报（返回命中文件与行）。"
                            "找事/回忆上下文时用：先 search 定位文件，再按需读取。"),
             objectSchema(searchProps),
@@ -1144,4 +1144,4 @@ void touchMcpHeartbeat(const QString &dataRoot)
         f.write(QByteArray::number(QDateTime::currentMSecsSinceEpoch()));
 }
 
-} // namespace poptools
+} // namespace goodybox

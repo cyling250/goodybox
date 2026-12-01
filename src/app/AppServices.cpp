@@ -6,7 +6,7 @@
 #include "core/hotkey/GlobalHotKey.h"
 #include "core/hotkey/HotKeyNames.h"
 
-namespace poptools {
+namespace goodybox {
 
 // 仅作 QObject；服务指针由组合根逐项注入（见 MainWindow 构造）
 AppServices::AppServices(QObject *parent)
@@ -96,4 +96,4 @@ void AppServices::onHotKeyActivated(int id)
         cb();
 }
 
-} // namespace poptools
+} // namespace goodybox

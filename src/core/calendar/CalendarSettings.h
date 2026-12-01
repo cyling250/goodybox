@@ -5,13 +5,13 @@
 #include <QRect>
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 桌面日历设置（照搬 rlqd CalendarClone/AppSettings.cs；JSON 持久化，
 // 字段逐一同构）。x/y/width/height 为虚拟桌面物理像素（日历所在屏的原生
 // 坐标系，矩形整体归属其中心所落的屏幕）。
-// 数据落 %LOCALAPPDATA%\PopTools\calendar\（PopTools 数据目录约定）。
+// 数据落 %LOCALAPPDATA%\GoodyBox\calendar\（GoodyBox 数据目录约定，T-101 起）。
 // ============================================================
 class CalendarSettings
 {
@@ -36,7 +36,7 @@ public:
 
     QRect rect() const { return QRect(x, y, width, height); }
 
-    static QString dataDir();      // %LOCALAPPDATA%\PopTools\calendar（唯一出口 Paths::calendarDir）
+    static QString dataDir();      // %LOCALAPPDATA%\GoodyBox\calendar（唯一出口 Paths::calendarDir）
     static QString settingsPath(); // ...\settings.json
     static QString tasksPath();    // ...\tasks.json
     // 数据目录重定向（单测注入 QTemporaryDir 用；空串 = 恢复默认路径）
@@ -53,4 +53,4 @@ public:
     void fromJson(const QJsonObject &o);
 };
 
-} // namespace poptools
+} // namespace goodybox

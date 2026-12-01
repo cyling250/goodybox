@@ -15,7 +15,7 @@
 #include "FileIndex.h"
 #include "UsnJournal.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // SearchEngine：全盘秒搜引擎（T-093）。单个 worker 线程串行处理全部重活：
@@ -108,4 +108,4 @@ private:
     bool m_started = false;
 };
 
-} // namespace poptools
+} // namespace goodybox

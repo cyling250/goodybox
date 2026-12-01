@@ -12,7 +12,7 @@
 #endif
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 #ifdef Q_OS_WIN
 namespace {
@@ -310,4 +310,4 @@ bool GlobalHotKey::nativeEventFilter(const QByteArray &eventType, void *message,
     return false;
 }
 
-} // namespace poptools
+} // namespace goodybox

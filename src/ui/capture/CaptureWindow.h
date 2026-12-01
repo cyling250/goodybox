@@ -15,7 +15,7 @@
 class QScreen;  // Qt 全局类
 class QLabel;   // Qt 全局类
 
-namespace poptools {
+namespace goodybox {
 
 class ToolBar;
 class CaptureContext;
@@ -176,4 +176,4 @@ private:
     void onQrRequested();         // 【码】：识别选区内二维码，内容弹窗展示并复制
 };
 
-} // namespace poptools
+} // namespace goodybox

@@ -5,15 +5,15 @@
 ## 1. 现象与取证
 
 用户 11-27 更换显示器（1920×1080@150% → 2560×1600@150%，单屏换单屏）后桌面日历消失，
-11-29 18:47 报障。当时 PopTools.exe（11-23 构建，PID 22660）自 11-26 23:40 起持续运行。
+11-29 18:47 报障。当时 GoodyBox.exe（11-23 构建，PID 22660）自 11-26 23:40 起持续运行。
 
 取证手段（temp_scripts/script_20261129_190500.py，ctypes 直读共享段 + DLL 日志）：
 
-- 共享段 `Local\PopToolsDesktopShared_v4` 实际大小 16,592,896 B = **旧 1920×1080 档**，
+- 共享段 `Local\GoodyBoxDesktopShared_v4` 实际大小 16,592,896 B = **旧 1920×1080 档**，
   头部 width=1920 height=1080 ready=1 seq=83——宿主重建画布从未成功；
 - 头部 slot0 = **(257,0)-(2560,1600)**——面板侧换屏自适应已按新屏改形并提交过头部，
   矩形本身已漂移（见 P-077），且远大于 1920×1080 画布；
-- `%TEMP%\PopToolsCalendarHook.log`（UTF-16LE）最后一行 **`AlphaBlend failed 87`**，
+- `%TEMP%\GoodyBoxCalendarHook.log`（UTF-16LE）最后一行 **`AlphaBlend failed 87`**，
   时间 2026-11-27 10:29（换屏当天），此后无任何新日志；
 - DLL 消息窗句柄 0x106D2 与 11-26 注入时一致、SHELLDLL_DefView 0x101C4 未重建——
   explorer 未重启，注入链完好，问题全在渲染链数据面。
@@ -44,9 +44,9 @@
 
 ## 4. 验证
 
-- 杀 PopTools → `cmake --build build --config Release` 重建（exe/DLL 19:15）→
+- 杀 GoodyBox → `cmake --build build --config Release` 重建（exe/DLL 19:15）→
   ctest 全绿（domain_tests 1/1）；
-- 重启 PopTools → 探针复验：段 32,772,096 B（新 2560×1600 档）、头部 w=2560 h=1600
+- 重启 GoodyBox → 探针复验：段 32,772,096 B（新 2560×1600 档）、头部 w=2560 h=1600
   ready=1 seq=2、slot0=(108,0)-(1278,945)（= settings.json 原位）、双帧槽中心有像素；
 - DLL 日志：新宿主 StartDock → `mapped shared header w=2560 h=1600` →
   `dib created x2 2560 x 1600 (build 20261129a clamp+slots)`，无 AlphaBlend 失败；

@@ -10,7 +10,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace PasswordFieldGuard {
 
@@ -123,4 +123,4 @@ void cacheUiaPassword(quintptr hwnd, bool pwd)
 
 } // namespace PasswordFieldGuard
 
-} // namespace poptools
+} // namespace goodybox

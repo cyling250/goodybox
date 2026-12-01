@@ -7,7 +7,7 @@
 class QAction;
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 class ActivityStore;
 class ClipboardListener;
@@ -71,4 +71,4 @@ private:
     bool m_appliedOcrSnapshot = false;   // 最近一次启动装配 OCR 链的开关（变化时重启）
 };
 
-} // namespace poptools
+} // namespace goodybox

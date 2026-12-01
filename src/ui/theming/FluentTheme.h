@@ -5,7 +5,7 @@
 
 class QWidget;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Fluent 主题 token 体系（2026-11-19 UI 现代化改版 M0 底座）。
@@ -123,4 +123,4 @@ QString fluentScrollBarQss(const FluentTokens &t);
 // Win11 系统窗口"一致。调用时机：窗口 winId() 可得后（show 之前/之后均可）。
 void applyFluentWindowChrome(QWidget *window, bool dark);
 
-} // namespace poptools
+} // namespace goodybox

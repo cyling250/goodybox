@@ -1,13 +1,13 @@
-# PopTools × DSH 架构改造优化计划
+# GoodyBox × DSH 架构改造优化计划
 
 > 状态：已评审·修订版（2026-11-30）· 依据：当日架构讨论（功能全景归纳 + 用户三决策）＋三路代码取证评审，七条意见已并入（见 §3 决策记录第 5 条）
 > 执行智能体：Agent_20261128115200
-> 一句话定调：**PopTools = Windows 桌面能力层（C++，只长"能力"）；DSH = 对话与 agent 编排层（原生，只长"智能"）；MCP exe + 文件约定协议 = 两层之间唯一的桥。**
+> 一句话定调：**GoodyBox = Windows 桌面能力层（C++，只长"能力"）；DSH = 对话与 agent 编排层（原生，只长"智能"）；MCP exe + 文件约定协议 = 两层之间唯一的桥。**
 > 加功能判据：需要钩子/注入/屏幕像素/低延迟 → C++ 层；否则 → DSH 层（schedule、AGENTS.md、prompt、bundle 组合）。
 
 ## 0. 背景
 
-- T-078 拍板"官方桌面端做主界面、PopTools 退后台服务"；T-083（2026-11-30）落地：安装向导、默认工作区预置、人格基线写入、cron 日报任务、日历摘要实时刷新——验证了"幂等预置 + 文件约定 + MCP 工具"的对接姿势。
+- T-078 拍板"官方桌面端做主界面、GoodyBox 退后台服务"；T-083（2026-11-30）落地：安装向导、默认工作区预置、人格基线写入、cron 日报任务、日历摘要实时刷新——验证了"幂等预置 + 文件约定 + MCP 工具"的对接姿势。
 - 用户重申方向：能搬进 DSH 的搬进去（自研/照抄 Harness 都不如原生）；同时要求功能**模块化、高内聚低耦合**。
 
 ## 1. 模块化现状评估（回应"当前功能是否模块化设计"）
@@ -28,7 +28,7 @@
 
 | # | 债 | 现象 | 危害 | 收口动作 |
 |---|---|---|---|---|
-| D1 | 数据路径四套口径 | dataRoot 双层 `PopTools\PopTools\`（P-067）、calendar 单层 `PopTools\calendar\`、box 单层 `PopTools\box\`（BoxCatalog.cpp:57，原计划漏列）、dsh 家 `~/.dsh\`，各模块自拼字符串（实证：dataRoot 9 处独立物化跨两进程、captures 3 模块各拼、digest 4 处） | 路径写错=静默写错家（P-073 实锤过）；bundle 化后 TS 侧还要再拼一遍 | 新建 `core/paths/Paths.h` 单一出口：dataRoot() / calendarDir() / dshHome() / monitorDir() / capturesDir() / digestDir() / setupDir()；**收口不改值**——calendar/box 维持单层 env 口径原值，只统一出口，值迁移留 Phase 4；带 setDataDirOverride 对等测试注入口（domain_tests 七处用例依赖现有 override，无钩子 ctest 红）；全工程替换；单测钉住 |
+| D1 | 数据路径四套口径 | dataRoot 双层 `GoodyBox\GoodyBox\`（P-067）、calendar 单层 `GoodyBox\calendar\`、box 单层 `GoodyBox\box\`（BoxCatalog.cpp:57，原计划漏列）、dsh 家 `~/.dsh\`，各模块自拼字符串（实证：dataRoot 9 处独立物化跨两进程、captures 3 模块各拼、digest 4 处） | 路径写错=静默写错家（P-073 实锤过）；bundle 化后 TS 侧还要再拼一遍 | 新建 `core/paths/Paths.h` 单一出口：dataRoot() / calendarDir() / dshHome() / monitorDir() / capturesDir() / digestDir() / setupDir()；**收口不改值**——calendar/box 维持单层 env 口径原值，只统一出口，值迁移留 Phase 4；带 setDataDirOverride 对等测试注入口（domain_tests 七处用例依赖现有 override，无钩子 ctest 红）；全工程替换；单测钉住 |
 | D2 | DshModule 职责超载 | 唤起+悬浮球+心跳+四类预置（patch/人格/工作区/调度）全在一个类 | 智能层对接逻辑与桌面服务混在一起，越长越难测 | 拆 `app/modules/dsh/DshProvision.{h,cpp}`：只做幂等预置（纯函数化 JSON 构造），DshModule 只留唤起/球/心跳/摘要监听 |
 | D3 | 预置逻辑无单测 | workspace/schedule 的 JSON 是手搓的，格式对不对只靠真机 | 官方 schema 一升级就是静默坏档（schedule 文档明说坏档拒载） | 预置 JSON 构造抽纯函数（输入环境路径 → 输出 QJsonObject），domain_tests 对照官方样例断言 |
 | D4 | 提示词/模板漂移 | AGENTS.md 模板、schedule prompt、iss 注释分散各处，升级靠人肉同步 | agent 行为与工具能力脱节 | 模板全部收进 `DshProvision` 常量区 + 托管标记刷新机制（AGENTS.md 已做，schedule 任务沿用同一套） |
@@ -39,7 +39,7 @@
 |---|---|---|---|
 | 纯文件读 | activity_daily、digest_list/search、read_daily/monthly、capture_history_list/search、box_catalog_get、calendar_tasks_get、calendar_settings_get | monitor/、dsh/、captures/、box/、calendar/ 目录文件 | ✅ TS 直读（需重写解析+打码逻辑，见风险） |
 | 纯文件写（已有跨进程文件协议） | write_daily/monthly、box_add/remove、calendar_task_add/delete、calendar_settings_set | box/calendar/settings 走写文件 + touch dirty（ExternalSyncWatcher 监听）；write_daily/monthly 直接落盘、由 DshModule 摘要监听触发刷新（不走 dirty）——两条链都是谁写都触发 | ✅ 可搬（写协议天然支持第三方写入方） |
-| 边界 | activity_settings_get/set、system_settings_get/set、system_info | PopTools.ini（QSettings 私有格式）+ 广播 | ⚠️ ini 读写保真有坑（转义/类型），建议留 exe 或设计导出只读快照 |
+| 边界 | activity_settings_get/set、system_settings_get/set、system_info | GoodyBox.ini（QSettings 私有格式）+ 广播 | ⚠️ ini 读写保真有坑（转义/类型），建议留 exe 或设计导出只读快照 |
 | 必须活进程 | capture_screenshot（QScreen 虚拟桌面截屏）、ocr_image（RapidOCR 子进程 ~775MB）、translate_text（网络+密钥+协议兜底） | 常驻进程能力 | ❌ 留 exe（screenshot 或可由 dsh 内置 computer-use 替代，PoC 验证后再砍） |
 
 ## 2. 分阶段计划
@@ -50,7 +50,7 @@
 
 | 项 | 内容 | 验收 |
 |---|---|---|
-| P1-1 | `core/paths/Paths.h` 路径单一出口，全工程替换。点名清单（评审补全）：CalendarSettings、BoxCatalog/BoxModule、DshModule、DshDesktopSetupService(setupDir)、McpToolsDomain、McpTools、mcpserver/main、CaptureHistoryJob、PinWindow、ActivityStore、MainThreadProbe、MainWindow/ExternalSyncWatcher、SettingsDialog(UI 文案)；不在范围：%TEMP%、exe 旁（ini/tempPopTools/DLL/crash）、PicturesLocation | 构建 0 警告；ctest 全绿；`paths` 用例断言各目录拼接；**行为不变**（各出口返回值与现口径逐一相等） |
+| P1-1 | `core/paths/Paths.h` 路径单一出口，全工程替换。点名清单（评审补全）：CalendarSettings、BoxCatalog/BoxModule、DshModule、DshDesktopSetupService(setupDir)、McpToolsDomain、McpTools、mcpserver/main、CaptureHistoryJob、PinWindow、ActivityStore、MainThreadProbe、MainWindow/ExternalSyncWatcher、SettingsDialog(UI 文案)；不在范围：%TEMP%、exe 旁（ini/tempGoodyBox/DLL/crash）、PicturesLocation | 构建 0 警告；ctest 全绿；`paths` 用例断言各目录拼接；**行为不变**（各出口返回值与现口径逐一相等） |
 | P1-2 | DshModule → DshModule（唤起/球/心跳/摘要监听）+ DshProvision（patch/人格/工作区/调度四预置）。**前置：T-083 真机验收＋提交后开工**（预置代码与 T-083 未提交改动同文件同区域，先动则两批 diff 无法区分） | 两文件职责注释清晰；模块对外接口（dshOpenChat 等）不变 |
 | P1-3 | 预置 JSON 构造纯函数化 + domain_tests 用例（workspace 域、schedule 域各一组，对照官方文档样例） | 用例覆盖：空表注入/已有不覆盖/坏档不碰/标记只种一次 |
 | P1-4 | README 架构段与 handover 快照同步本次分层定调 | 文档与代码一致 |
@@ -59,16 +59,16 @@
 
 | 项 | 内容 | 验收 |
 |---|---|---|
-| P2-1 | 日报 cron 任务 prompt 模板 v2：追加"写完日报后，若今日为月末窗口（≥28 日）或当月月报落后于日报超 7 天，调 poptools_read_monthly_digest + poptools_write_monthly_digest 滚动更新当月月报（同样单文件增量）" | 模板进 DshProvision 常量区 |
-| P2-2 | 托管任务升级机制：schedule.json 里已种任务 prompt **与已知旧版模板逐字相等** → 判定托管、原位升级到最新模板（status/历史不动）；与任何已知模板都不等 → 视为用户改造、不动。不以文本内「PopTools 预置」标记为可覆盖依据（用户可保留标记句改写其余内容，按标记升级会静默覆盖用户改造） | 用例：升级路径 + 用户改造跳过路径 |
+| P2-1 | 日报 cron 任务 prompt 模板 v2：追加"写完日报后，若今日为月末窗口（≥28 日）或当月月报落后于日报超 7 天，调 goodybox_read_monthly_digest + goodybox_write_monthly_digest 滚动更新当月月报（同样单文件增量）" | 模板进 DshProvision 常量区 |
+| P2-2 | 托管任务升级机制：schedule.json 里已种任务 prompt **与已知旧版模板逐字相等** → 判定托管、原位升级到最新模板（status/历史不动）；与任何已知模板都不等 → 视为用户改造、不动。不以文本内「GoodyBox 预置」标记为可覆盖依据（用户可保留标记句改写其余内容，按标记升级会静默覆盖用户改造） | 用例：升级路径 + 用户改造跳过路径 |
 | P2-3 | AGENTS.md 基线同步月报滚动规则（托管刷新已支持） | 真机：一次触发后 daily 与 monthly 都更新 |
 
 ### Phase 3 —— dsh bundle 化（用户拍板：先写好计划，动工另批）·立项准备
 
-- **P3-1 PoC 选型（先做，1 个工具）**：新目录 `dsh-bundle/`（或独立仓库）放 npm 包：`package.json`（`dsh.bundle.patch` 字段）+ `cordis.patch.yml` + Host 侧 TS 服务，先搬 `poptools_activity_daily`（只读、逻辑闭环：JSONL 解析+打码+汇总）。选它的额外依据：C++ 侧已有 `mcp_activity_daily_streams_and_whitelist` 用例，可作 bundle 与 exe 输出一致性的对照基准；`dsh.bundle.patch` 字段格式仓内核实不了，动工时以官方文档为准。验收：dsh 会话内直调 bundle 工具取数成功，与 exe 版输出一致。
-- **P3-2 安装编排**：PopTools 预置侧新增 bundle 安装链（npm install 到 `~/.dsh/profiles/desktop/node_modules/` + patch 追加条目），幂等 + 版本比对；exe 保留 screenshot/ocr/translate + ini 边界四件（activity_settings_get/set、system_settings_get/set）共七件；system_info 不读 ini（纯上下文拼装，McpToolsDomain.cpp:439），归入可搬集。
-- **P3-3 发布策略**：bundle 独立版本号（与 PopTools 解耦）；开源发布（GPL-3.0 兼容性核对——dsh 是 MIT，无冲突）。
-- **风险与回退**：①官方 cordis patch/bundle 格式演进 → bundle 兼容矩阵锁定 dsh 版本，坏档只影响 bundle 不影响 PopTools 主功能；②解析逻辑双实现漂移（C++ exe 与 TS bundle 并存期）→ 以 bundle 为准、exe 工具保留但文档标注"兼容通道"；③ini 类工具不搬（见 1.3 边界）。
+- **P3-1 PoC 选型（先做，1 个工具）**：新目录 `dsh-bundle/`（或独立仓库）放 npm 包：`package.json`（`dsh.bundle.patch` 字段）+ `cordis.patch.yml` + Host 侧 TS 服务，先搬 `goodybox_activity_daily`（只读、逻辑闭环：JSONL 解析+打码+汇总）。选它的额外依据：C++ 侧已有 `mcp_activity_daily_streams_and_whitelist` 用例，可作 bundle 与 exe 输出一致性的对照基准；`dsh.bundle.patch` 字段格式仓内核实不了，动工时以官方文档为准。验收：dsh 会话内直调 bundle 工具取数成功，与 exe 版输出一致。
+- **P3-2 安装编排**：GoodyBox 预置侧新增 bundle 安装链（npm install 到 `~/.dsh/profiles/desktop/node_modules/` + patch 追加条目），幂等 + 版本比对；exe 保留 screenshot/ocr/translate + ini 边界四件（activity_settings_get/set、system_settings_get/set）共七件；system_info 不读 ini（纯上下文拼装，McpToolsDomain.cpp:439），归入可搬集。
+- **P3-3 发布策略**：bundle 独立版本号（与 GoodyBox 解耦）；开源发布（GPL-3.0 兼容性核对——dsh 是 MIT，无冲突）。
+- **风险与回退**：①官方 cordis patch/bundle 格式演进 → bundle 兼容矩阵锁定 dsh 版本，坏档只影响 bundle 不影响 GoodyBox 主功能；②解析逻辑双实现漂移（C++ exe 与 TS bundle 并存期）→ 以 bundle 为准、exe 工具保留但文档标注"兼容通道"；③ini 类工具不搬（见 1.3 边界）。
 - **动工条件**：Phase 1 落地 + core 功能真机稳定一周 + 用户批准。
 
 ### Phase 4 —— 观察项（不排期）

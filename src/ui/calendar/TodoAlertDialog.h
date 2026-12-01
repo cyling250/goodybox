@@ -9,7 +9,7 @@
 class QKeyEvent;
 class QMouseEvent;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 代办提醒弹窗（T-088，2026-11-30 用户拍板"可操作弹窗"）：置顶无边框深色窗，
@@ -48,4 +48,4 @@ private:
     QRect m_closeRect;
 };
 
-} // namespace poptools
+} // namespace goodybox

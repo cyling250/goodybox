@@ -4,9 +4,9 @@
 
 #include <QObject>
 
-class QTimer; // 全局前向声明（命名空间内声明会变成 poptools::QTimer）
+class QTimer; // 全局前向声明（命名空间内声明会变成 goodybox::QTimer）
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // DeepSeek Harness 后台服务模块（T-078 M1 桌面端形态）：
@@ -50,4 +50,4 @@ private:
     QTimer *m_keepAliveTimer = nullptr; // 60s 周期断活补拉（parent=this）
 };
 
-} // namespace poptools
+} // namespace goodybox

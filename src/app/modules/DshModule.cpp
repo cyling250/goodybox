@@ -18,7 +18,7 @@
 #include "dsh/DshProvision.h"
 #include "ui/dsh/DshSetupWizard.h"
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -195,4 +195,4 @@ void DshModule::openChat()
     DshSetupWizard::ensureShown(exe);
 }
 
-} // namespace poptools
+} // namespace goodybox

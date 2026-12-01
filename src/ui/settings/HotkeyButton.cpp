@@ -5,7 +5,7 @@
 #include <QEvent>
 #include <QKeyEvent>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -124,4 +124,4 @@ void HotkeyButton::focusOutEvent(QFocusEvent *event)
     QPushButton::focusOutEvent(event);
 }
 
-} // namespace poptools
+} // namespace goodybox

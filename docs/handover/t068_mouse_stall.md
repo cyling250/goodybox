@@ -2,11 +2,11 @@
 
 ## 现象与病理
 
-PopTools 开启后拖动中鼠标偶发卡一下再瞬移；关 PopTools 无此现象。病理：三个低级钩子（WH_MOUSE_LL 共享 / WH_KEYBOARD_LL 监控 / 裸键优先）全装 Qt 主线程——RIT 派发低级钩子要等安装线程泵出回调并应答，主线程停摆即全系统输入排队（光标冻结→缓过来一次性放行=瞬移）。
+GoodyBox 开启后拖动中鼠标偶发卡一下再瞬移；关 GoodyBox 无此现象。病理：三个低级钩子（WH_MOUSE_LL 共享 / WH_KEYBOARD_LL 监控 / 裸键优先）全装 Qt 主线程——RIT 派发低级钩子要等安装线程泵出回调并应答，主线程停摆即全系统输入排队（光标冻结→缓过来一次性放行=瞬移）。
 
 ## 取证方法（双路，不动鼠标、不注入事件）
 
-- **进程内探针** `src/core/monitor/MainThreadProbe.{h,cpp}`：钩子回调 RAII 打点（事件戳→回调延迟=泵停摆时长）+ 主线程 10ms 心跳 + 2s 换出 worker 线程落盘（异常行 + 上下文窗前 2s 后 1s + 周期统计行）；阈值钩子 40ms/泵 50ms，同源 500ms 合并；日志 `%LOCALAPPDATA%\PopTools\PopTools\probe\`
+- **进程内探针** `src/core/monitor/MainThreadProbe.{h,cpp}`：钩子回调 RAII 打点（事件戳→回调延迟=泵停摆时长）+ 主线程 10ms 心跳 + 2s 换出 worker 线程落盘（异常行 + 上下文窗前 2s 后 1s + 周期统计行）；阈值钩子 40ms/泵 50ms，同源 500ms 合并；日志 `%LOCALAPPDATA%\GoodyBox\GoodyBox\probe\`
 - **系统侧监听** `temp_scripts/mouse_stall_monitor/`（Raw Input + 光标轮询 ~770Hz + 候选进程 CPU）：v1 判定"冻结期输入仍在到达"全程零事件——钩子等待期 RIT 连 Raw Input 一并停摆，预设不成立；v2 改"冻结前 0.3s 有输入"，rawAlsoStalled 标志区分形态
 - **对时**：双方 meta 记 QPC/GetTickCount/墙钟三时钟起点（qpcFreq=10MHz），日志按 QPC 精确对齐
 
@@ -30,4 +30,4 @@ PopTools 开启后拖动中鼠标偶发卡一下再瞬移；关 PopTools 无此�
 
 - 启动首帧 400ms：根治需改首帧视觉（先灰玻璃再异步补壁纸），待用户拍板
 - 探针随验收期保留运行；用户确认不再复现后整体删除（MainThreadProbe + 三钩子打点 + MainWindow 一行 + 监听器目录）
-- 发版：v0.5.1，Release id 451052105，资产 PopTools-Setup-0.5.1-20261119_1618.exe（56,294,615 B），tag v0.5.1
+- 发版：v0.5.1，Release id 451052105，资产 GoodyBox-Setup-0.5.1-20261119_1618.exe（56,294,615 B），tag v0.5.1

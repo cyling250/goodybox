@@ -11,7 +11,7 @@ class QLineEdit;
 class QListWidget;
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 class SearchEngine;
 
@@ -55,4 +55,4 @@ private:
     QString m_resultStats;        // 最近一次查询统计（命中数/耗时）
 };
 
-} // namespace poptools
+} // namespace goodybox

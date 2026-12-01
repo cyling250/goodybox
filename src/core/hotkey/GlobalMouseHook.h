@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QPoint>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Windows 全局低级鼠标钩子（WH_MOUSE_LL）——共享钩子，多消费者。
@@ -50,4 +50,4 @@ private:
     bool m_active = false; // 本实例是否在消费共享钩子（系统钩子句柄为全局静态）
 };
 
-} // namespace poptools
+} // namespace goodybox

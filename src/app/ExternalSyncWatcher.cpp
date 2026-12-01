@@ -5,7 +5,7 @@
 #include <QFileSystemWatcher>
 #include <QFileInfo>
 
-namespace poptools {
+namespace goodybox {
 
 ExternalSyncWatcher::ExternalSyncWatcher(const QString &dataRoot, QObject *parent)
     : QObject(parent)
@@ -42,4 +42,4 @@ void ExternalSyncWatcher::onDataChanged(const QString &path)
         emit boxDirty();
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -1,5 +1,5 @@
 # ============================================================
-# poptools_core：核心域静态库（与 UI 解耦）
+# goodybox_core：核心域静态库（与 UI 解耦）
 # 包含：标注模型/渲染、屏幕捕获、OCR、翻译、设置、全局热键
 # ============================================================
 set(CMAKE_AUTOMOC ON)
@@ -8,7 +8,7 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Svg)
 
-add_library(poptools_core STATIC
+add_library(goodybox_core STATIC
     annotation/AnnotationCanvas.cpp
     annotation/AnnotationCanvas.h
     annotation/AnnotationItem.h
@@ -100,11 +100,11 @@ add_library(poptools_core STATIC
     translation/ApiTester.h
 )
 
-target_compile_definitions(poptools_core PRIVATE
+target_compile_definitions(goodybox_core PRIVATE
     GOODYBOX_VERSION=\"${PROJECT_VERSION}\"
 )
 
-target_link_libraries(poptools_core PUBLIC
+target_link_libraries(goodybox_core PUBLIC
     Qt6::Core
     Qt6::Gui
     Qt6::Network
@@ -115,7 +115,7 @@ target_link_libraries(poptools_core PUBLIC
 # UIA 取文（ole32：CoInitializeEx/CoCreateInstance；oleaut32：BSTR）、
 # 收纳盒图标提取（shell32：SHGetFileInfo/SHGetImageList；gdi32：GetIconInfo/GetDIBits）
 if(WIN32)
-    target_link_libraries(poptools_core PRIVATE user32 dwmapi shell32 gdi32 ole32 oleaut32)
+    target_link_libraries(goodybox_core PRIVATE user32 dwmapi shell32 gdi32 ole32 oleaut32)
 endif()
 
 # ---- 二维码识别（可选）：zxing-cpp 静态编入（源码由 scripts/install_zxing.py
@@ -132,12 +132,12 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/zxing/CMakeLists.txt")
     set(BUILD_C_API OFF)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../tools/zxing"
                      "${CMAKE_BINARY_DIR}/tools/zxing-build" EXCLUDE_FROM_ALL)
-    target_link_libraries(poptools_core PUBLIC ZXing::ZXing)
-    target_compile_definitions(poptools_core PUBLIC POPTOOLS_HAVE_ZXING)
+    target_link_libraries(goodybox_core PUBLIC ZXing::ZXing)
+    target_compile_definitions(goodybox_core PUBLIC GOODYBOX_HAVE_ZXING)
     message(STATUS "QR: zxing-cpp enabled (tools/zxing)")
 else()
     message(STATUS "QR: tools/zxing 不存在，二维码识别编译为不可用（scripts/install_zxing.py 可安装）")
 endif()
 
 # 导出头文件目录（core/* 以相对路径包含）
-target_include_directories(poptools_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_include_directories(goodybox_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

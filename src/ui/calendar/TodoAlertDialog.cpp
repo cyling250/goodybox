@@ -9,7 +9,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kBtnH = 30;
@@ -147,4 +147,4 @@ void TodoAlertDialog::keyPressEvent(QKeyEvent *event)
     QWidget::keyPressEvent(event);
 }
 
-} // namespace poptools
+} // namespace goodybox

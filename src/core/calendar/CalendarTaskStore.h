@@ -7,7 +7,7 @@
 
 class QJsonObject;
 
-namespace poptools {
+namespace goodybox {
 
 // 代办条目（2026-11-30 由纯文本日程升级，T-088）：text/done/time 三字段与
 // rlqd 原格式逐字节兼容（缺新键 = 默认值，旧档无损）；新增字段支撑提醒与
@@ -69,4 +69,4 @@ private:
     QHash<QString, QVector<CalendarTaskItem>> m_days;
 };
 
-} // namespace poptools
+} // namespace goodybox

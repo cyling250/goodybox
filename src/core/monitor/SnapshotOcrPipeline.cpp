@@ -15,7 +15,7 @@
 #include <dwmapi.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr int kDebounceMs = 800;     // 连打合并：最后一次上屏后 800ms 才拍
@@ -307,4 +307,4 @@ QString SnapshotOcrPipeline::diffUiaAdded(const QString &oldText, const QString 
     return QString();
 }
 
-} // namespace poptools
+} // namespace goodybox

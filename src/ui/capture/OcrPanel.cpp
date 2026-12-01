@@ -27,7 +27,7 @@
 #include <windows.h> // SPI_GETCLIENTAREAANIMATION（系统"关闭动画效果"检查）
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -63,7 +63,7 @@ OcrPanel::OcrPanel(QWidget *parent)
     // 面板自身使用箭头光标
     setCursor(Qt::ArrowCursor);
 
-    // 跟随系统明暗主题（本类在 poptools 命名空间，样式表类型选择器
+    // 跟随系统明暗主题（本类在 goodybox 命名空间，样式表类型选择器
     // "OcrPanel {...}" 匹配不到，须用 objectName ID 选择器）。
     // applyTheme() 在构造末尾调用——内含对子控件的调色板设置
     setObjectName("ocrPanel");
@@ -359,4 +359,4 @@ void OcrPanel::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
 }
 
-} // namespace poptools
+} // namespace goodybox

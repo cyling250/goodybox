@@ -8,7 +8,7 @@
 1. `core/calendar`：CalendarTaskItem 扩展（id / remindMinutes / notified，向后兼容）+ TodoScheduler 纯逻辑（给定时刻 → 到期代办清单）
 2. `ui/calendar`：CalendarEventEditor 重做为代办列表面板（每行：复选框完成/文本划线/时间/提醒标记/删除；底部新增行）
 3. `app`：提醒调度器（30s 轻定时 + calendar.dirty 重扫 + 置顶可操作弹窗：标记完成/稍后10分钟/关闭）
-4. `mcpserver`：poptools_todo_list / todo_add / todo_complete / todo_delete / todo_edit 五件（域工具注册表追加）
+4. `mcpserver`：goodybox_todo_list / todo_add / todo_complete / todo_delete / todo_edit 五件（域工具注册表追加）
 5. `core/settings`：全局默认提醒提前量（设置页桌面日历区可改）
 6. `tests`：存储新字段兼容 + 调度决策纯函数用例，ctest 全绿
 

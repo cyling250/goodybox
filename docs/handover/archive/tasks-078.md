@@ -5,7 +5,7 @@
 ### T-078 dsh 桌面端形态迁移（M0 验证完成）
 - **执行智能体**：Agent_20261122011419
 - **结果**：✅ M0 全链验证 PASS。用户拍板：官方 Electron 桌面端做主界面，
-  PopTools 退后台服务，贴桌面日历现状零改动，悬浮球换形态（另议）。M0：
+  GoodyBox 退后台服务，贴桌面日历现状零改动，悬浮球换形态（另议）。M0：
   官方桌面端 286MB 下载+校验（feed sha512 是 base64 编码）+静默装成功；
   **自带 host（OS 分配端口 58771，无 3080 冲突）+ profile 体系与 web 同构
  （~/.dsh/profiles/desktop/cordis.patch.yml）**；mcp-manager 条目移植后

@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 QRect divRect(const QRect &r, qreal dpr)
@@ -281,4 +281,4 @@ void DesktopAdjustOverlay::mouseReleaseEvent(QMouseEvent *event)
 }
 
 
-} // namespace poptools
+} // namespace goodybox

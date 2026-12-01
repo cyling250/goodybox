@@ -4,7 +4,7 @@
 #include <QJsonArray>
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // McpTools：GoodyBox MCP 服务器的工具实现（T-074 M2 能力桥）。
@@ -15,7 +15,7 @@ namespace poptools {
 // 特化处理（本文件只留声明式的参数/schema）。
 //
 // 目录约定（唯一出口 core/paths/Paths.h，两进程同口径：
-// %LOCALAPPDATA%/PopTools/PopTools）：
+// %LOCALAPPDATA%/GoodyBox/GoodyBox）：
 //   monitor/<日期>/{timeline,keys,textlog,ocrtext,clipboard}.jsonl
 //   dsh/daily/<日期>.md、dsh/monthly/<yyyy-MM>.md（日历摘要链路约定路径）
 // ============================================================
@@ -58,4 +58,4 @@ bool runDomainTool(const QString &monitorBaseDir, const QString &dataRoot,
 // 心跳触碰：每次 tools/call 由协议层调（写 dataRoot/mcp.heartbeat，失败忽略）
 void touchMcpHeartbeat(const QString &dataRoot);
 
-} // namespace poptools
+} // namespace goodybox

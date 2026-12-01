@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 前台窗口跟踪：EVENT_SYSTEM_FOREGROUND 系统事件钩子。
@@ -37,4 +37,4 @@ private:
     QString m_lastTitle;
 };
 
-} // namespace poptools
+} // namespace goodybox

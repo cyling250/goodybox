@@ -13,7 +13,7 @@
 #include <QImage>
 #include <QRect>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 桌面共享画布（T-054 照搬 rlqd CalendarClone/SharedCanvas.cs；T-059 v2
@@ -29,9 +29,9 @@ class DesktopSharedCanvas
 {
 public:
     // 协议常量别名（值定义见 desktop_protocol.h，应用侧与 DLL 同源）
-    static constexpr int kShmOffset = POPTOOLS_DESKTOP_SHM_OFFSET;
-    static constexpr int kMagic = POPTOOLS_DESKTOP_SHM_MAGIC; // CLK3（v3）
-    static constexpr int kMaxSlots = POPTOOLS_DESKTOP_SHM_SLOTS;
+    static constexpr int kShmOffset = GOODYBOX_DESKTOP_SHM_OFFSET;
+    static constexpr int kMagic = GOODYBOX_DESKTOP_SHM_MAGIC; // CLK3（v3）
+    static constexpr int kMaxSlots = GOODYBOX_DESKTOP_SHM_SLOTS;
 
     DesktopSharedCanvas() = default;
     ~DesktopSharedCanvas();
@@ -75,4 +75,4 @@ private:
     int m_height = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

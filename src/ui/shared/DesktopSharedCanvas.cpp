@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace poptools {
+namespace goodybox {
 
 DesktopSharedCanvas::~DesktopSharedCanvas()
 {
@@ -21,7 +21,7 @@ bool DesktopSharedCanvas::create(int width, int height)
     const SIZE_T frameSize = SIZE_T(width) * height * 4;
     const DWORD total = static_cast<DWORD>(kShmOffset + frameSize * 2);
     m_map = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, total,
-                                 POPTOOLS_DESKTOP_SHM_NAME);
+                                 GOODYBOX_DESKTOP_SHM_NAME);
     if (!m_map)
         return false;
     m_view = ::MapViewOfFile(m_map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
@@ -64,12 +64,12 @@ bool DesktopSharedCanvas::create(int width, int height)
                      QImage::Format_ARGB32_Premultiplied);
     m_width = width;
     m_height = height;
-    writeHeaderInt(POPTOOLS_HDR_MAGIC, kMagic);
-    writeHeaderInt(POPTOOLS_HDR_WIDTH, width);
-    writeHeaderInt(POPTOOLS_HDR_HEIGHT, height);
-    writeHeaderInt(POPTOOLS_HDR_READY, 0);
-    writeHeaderInt(POPTOOLS_HDR_HOSTWND, 0);
-    writeHeaderInt(POPTOOLS_HDR_FRAMEINDEX, 0);
+    writeHeaderInt(GOODYBOX_HDR_MAGIC, kMagic);
+    writeHeaderInt(GOODYBOX_HDR_WIDTH, width);
+    writeHeaderInt(GOODYBOX_HDR_HEIGHT, height);
+    writeHeaderInt(GOODYBOX_HDR_READY, 0);
+    writeHeaderInt(GOODYBOX_HDR_HOSTWND, 0);
+    writeHeaderInt(GOODYBOX_HDR_FRAMEINDEX, 0);
     return true;
 }
 
@@ -113,7 +113,7 @@ QImage DesktopSharedCanvas::frontImage() const
 {
     if (!m_view || m_width <= 0 || m_height <= 0)
         return QImage();
-    const int index = int(readHeaderInt(POPTOOLS_HDR_FRAMEINDEX)) & 1;
+    const int index = int(readHeaderInt(GOODYBOX_HDR_FRAMEINDEX)) & 1;
     return QImage(reinterpret_cast<const uchar *>(frameBits(index)), m_width, m_height,
                   m_width * 4, QImage::Format_ARGB32_Premultiplied);
 }
@@ -122,14 +122,14 @@ QImage DesktopSharedCanvas::frontImage() const
 // 截断 32 位（DLL 侧 (HWND)(INT_PTR) 符号扩展还原，微软官方惯例）
 void DesktopSharedCanvas::setHostWindow(HWND hwnd)
 {
-    writeHeaderInt(POPTOOLS_HDR_HOSTWND, static_cast<LONG>(reinterpret_cast<LONG_PTR>(hwnd)));
+    writeHeaderInt(GOODYBOX_HDR_HOSTWND, static_cast<LONG>(reinterpret_cast<LONG_PTR>(hwnd)));
 }
 
 void DesktopSharedCanvas::setSlotRect(int slot, const QRect &r)
 {
     if (slot < 0 || slot >= kMaxSlots)
         return;
-    const int base = POPTOOLS_HDR_SLOTRECT0 + slot * 16;
+    const int base = GOODYBOX_HDR_SLOTRECT0 + slot * 16;
     writeHeaderInt(base + 0, r.left());
     writeHeaderInt(base + 4, r.top());
     writeHeaderInt(base + 8, r.left() + r.width()); // C# Rectangle.Right = X+Width
@@ -140,11 +140,11 @@ void DesktopSharedCanvas::markReady()
 {
     if (!m_view)
         return;
-    const LONG seq = readHeaderInt(POPTOOLS_HDR_SEQ);
+    const LONG seq = readHeaderInt(GOODYBOX_HDR_SEQ);
     // 先 seq++ 后 ready=1 的写序：读端可凭「ready 置位时 seq 必为新值」判定帧完整；
     // 当前 DLL 读端只看 ready，seq 备将来版本/诊断用
-    writeHeaderInt(POPTOOLS_HDR_SEQ, seq + 1);
-    writeHeaderInt(POPTOOLS_HDR_READY, 1);
+    writeHeaderInt(GOODYBOX_HDR_SEQ, seq + 1);
+    writeHeaderInt(GOODYBOX_HDR_READY, 1);
 }
 
 // v4 双缓冲原子发布：整帧写入后台帧区后原子翻转 frameIndex——explorer 擦除侧按
@@ -157,7 +157,7 @@ void DesktopSharedCanvas::publishFrame(const QImage &frame, const QRect &dirty)
         return;
     if (frame.size() != m_image.size() || frame.format() != m_image.format())
         return;
-    void *const back = frameBits(int(readHeaderInt(POPTOOLS_HDR_FRAMEINDEX) & 1) ^ 1);
+    void *const back = frameBits(int(readHeaderInt(GOODYBOX_HDR_FRAMEINDEX) & 1) ^ 1);
     const int stride = m_image.bytesPerLine();
     if (frame.bytesPerLine() == stride) {
         memcpy(back, frame.constBits(), static_cast<size_t>(stride) * m_image.height());
@@ -165,7 +165,7 @@ void DesktopSharedCanvas::publishFrame(const QImage &frame, const QRect &dirty)
         for (int y = 0; y < m_image.height(); ++y)
             memcpy(static_cast<BYTE *>(back) + y * stride, frame.constScanLine(y), stride);
     }
-    writeHeaderInt(POPTOOLS_HDR_FRAMEINDEX, int(readHeaderInt(POPTOOLS_HDR_FRAMEINDEX) & 1) ^ 1);
+    writeHeaderInt(GOODYBOX_HDR_FRAMEINDEX, int(readHeaderInt(GOODYBOX_HDR_FRAMEINDEX) & 1) ^ 1);
 }
 
-} // namespace poptools
+} // namespace goodybox

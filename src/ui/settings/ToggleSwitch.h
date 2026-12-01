@@ -3,7 +3,7 @@
 #include <QAbstractButton>
 #include <QVariantAnimation>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Win11 Fluent 开关（ToggleSwitch）：胶囊滑块式切换控件。
@@ -34,4 +34,4 @@ private:
     bool m_hover = false;
 };
 
-} // namespace poptools
+} // namespace goodybox

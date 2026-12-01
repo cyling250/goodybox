@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace poptools {
+namespace goodybox {
 
 // 记录画布尺寸与 DPR（字号 px 折算、图标缩放、壁纸 provider 同尺寸基准）
 BoxRenderer::BoxRenderer(int width, int height, qreal dpr)
@@ -303,4 +303,4 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
     return layout;
 }
 
-} // namespace poptools
+} // namespace goodybox

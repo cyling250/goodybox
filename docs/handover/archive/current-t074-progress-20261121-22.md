@@ -9,15 +9,15 @@
   给他套个壳」，不做内核语义重写）；全系统插件化=「桌面端智能管家，其余皆插件」；
   界面载体 WebView2 嵌真 dsh 前端；**管家职责收敛**（2026-11-21 三拍板）：日报/月报
   →dsh 原生定时任务（C++ 聚合器留作 MCP 工具后端、定时触发撤）、旧记忆→整理并入
-  dsh 全局指令（一次性迁移）、窗口→原生标题栏+sidecar 常驻（PopTools 开着就在后台，
+  dsh 全局指令（一次性迁移）、窗口→原生标题栏+sidecar 常驻（GoodyBox 开着就在后台，
   弹出即用无"点了才启动"，PoC 包装边框撤掉）；API Key 由用户提供，写入本机
-  PopTools.ini [dsh]（DshRuntime 经启动环境注入 DEEPSEEK_API_KEY——dsh 官方
+  GoodyBox.ini [dsh]（DshRuntime 经启动环境注入 DEEPSEEK_API_KEY——dsh 官方
   sidecar 供 Key 路径），不入仓库
 - M0 三文档落盘：需求单 requirements/20261121-dsh-full-port.md + 盘点报告
   docs/design/20261121-dsh-inventory-report.md（96 万行/190 包/Cordis 2.9k/事件词表
   63 型/session-controller API 全列）+ 蓝图 docs/design/20261121-dsh-port-blueprint.md
 - **定案**：sidecar 原样移植——dsh 自家桌面形态就是 Electron 壳跑 `dsh web` profile，
-  PopTools 用 Qt 壳等价替换：npm @deepseek-ai/dsh（Node>=24.9 sidecar）+ WebView2
+  GoodyBox 用 Qt 壳等价替换：npm @deepseek-ai/dsh（Node>=24.9 sidecar）+ WebView2
   加载 localhost:3080；桥接面唯一=MCP 能力桥/进程生命周期/展示路由；分期 M1 壳与
   运行时→M2 MCP 能力桥→M3 产品融合→M4 全系统插件化；回退=核心契约层五件套
   C++ 语义移植（报告 f 节矩阵，≈1.5-2 万行）
@@ -28,17 +28,17 @@
   stdout 解析「dsh web: <url>」启动行即进程级 token 登录态）+ dsh_poc 验证窗
 - **M1 融合批已落码（21:40，未提交）**：①新 DshWindow（原生标题栏+WebView2 填满+
   状态覆盖层，关闭=hide 回后台不杀服务，几何记忆 dsh/windowGeometry）常驻语义=
-  GoodyModule init 即 configure+start（PopTools 存续期 sidecar 一直在）+ WebView2Host
+  GoodyModule init 即 configure+start（GoodyBox 存续期 sidecar 一直在）+ WebView2Host
   增 initialize() 预热②GoodyModule 切路由：openChat/悬浮球/热键/设置页全走 DshWindow，
   呼吸光效=sidecar Starting 态；旧 GoodyWindow 回合链保留编译但 m_window 恒空（域删除
   与测试手术下批）；DailyRecordJob/MonthlyRecordJob 保留为工具后端，心跳/22:00/启动
   补账撤（goodySummariesChanged 心跳信号不再发）③设置页 Goody 组清到最小（悬浮球+
   打开入口，模型/权限/总结交 dsh 自身设置页；commitSettings/instantControls 同步收窄，
-  Settings 新增 dshApiKey/dshWindowGeometry）④CMake：poptools_ui_dsh 正式入 ui 聚合
-  （poptools_core PUBLIC）+goody 模块链接+PopTools POST_BUILD 部署 WebView2Loader.dll，
+  Settings 新增 dshApiKey/dshWindowGeometry）④CMake：goodybox_ui_dsh 正式入 ui 聚合
+  （goodybox_core PUBLIC）+goody 模块链接+GoodyBox POST_BUILD 部署 WebView2Loader.dll，
   dsh_poc 留根 CMake gated
 - 侧车冒烟通过：`--dump-config` 出装配树；真启动 stdout 单行出 URL；DSH_HOME 指向
-  %LOCALAPPDATA%/PopTools/dsh-home 生效；融合批构建 0 编译警告+ctest 99 绿；新版
+  %LOCALAPPDATA%/GoodyBox/dsh-home 生效；融合批构建 0 编译警告+ctest 99 绿；新版
   已拉起（node.exe 常驻实证）待目测：悬浮球/Ctrl+Alt+G → dsh 窗直达 → 真对话
 - 坑（当场修）：SDK 10 的 interface 宏在 combaseapi.h 被 WIN32_LEAN_AND_MEAN 排除
   → 显式 include objbase.h；ICoreWebView2 取 URI 是 get_Source 非 get_Uri；
@@ -46,7 +46,7 @@
 - 黑框根修（P-072）：隐藏期预建原生子窗 Qt 永不同步几何/可见性——WebView2 原生
   初始化推迟到首次 openWindow 后（openWindow show→initialize；showEvent 补
   applyBounds；controller put_IsVisible(TRUE)）；嵌入层文件级调试日志暂留
-  （%LOCALAPPDATA%/PopTools/webview2_debug.log）；日志实证 rc=1080×720
+  （%LOCALAPPDATA%/GoodyBox/webview2_debug.log）；日志实证 rc=1080×720
   visible=yes + dsh 页导航完成，构建 0 编译警告
 - **删除批已收口（bc9abb9 融合批用户目测通过后 → 8270ab3）**：src/core/assistant 全域
   退役（15 类）+ ui/goody 六件退役（悬浮球保留）+ ToolRegistry 共享链拆除
@@ -65,7 +65,7 @@
   端到端（node→mcp-manager→子进程存活）双实证
 - 坑：P-073（dsh-home 双层路径漏算，P-067 同款——调试 home 与产品 home 分叉，
   配置不生效；孤儿测试 home 已清，教训：dsh-home 调试一律走产品
-  AppLocalDataLocation=PopTools/PopTools 双层口径）
+  AppLocalDataLocation=GoodyBox/GoodyBox 双层口径）
 - **M2.5 全功能交底已收口（595aa07，2026-11-22）**：McpToolsDomain 域工具 16 件
   （日历日程读写+五项显示设置 / 活动监控设置 / 收纳盒 catalog+add+remove /
   翻译 translate_text / system_info+settings / digest_list+digest_search 上下文

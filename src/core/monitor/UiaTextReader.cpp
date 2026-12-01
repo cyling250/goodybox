@@ -12,7 +12,7 @@
 #include <uiautomationclient.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Worker：COM STA + IUIAutomation 会话常驻 worker 线程
@@ -66,7 +66,7 @@ public slots:
     }
 
 signals:
-    void readFinished(const poptools::UiaTextReader::Result &result);
+    void readFinished(const goodybox::UiaTextReader::Result &result);
 
 private:
 #ifdef Q_OS_WIN
@@ -302,8 +302,8 @@ private:
 UiaTextReader::UiaTextReader(QObject *parent)
     : QObject(parent)
 {
-    qRegisterMetaType<poptools::UiaTextReader::Result>(
-        "poptools::UiaTextReader::Result");
+    qRegisterMetaType<goodybox::UiaTextReader::Result>(
+        "goodybox::UiaTextReader::Result");
     // 无 parent：moveToThread 对带 parent 对象静默失败（P-025），
     // 整套 COM/UIA 取文会滞留 GUI 线程执行
     m_worker = new Worker();
@@ -365,6 +365,6 @@ QString UiaTextReader::normalize(const QString &raw)
     return s;
 }
 
-} // namespace poptools
+} // namespace goodybox
 
 #include "UiaTextReader.moc"

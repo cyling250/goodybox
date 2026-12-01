@@ -12,7 +12,7 @@
 
 #include "ToolBar.h"
 
-namespace poptools
+namespace goodybox
 {
 
     void TextEditingController::init(QWidget *parent)
@@ -407,4 +407,4 @@ namespace poptools
                          QSizeF(qMax(box.width(), 8.0), qMax(box.height(), 8.0)));
     }
 
-} // namespace poptools
+} // namespace goodybox

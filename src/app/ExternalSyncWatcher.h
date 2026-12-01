@@ -4,13 +4,13 @@
 
 class QFileSystemWatcher;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // ExternalSyncWatcher：跨进程生效协议（T-074 M2.5）。
 //
-// goodybox_mcp_server（dsh 拉起的独立进程）代表 agent 改写 PopTools 的
-// 数据文件（PopTools.ini / calendar.json / boxes.json）后，在数据目录
+// goodybox_mcp_server（dsh 拉起的独立进程）代表 agent 改写 GoodyBox 的
+// 数据文件（GoodyBox.ini / calendar.json / boxes.json）后，在数据目录
 // touch 对应的 dirty 标记文件；本 watcher 监听数据目录，按文件名分发：
 //   settings.dirty → Settings::syncExternal() + notifySettingsChanged 广播
 //                    （各模块经既有 onSettingsChanged 路径重应用）
@@ -35,4 +35,4 @@ private:
     void onDataChanged(const QString &path);
 };
 
-} // namespace poptools
+} // namespace goodybox

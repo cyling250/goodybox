@@ -13,7 +13,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 // 装配：读仓库 → 逐盒建面板注册宿主 → 1.5s 延迟拉值守（重活后置，与日历同纪律）；
 // 贡献托盘「收纳盒管理」「显示·隐藏收纳盒」
@@ -177,4 +177,4 @@ BoxPanel *BoxModule::panelFor(const QString &boxId) const
     return nullptr;
 }
 
-} // namespace poptools
+} // namespace goodybox

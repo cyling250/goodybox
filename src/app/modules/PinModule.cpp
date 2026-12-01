@@ -18,7 +18,7 @@
 #include "core/translation/Translator.h"
 #include "ui/pin/PinWindow.h"
 
-namespace poptools {
+namespace goodybox {
 
 // 仅作 QObject 接线中枢；无常驻运行期对象（贴图窗口按次建、随关随销）
 PinModule::PinModule(QObject *parent)
@@ -175,4 +175,4 @@ void PinModule::onTranslateFinished(bool ok, const QString &result, const QStrin
     }
 }
 
-} // namespace poptools
+} // namespace goodybox

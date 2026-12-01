@@ -17,7 +17,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 // 监视节拍（worker 主循环）：400ms 拉增量在「实时」与 CPU 空转间取中
@@ -39,8 +39,8 @@ SearchEngine::SearchEngine(QObject *parent)
 {
     // 跨线程队列信号参数（QVector<FileSearchResult>）的元类型注册：
     // moc 已从信号签名自动登记，这里显式兜底一次防 queued 投递类型缺失
-    qRegisterMetaType<QVector<poptools::FileSearchResult>>(
-        "QVector<poptools::FileSearchResult>");
+    qRegisterMetaType<QVector<goodybox::FileSearchResult>>(
+        "QVector<goodybox::FileSearchResult>");
 }
 
 SearchEngine::~SearchEngine()
@@ -471,4 +471,4 @@ void SearchEngine::runSearch(const QString &queryText, quint64 jobId, int limit)
     emit searchFinished(jobId, merged, total, timer.elapsed(), sizeTruncated);
 }
 
-} // namespace poptools
+} // namespace goodybox

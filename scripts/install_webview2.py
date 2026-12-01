@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """下载 WebView2 loader SDK（NuGet Microsoft.Web.WebView2）到 tools/webview2/。
 
-用途：T-074 dsh 嵌入 M1——只取头文件与 x64 loader DLL，供 poptools_ui_dsh 编译
+用途：T-074 dsh 嵌入 M1——只取头文件与 x64 loader DLL，供 goodybox_ui_dsh 编译
 （C++ 侧经 QLibrary 动态加载 WebView2Loader.dll，免 .lib/CRT 匹配问题）。
 幂等：tools/webview2/.installed-version 存在则跳过（--force 重装）。
 用法：python scripts/install_webview2.py [--version <x.y.z>] [--force]

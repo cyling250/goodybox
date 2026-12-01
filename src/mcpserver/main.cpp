@@ -1,15 +1,15 @@
 // ============================================================
-// goodybox_mcp_server：PopTools MCP 能力桥服务器（T-074 M2）。
+// goodybox_mcp_server：GoodyBox MCP 能力桥服务器（T-074 M2）。
 //
 // 形态：MCP stdio 服务器（newline-delimited JSON-RPC 2.0）——由 dsh 的
 // mcp-manager 作为子进程拉起（profiles/web/cordis.patch.yml 配置 command），
 // 桌面能力以工具面暴露给 dsh agent：
-//   poptools_activity_daily      活动监控日志读取（日报/「今天干了什么」取数）
-//   poptools_write/read_daily_digest     日报落盘/读取（dsh/daily 约定路径，
+//   goodybox_activity_daily      活动监控日志读取（日报/「今天干了什么」取数）
+//   goodybox_write/read_daily_digest     日报落盘/读取（dsh/daily 约定路径，
 //                                桌面日历摘要链路续命）
-//   poptools_write/read_monthly_digest   月报落盘/读取（dsh/monthly）
-//   poptools_capture_screenshot  整虚拟桌面截图（PNG 落临时目录）
-//   poptools_ocr_image           RapidOCR 离线识别（图片路径 → 文本）
+//   goodybox_write/read_monthly_digest   月报落盘/读取（dsh/monthly）
+//   goodybox_capture_screenshot  整虚拟桌面截图（PNG 落临时目录）
+//   goodybox_ocr_image           RapidOCR 离线识别（图片路径 → 文本）
 //
 // 实现纪律：
 //   * 工具本体在 McpTools（纯函数可单测），本文件只做 MCP 框架 + OCR 异步；
@@ -63,7 +63,7 @@ void sendError(const QJsonValue &id, int code, const QString &message)
     writeLine(QJsonDocument(r).toJson(QJsonDocument::Compact));
 }
 
-QJsonObject wrapPayload(const poptools::McpToolResult &result, bool *isError)
+QJsonObject wrapPayload(const goodybox::McpToolResult &result, bool *isError)
 {
     *isError = result.isError;
     return result.payload;
@@ -73,46 +73,46 @@ QJsonObject wrapPayload(const poptools::McpToolResult &result, bool *isError)
 
 int main(int argc, char *argv[])
 {
-    // QGuiApplication（非 Core）：poptools_capture_screenshot 需要 QScreen；
-    // 应用名与主程序同口径（AppLocalDataLocation = %LOCALAPPDATA%/PopTools/PopTools）
+    // QGuiApplication（非 Core）：goodybox_capture_screenshot 需要 QScreen；
+    // 应用名与主程序同口径（AppLocalDataLocation = %LOCALAPPDATA%/GoodyBox/GoodyBox）
     QGuiApplication app(argc, argv);
-    QCoreApplication::setApplicationName(QStringLiteral("PopTools"));
-    QCoreApplication::setOrganizationName(QStringLiteral("PopTools"));
+    QCoreApplication::setApplicationName(QStringLiteral("GoodyBox"));
+    QCoreApplication::setOrganizationName(QStringLiteral("GoodyBox"));
 
-    poptools::RapidOcrService ocr(&app);
+    goodybox::RapidOcrService ocr(&app);
     std::atomic<bool> closed{false};
 
     // 工具分发（tools/call）：纯文件工具走 McpTools 同步实现，OCR 走异步等待
     auto dispatchTool = [&](const QString &name, const QJsonObject &args,
                             bool *isError) -> QJsonObject {
-        using namespace poptools;
+        using namespace goodybox;
         const QString dataRoot = Paths::dataRoot();
         *isError = false;
         // M2.5 域工具优先（日历/活动设置/收纳盒/翻译/系统/上下文管理）
         {
-            poptools::McpToolResult domainResult;
+            goodybox::McpToolResult domainResult;
             if (runDomainTool(Paths::monitorDir(), dataRoot, name, args,
                               &domainResult))
                 return wrapPayload(domainResult, isError);
         }
-        if (name == QLatin1String("poptools_activity_daily"))
+        if (name == QLatin1String("goodybox_activity_daily"))
             return wrapPayload(runActivityDaily(Paths::monitorDir(), args), isError);
-        if (name == QLatin1String("poptools_write_daily_digest"))
+        if (name == QLatin1String("goodybox_write_daily_digest"))
             return wrapPayload(
                 runWriteDailyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("poptools_read_daily_digest"))
+        if (name == QLatin1String("goodybox_read_daily_digest"))
             return wrapPayload(
                 runReadDailyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("poptools_write_monthly_digest"))
+        if (name == QLatin1String("goodybox_write_monthly_digest"))
             return wrapPayload(
                 runWriteMonthlyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("poptools_read_monthly_digest"))
+        if (name == QLatin1String("goodybox_read_monthly_digest"))
             return wrapPayload(
                 runReadMonthlyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("poptools_capture_screenshot"))
+        if (name == QLatin1String("goodybox_capture_screenshot"))
             return wrapPayload(runCaptureScreenshot(args), isError);
 
-        if (name == QLatin1String("poptools_ocr_image")) {
+        if (name == QLatin1String("goodybox_ocr_image")) {
             const QString path = args.value(QStringLiteral("image_path")).toString();
             QImage image(path);
             if (image.isNull())
@@ -122,7 +122,7 @@ int main(int argc, char *argv[])
                 return QJsonObject{{"ok", false},
                                    {"error",
                                     QStringLiteral("OCR 引擎不可用（RapidOCR-json 缺失）")}};
-            QVector<poptools::OcrBox> boxes;
+            QVector<goodybox::OcrBox> boxes;
             QString failure;
             bool timedOut = false;
             QEventLoop loop;
@@ -130,8 +130,8 @@ int main(int argc, char *argv[])
                 timedOut = true; // 触发即置标志：超时不能伪装成「识别成功但无文字」
                 loop.quit();
             });
-            QObject::connect(&ocr, &poptools::RapidOcrService::ocrBoxesFinished, &loop,
-                             [&](bool ok, const QVector<poptools::OcrBox> &b,
+            QObject::connect(&ocr, &goodybox::RapidOcrService::ocrBoxesFinished, &loop,
+                             [&](bool ok, const QVector<goodybox::OcrBox> &b,
                                  const QString &err) {
                                  boxes = b;
                                  failure = err;
@@ -146,7 +146,7 @@ int main(int argc, char *argv[])
             }
             if (!failure.isEmpty())
                 return QJsonObject{{"ok", false}, {"error", failure}};
-            poptools::sortOcrBoxesReadingOrder(boxes);
+            goodybox::sortOcrBoxesReadingOrder(boxes);
             QStringList lines;
             for (const auto &box : boxes)
                 lines << box.text;
@@ -184,7 +184,7 @@ int main(int argc, char *argv[])
                                                         : requested},
                                    {"capabilities", QJsonObject{{"tools", QJsonObject{}}}},
                                    {"serverInfo",
-                                    QJsonObject{{"name", QStringLiteral("poptools")},
+                                    QJsonObject{{"name", QStringLiteral("goodybox")},
                                                 {"version", QStringLiteral("1.0.0")}}}});
             return;
         }
@@ -195,8 +195,8 @@ int main(int argc, char *argv[])
             return;
         }
         if (method == QLatin1String("tools/list")) {
-            QJsonArray tools = poptools::mcpToolDescriptors();
-            const QJsonArray domain = poptools::domainToolDescriptors();
+            QJsonArray tools = goodybox::mcpToolDescriptors();
+            const QJsonArray domain = goodybox::domainToolDescriptors();
             for (const QJsonValue &t : domain)
                 tools.append(t);
             sendResult(id, QJsonObject{{"tools", tools}});
@@ -207,7 +207,7 @@ int main(int argc, char *argv[])
             const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
             bool isError = false;
             // 心跳：协议身份写入，绑定 agent 工具调用（与 dispatchTool 同口径）
-            poptools::touchMcpHeartbeat(poptools::Paths::dataRoot());
+            goodybox::touchMcpHeartbeat(goodybox::Paths::dataRoot());
             const QJsonObject payload = dispatchTool(name, args, &isError);
             // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
             QJsonObject contentBlock;

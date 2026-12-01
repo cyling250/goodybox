@@ -1,19 +1,19 @@
 #include "QrScanner.h"
 
-#ifdef POPTOOLS_HAVE_ZXING
+#ifdef GOODYBOX_HAVE_ZXING
 // zxing-cpp 2.2.x：公共头文件平铺在 core/src（2.3+ 才有 ZXing/ 子目录）
 #include <BarcodeFormat.h>
 #include <DecodeHints.h>
 #include <ReadBarcode.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace qr {
 
 bool available()
 {
-#ifdef POPTOOLS_HAVE_ZXING
+#ifdef GOODYBOX_HAVE_ZXING
     return true;
 #else
     return false;
@@ -23,7 +23,7 @@ bool available()
 QStringList scan(const QImage &image)
 {
     QStringList out;
-#ifdef POPTOOLS_HAVE_ZXING
+#ifdef GOODYBOX_HAVE_ZXING
     if (image.isNull())
         return out;
     // zxing ImageView 按内存字节序取像素：QImage::Format_ARGB32 的字节布局为
@@ -52,4 +52,4 @@ QStringList scan(const QImage &image)
 
 } // namespace qr
 
-} // namespace poptools
+} // namespace goodybox

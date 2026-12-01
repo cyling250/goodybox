@@ -5,7 +5,7 @@
 #include <QStyleHints>
 #include <QtGlobal>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 截图覆盖层绘制语义色（paintEvent 直绘用）——本文件仅余此独立语义色
@@ -35,4 +35,4 @@ inline bool systemSchemeDark()
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
 
-} // namespace poptools
+} // namespace goodybox

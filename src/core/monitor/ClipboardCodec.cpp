@@ -3,7 +3,7 @@
 #include <QCryptographicHash>
 #include <QJsonArray>
 
-namespace poptools {
+namespace goodybox {
 
 namespace ClipboardCodec {
 
@@ -236,4 +236,4 @@ ClipboardDeduper::Outcome ClipboardDeduper::flush()
 
 } // namespace ClipboardCodec
 
-} // namespace poptools
+} // namespace goodybox

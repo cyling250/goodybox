@@ -3,7 +3,7 @@
 #include <QString>
 #include <QtGlobal>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 热键显示名：VK + 修饰键 → "Ctrl+Alt+Shift+X" / "F1" 等人类可读文案。
@@ -61,4 +61,4 @@ inline QString hotKeyDisplayName(quint32 vk, quint32 modifiers = 0)
     return prefix + key;
 }
 
-} // namespace poptools
+} // namespace goodybox

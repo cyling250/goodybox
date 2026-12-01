@@ -3,7 +3,7 @@
 #include <QObject>
 #include <functional>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 输入法上屏检测：判断"刚发生了一次中文候选上屏"。
@@ -48,4 +48,4 @@ private:
     qint64 m_letterAtMs = 0; // 最近一次字母键按下时刻
 };
 
-} // namespace poptools
+} // namespace goodybox

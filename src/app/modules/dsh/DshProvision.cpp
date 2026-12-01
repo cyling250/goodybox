@@ -27,24 +27,16 @@
 #include <tlhelp32.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
-// ---- 模板常量区（D4：模板唯一归属地，升级只改这里；「由 PopTools 维护」
+// ---- 模板常量区（D4：模板唯一归属地，升级只改这里；「由 GoodyBox 维护」
 //      标记串被基线首行与托管检测共用，原两处人肉对应已收口）----
 
 const QString &kManagedMark()
 {
     static const QString kMark = QStringLiteral("由 GoodyBox 维护");
-    return kMark;
-}
-
-// 旧品牌托管标记（PopTools 时代写入的 AGENTS.md）：改名后检测须兼容——
-// 旧标记文件同样视为托管，否则会被误判成用户文件而永远不刷新
-const QString &kManagedMarkLegacy()
-{
-    static const QString kMark = QStringLiteral("由 PopTools 维护");
     return kMark;
 }
 
@@ -58,13 +50,13 @@ QString agentsBaselineText()
         "刷新；要手工修改请先删除本行标记）\n"
         "\n"
         "你是 DeepSeek Harness 管家，运行在用户的 Windows 桌面上，经 GoodyBox 的\n"
-        "MCP 工具集（poptools）感知与操作本机。\n"
+        "MCP 工具集（goodybox）感知与操作本机。\n"
         "\n"
         "## 能力与数据约定\n"
         "- 活动数据：活动监控开启时，键入文本、窗口时间线、剪贴板流按天存本地，\n"
-        "  用 poptools_activity_daily 按需查询；密码与高熵敏感串已打码。\n"
+        "  用 goodybox_activity_daily 按需查询；密码与高熵敏感串已打码。\n"
         "- 日报/月报：归纳「本日工作记录/月报」时，先取活动数据，再经\n"
-        "  poptools_write_daily_digest / poptools_write_monthly_digest 写入约定\n"
+        "  goodybox_write_daily_digest / goodybox_write_monthly_digest 写入约定\n"
         "  路径——日：dsh/daily/YYYY-MM-DD.md，月：dsh/monthly/YYYY-MM.md\n"
         "  （桌面日历按此约定显示「有记录」标识与摘要入口）。\n"
         "- 其余桌面工具：日历日程、桌面收纳盒、截图历史（近 30 天 OCR 标注）、\n"
@@ -76,7 +68,7 @@ QString agentsBaselineText()
         "- 月报只记录本日之前的内容，绝不把本日写进当月月报（本日的记录由\n"
         "  每小时归纳任务负责）。月报探查任务每天 4:00 补收缺漏；你在一天中\n"
         "  第一次被唤起时若发现当月月报缺了本日之前的日报要点，也顺手补上。\n"
-        "- 待办（桌面日历代办）经 poptools_todo_* 工具增删改查；待办自动管理\n"
+        "- 待办（桌面日历代办）经 goodybox_todo_* 工具增删改查；待办自动管理\n"
         "  任务每小时运行（可在 GoodyBox 设置页开关），代写代办宁少勿滥、\n"
         "  只动有证据的条目，日期自行推断。\n"
         "- 每条代办标题严格压缩到 10 个汉字以内——超长的先归纳压缩再写入，\n"
@@ -96,61 +88,61 @@ const QStringList &schedulePromptVersions()
     static const QStringList kVersions = {
         // v1：初版（仅日报三步，T-083 种子）
         QStringLiteral(
-            "这是 PopTools 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+            "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报。\n"
             "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
             "增量修订），不存在才新建；禁止改名或另存副本。完成后用一句话说明\n"
             "本次增量即可，不要提问。"),
         // v2：追加月报滚动（P2-1，2026-11-30）
         QStringLiteral(
-            "这是 PopTools 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+            "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+            "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报。\n"
             "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
             "增量修订），不存在才新建；禁止改名或另存副本。\n"
             "4) 月报滚动：写完日报后，若今日为月末窗口（本月 ≥28 日）或当月月报\n"
-            "落后于日报超 7 天，调 poptools_read_monthly_digest 读当月月报、调\n"
-            "poptools_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
+            "落后于日报超 7 天，调 goodybox_read_monthly_digest 读当月月报、调\n"
+            "goodybox_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
             "并入，同样单文件增量）；两项条件都不满足则跳过本步。\n"
             "完成后用一句话说明本次增量即可，不要提问。"),
         // v3：品牌改名 GoodyBox（2026-11-30）；prompt 版本化比对基准逐字节保留
         QStringLiteral(
             "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报。\n"
+            "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报。\n"
             "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
             "增量修订），不存在才新建；禁止改名或另存副本。\n"
             "4) 月报滚动：写完日报后，若今日为月末窗口（本月 ≥28 日）或当月月报\n"
-            "落后于日报超 7 天，调 poptools_read_monthly_digest 读当月月报、调\n"
-            "poptools_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
+            "落后于日报超 7 天，调 goodybox_read_monthly_digest 读当月月报、调\n"
+            "goodybox_write_monthly_digest 滚动更新当月月报（把本月日报要点增量\n"
             "并入，同样单文件增量）；两项条件都不满足则跳过本步。\n"
             "完成后用一句话说明本次增量即可，不要提问。"),
         // v4：T-089（2026-11-30 用户裁决）全天每小时 + 只做本日记录——
         // 月报职责移交月报探查任务（本任务不再碰月报）；本小时无数据空转跳过
         QStringLiteral(
             "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报——\n"
+            "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报——\n"
             "   本任务每小时执行一次，每次都是对本日记录的增量更新（保留原有\n"
             "   条目，把最新的键入与活动补充进去）。\n"
             "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
             "增量修订），不存在才新建；禁止改名或另存副本。本小时没有新活动\n"
             "数据时只回一句「本小时无新增活动」，不要改写文件。\n"
             "完成后用一句话说明本次增量即可，不要提问。"),
-        // v5：T-098（2026-12-01 用户指示）每次任务新建会话关联 PopTools 默认
+        // v5：T-098（2026-12-01 用户指示）每次任务新建会话关联 GoodyBox 默认
         // 工作区、跑完即删会话——把常驻上下文压到最低
         QStringLiteral(
             "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-            "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
+            "0) 新建一个空白会话并关联 GoodyBox 默认工作区，在本会话内执行下述\n"
             "   全部步骤（不要接着旧会话继续）；\n"
-            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报——\n"
+            "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报——\n"
             "   本任务每小时执行一次，每次都是对本日记录的增量更新（保留原有\n"
             "   条目，把最新的键入与活动补充进去）。\n"
             "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
@@ -159,14 +151,14 @@ const QStringList &schedulePromptVersions()
             "完成后用一句话说明本次增量，然后删除本会话（降低上下文占用），\n"
             "不要提问。"),
         // v6：T-099（2026-12-01 用户查证裁决）target 改 new——每次投递由桌面
-        // 端新建全新会话并按 create.cwd 关联 PopTools 默认工作区，投递天然落
+        // 端新建全新会话并按 create.cwd 关联 GoodyBox 默认工作区，投递天然落
         // 在新会话里，v5 的 step-0「新建会话」补丁撤除（再建反而多生一层）；
         // 「跑完删除本会话」保留
         QStringLiteral(
             "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-            "1) 调 poptools_activity_daily 取今天（当地时间）的活动数据；\n"
-            "2) 调 poptools_read_daily_digest 读今天已有的日报（如有）；\n"
-            "3) 合并归纳后调 poptools_write_daily_digest 写回今天日期的日报——\n"
+            "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+            "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+            "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报——\n"
             "   本任务每小时执行一次，每次都是对本日记录的增量更新（保留原有\n"
             "   条目，把最新的键入与活动补充进去）。\n"
             "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、\n"
@@ -188,24 +180,24 @@ const QStringList &monthlyProbePromptVersions()
         // 只记录本日之前；每小时任务不再碰月报）
         QStringLiteral(
             "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
-            "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
-            "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+            "1) 调 goodybox_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+            "2) 调 goodybox_read_monthly_digest 读当月月报，对照检查是否收录了\n"
             "   本日之前每个有日报的日子的要点；\n"
-            "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest，\n"
+            "3) 有缺漏就把缺的日报要点增量并入当月月报（goodybox_write_monthly_digest，\n"
             "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
             "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
             "记录由每小时归纳任务负责。\n"
             "完成后用一句话说明结果即可，不要提问。"),
-        // v2：T-098（2026-12-01 用户指示）新建会话关联 PopTools 默认工作区、
+        // v2：T-098（2026-12-01 用户指示）新建会话关联 GoodyBox 默认工作区、
         // 跑完删除会话
         QStringLiteral(
             "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
-            "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
+            "0) 新建一个空白会话并关联 GoodyBox 默认工作区，在本会话内执行下述\n"
             "   全部步骤（不要接着旧会话继续）；\n"
-            "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
-            "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+            "1) 调 goodybox_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+            "2) 调 goodybox_read_monthly_digest 读当月月报，对照检查是否收录了\n"
             "   本日之前每个有日报的日子的要点；\n"
-            "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest，\n"
+            "3) 有缺漏就把缺的日报要点增量并入当月月报（goodybox_write_monthly_digest，\n"
             "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
             "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
             "记录由每小时归纳任务负责。\n"
@@ -214,10 +206,10 @@ const QStringList &monthlyProbePromptVersions()
         // v2 的 step-0 补丁，语义同日报 v6；「跑完删除本会话」保留
         QStringLiteral(
             "这是 GoodyBox 预置的月报探查任务（每天 4:00）。请：\n"
-            "1) 调 poptools_digest_list 列出本月本日之前的全部日报与当月月报；\n"
-            "2) 调 poptools_read_monthly_digest 读当月月报，对照检查是否收录了\n"
+            "1) 调 goodybox_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+            "2) 调 goodybox_read_monthly_digest 读当月月报，对照检查是否收录了\n"
             "   本日之前每个有日报的日子的要点；\n"
-            "3) 有缺漏就把缺的日报要点增量并入当月月报（poptools_write_monthly_digest,\n"
+            "3) 有缺漏就把缺的日报要点增量并入当月月报（goodybox_write_monthly_digest,\n"
             "   单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
             "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的\n"
             "记录由每小时归纳任务负责。\n"
@@ -243,13 +235,13 @@ const QStringList &todoPromptVersions()
         // 原文恢复升级链（原文取自 8de1fbc，逐字不动）
         QStringLiteral(
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_read_daily_digest\n"
             "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
-            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
-            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "2) 调 goodybox_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 goodybox_todo_add 写入（自行推断它是某年某月某日\n"
             "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
-            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
-            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "   time 当全天代办）；记录显示已经做掉的用 goodybox_todo_complete 标记\n"
+            "   完成；已作废或写错的用 goodybox_todo_edit / goodybox_todo_delete 修正。\n"
             "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
             "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
             "5 条；本小时没有可动的就只回一句「无代办变化」，不要提问。"),
@@ -257,13 +249,13 @@ const QStringList &todoPromptVersions()
         // 真实种子见 v0）
         QStringLiteral(
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_read_daily_digest\n"
             "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
-            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
-            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "2) 调 goodybox_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 goodybox_todo_add 写入（自行推断它是某年某月某日\n"
             "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
-            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
-            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "   time 当全天代办）；记录显示已经做掉的用 goodybox_todo_complete 标记\n"
+            "   完成；已作废或写错的用 goodybox_todo_edit / goodybox_todo_delete 修正。\n"
             "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
             "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
             "5 条；每条代办内容严格压缩到 25 个汉字以内，超长的先归纳压缩再写入\n"
@@ -273,31 +265,31 @@ const QStringList &todoPromptVersions()
         // todo_add/edit 增参、AGENTS.md 基线同批改口径
         QStringLiteral(
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_read_daily_digest\n"
             "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
-            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
-            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "2) 调 goodybox_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 goodybox_todo_add 写入（自行推断它是某年某月某日\n"
             "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
-            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
-            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "   time 当全天代办）；记录显示已经做掉的用 goodybox_todo_complete 标记\n"
+            "   完成；已作废或写错的用 goodybox_todo_edit / goodybox_todo_delete 修正。\n"
             "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
             "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
             "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
             "长度，卡片展开可见），超长的先归纳压缩再写标题（硬约束，桌面日历\n"
             "格子空间有限）；本小时没有可动的就只回一句「无代办变化」，不要提问。"),
-        // v3：T-098（2026-12-01 用户指示）每次任务新建会话关联 PopTools 默认
+        // v3：T-098（2026-12-01 用户指示）每次任务新建会话关联 GoodyBox 默认
         // 工作区、跑完即删会话——把常驻上下文压到最低
         QStringLiteral(
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-            "0) 新建一个空白会话并关联 PopTools 默认工作区，在本会话内执行下述\n"
+            "0) 新建一个空白会话并关联 GoodyBox 默认工作区，在本会话内执行下述\n"
             "   全部步骤（不要接着旧会话继续）；\n"
-            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_read_daily_digest\n"
             "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
-            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
-            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "2) 调 goodybox_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 goodybox_todo_add 写入（自行推断它是某年某月某日\n"
             "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
-            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
-            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "   time 当全天代办）；记录显示已经做掉的用 goodybox_todo_complete 标记\n"
+            "   完成；已作废或写错的用 goodybox_todo_edit / goodybox_todo_delete 修正。\n"
             "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
             "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
             "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
@@ -308,13 +300,13 @@ const QStringList &todoPromptVersions()
         // v3 的 step-0 补丁，语义同日报 v6；「跑完删除本会话」保留
         QStringLiteral(
             "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-            "1) 调 poptools_activity_daily 取今天的活动数据、调 poptools_read_daily_digest\n"
+            "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_read_daily_digest\n"
             "   读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
-            "2) 调 poptools_todo_list 看今天起未来 7 天的已有代办；\n"
-            "3) 增删改查：新线索用 poptools_todo_add 写入（自行推断它是某年某月某日\n"
+            "2) 调 goodybox_todo_list 看今天起未来 7 天的已有代办；\n"
+            "3) 增删改查：新线索用 goodybox_todo_add 写入（自行推断它是某年某月某日\n"
             "   要做的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写\n"
-            "   time 当全天代办）；记录显示已经做掉的用 poptools_todo_complete 标记\n"
-            "   完成；已作废或写错的用 poptools_todo_edit / poptools_todo_delete 修正。\n"
+            "   time 当全天代办）；记录显示已经做掉的用 goodybox_todo_complete 标记\n"
+            "   完成；已作废或写错的用 goodybox_todo_edit / goodybox_todo_delete 修正。\n"
             "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），\n"
             "推断不出日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过\n"
             "5 条；每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意\n"
@@ -331,9 +323,9 @@ const QString &todoAutoManagePromptText()
 }
 
 // ---- 托管任务身份常量（T-089）----
-constexpr const char *kDigestTaskId = "poptools-daily-digest";
-constexpr const char *kMonthlyProbeTaskId = "poptools-monthly-probe";
-constexpr const char *kTodoAutoManageTaskId = "poptools-todo-automanage";
+constexpr const char *kDigestTaskId = "goodybox-daily-digest";
+constexpr const char *kMonthlyProbeTaskId = "goodybox-monthly-probe";
+constexpr const char *kTodoAutoManageTaskId = "goodybox-todo-automanage";
 // 日报任务 v4 起全天每小时（旧窗口 0 9-21 * * * 的升级目标）
 constexpr const char *kDigestExpression = "0 * * * *";
 
@@ -403,7 +395,7 @@ void ensureDefaultWorkspaceRegistered()
     }
 }
 
-// 托管任务 target.create.cwd：PopTools 默认工作区目录（T-083 预置的同一
+// 托管任务 target.create.cwd：GoodyBox 默认工作区目录（T-083 预置的同一
 // 目录；ensureDefaultWorkspaceRegistered 在步骤 4 先行 mkpath，此处可解析）
 QString managedTargetCwd()
 {
@@ -415,7 +407,7 @@ QString managedTargetCwd()
 // T-099 托管任务投递目标：new = 每次投递新建全新会话（桌面端 schedule
 // domain v2 target 三态中唯一「每次新会话」语义；new_once 实为「仅首次
 // 新建、其后复用」，T-098 误用致任务首跑后被钉死单会话，见 P-093）；
-// create.cwd 关联 PopTools 默认工作区
+// create.cwd 关联 GoodyBox 默认工作区
 QJsonObject managedTaskTarget()
 {
     return QJsonObject{{QLatin1String("kind"), QStringLiteral("new")},
@@ -817,7 +809,7 @@ void DshProvision::shutdownOurDesktop(const QString &mcpServerPath)
 QString DshProvision::mcpPatchEntry(const QString &exePath)
 {
     return QStringLiteral("- id: mcp-manager\n  config:\n    servers:\n"
-                          "      poptools:\n        transport: stdio\n"
+                          "      goodybox:\n        transport: stdio\n"
                           "        command: \"%1\"\n        args: []\n"
                           "        env: {}\n        cwd: \"\"\n        url: \"\"\n"
                           "        headers: {}\n        enabled: true\n"
@@ -1115,11 +1107,10 @@ void DshProvision::ensureDesktopIntegration()
                 qInfo("DshModule: 桌面端 MCP patch 追加 mcp-manager 条目");
             }
         } else if (!existing.contains(exe)) {
-            // 条目在但 exe 路径过时（安装形态/目录变化/品牌改名）→ 更新 command 行；
-            // 正则同时认旧名 poptools_ 与新名 goodybox_，PopTools 时代的 patch 也能被刷到新 exe
+            // 条目在但 exe 路径过时（安装形态/目录变化）→ 更新 command 行
             QString updated = existing;
             const QRegularExpression re(
-                QStringLiteral("(command: \")([^\"]*(?:poptools|goodybox)_mcp_server\\.exe)(\")"));
+                QStringLiteral("(command: \")([^\"]*goodybox_mcp_server\\.exe)(\")"));
             updated.replace(re, QStringLiteral("\\1%1\\3").arg(exe));
             if (updated != existing
                 && patchFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -1139,8 +1130,7 @@ void DshProvision::ensureDesktopIntegration()
         QFile cur(newAgents);
         if (cur.open(QIODevice::ReadOnly | QIODevice::Text)) {
             const QString text = QString::fromUtf8(cur.readAll());
-            agentsManaged = text.contains(kManagedMark())
-                            || text.contains(kManagedMarkLegacy()); // PopTools 时代旧标记
+            agentsManaged = text.contains(kManagedMark()); // T-101 起无旧标记兼容
         }
     }
     if (!QFileInfo::exists(newAgents) || agentsManaged) {
@@ -1171,4 +1161,4 @@ void DshProvision::ensureDesktopIntegration()
     ensureScheduledTasksOnDisk(Settings::instance().dshTodoAutoManage());
 }
 
-} // namespace poptools
+} // namespace goodybox

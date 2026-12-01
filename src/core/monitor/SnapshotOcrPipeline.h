@@ -9,7 +9,7 @@
 
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 class RapidOcrService;
 
@@ -110,4 +110,4 @@ private:
     qint64 m_skipUntilMs = 0;      // 失败退避：此前不截图
 };
 
-} // namespace poptools
+} // namespace goodybox

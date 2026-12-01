@@ -16,13 +16,13 @@ int main(int argc, char *argv[])
 {
     // 崩溃自诊最先安装（早于 QApplication）：未处理异常/qFatal →
     // exe 旁 crash/ 落 MiniDump + 符号化栈日志
-    poptools::CrashReporter::install();
+    goodybox::CrashReporter::install();
 
     // 单实例守卫（T-074 M3）：dsh sidecar 绑定 127.0.0.1:3080，双实例第二份
     // 启动必然 EADDRINUSE 失败（实测）；命名互斥体在崩溃时由 OS 释放
 #ifdef Q_OS_WIN
     {
-        HANDLE guard = CreateMutexW(nullptr, TRUE, L"PopTools.SingleInstance.Mutex");
+        HANDLE guard = CreateMutexW(nullptr, TRUE, L"GoodyBox.SingleInstance.Mutex");
         if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
             if (guard != INVALID_HANDLE_VALUE)
                 ReleaseMutex(guard);
@@ -34,11 +34,10 @@ int main(int argc, char *argv[])
 #endif
 
     QApplication app(argc, argv);
-    // 数据身份与品牌解耦：QStandardPaths::AppLocalDataLocation（%LOCALAPPDATA%\PopTools\PopTools）
-    // 是全部用户数据的落点（P1-1 Paths 单一出口依赖此口径），改名 GoodyBox 后仍保持
-    // PopTools 口径，避免监控/截图历史/日报/预置标记整体搬家
-    QApplication::setApplicationName("PopTools");
-    QApplication::setOrganizationName("PopTools");
+    // QStandardPaths::AppLocalDataLocation（%LOCALAPPDATA%\GoodyBox\GoodyBox）
+    // 是全部用户数据的落点（P1-1 Paths 单一出口依赖此口径）
+    QApplication::setApplicationName("GoodyBox");
+    QApplication::setOrganizationName("GoodyBox");
     // 托盘常驻应用：进程唯一退出入口是托盘菜单「退出」。
     // 默认的 quitOnLastWindowClosed=true 会在「设置/关于」这类无主对话框
     // 关闭时静默结束整个进程，必须显式关闭
@@ -62,15 +61,15 @@ int main(int argc, char *argv[])
         app.setFont(appFont);
     }
 
-    // 主题强制覆盖（验证/演示用）：POPTOOLS_COLOR_SCHEME=light|dark；
+    // 主题强制覆盖（验证/演示用）：GOODYBOX_COLOR_SCHEME=light|dark；
     // 未设置时跟随系统明暗
-    const QString forcedScheme = qEnvironmentVariable("POPTOOLS_COLOR_SCHEME").toLower();
+    const QString forcedScheme = qEnvironmentVariable("GOODYBOX_COLOR_SCHEME").toLower();
     if (forcedScheme == QLatin1String("light") || forcedScheme == QLatin1String("dark"))
         QApplication::styleHints()->setColorScheme(
             forcedScheme == QLatin1String("dark") ? Qt::ColorScheme::Dark
                                                   : Qt::ColorScheme::Light);
 
-    poptools::MainWindow w;
+    goodybox::MainWindow w;
     // MainWindow 为纯 QObject（托盘 + 热键），无需显示窗口
     return app.exec();
 }

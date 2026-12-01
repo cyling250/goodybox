@@ -4,7 +4,7 @@
 > 最后更新：2026-11-22 01:15（T-074 收口冲刺：提交态复验全绿 + MCP 25 件冒烟 13/13 + 截图历史层自证 6/6 + 安装器对齐走查无缺口；双缺陷修复 a6e2a59（ocr_image 漏注册补齐 + box_catalog_get 悬垂 UAF 根修，P-074/P-075 入账）；验收手册 docs/20261122-t074-m3-acceptance.md——7 项真机验收待用户） · Agent_20261122011419
 > 最后更新：2026-11-22 01:55（T-074 M3 融合收口：安装器联网装 dsh（iss [Code]+pack_dsh_runtime.py，ISCC 编译验证）+ 截图历史层（PinWindow 副本/CaptureHistoryJob OCR 标注 30 天清理/MCP 两工具）+ 收纳盒实时重载（BoxModule 转 QObject），03ab228 提交；T-074 全批次落码完成待用户验收） · Agent_20261121184000
 > 最后更新：2026-11-22 01:05（T-074 M2.5 全功能交底收口：域工具 16 件并入 MCP（22 工具清单），跨进程 dirty 协议 + 心跳呼吸 + 单实例守卫 + 调试日志撤离，595aa07 提交；AGENTS.md 全功能指引与上下文纪律更新；打包形态决策点待用户） · Agent_20261121184000
-> 最后更新：2026-11-22 00:15（T-074 M2 能力桥收口：poptools_mcp_server 挂进 dsh 端到端实证（node→mcp-manager→子进程存活），六工具=活动数据/日报月报落盘/截图/OCR，ca05a55 提交；P-073 dsh-home 双层路径坑入账，孤儿测试 home 已清） · Agent_20261121184000
+> 最后更新：2026-11-22 00:15（T-074 M2 能力桥收口：goodybox_mcp_server 挂进 dsh 端到端实证（node→mcp-manager→子进程存活），六工具=活动数据/日报月报落盘/截图/OCR，ca05a55 提交；P-073 dsh-home 双层路径坑入账，孤儿测试 home 已清） · Agent_20261121184000
 > 最后更新：2026-11-21 22:45（T-074 删除批收口：旧 Goody 域全量退役（assistant 15 类/UI 六件/ToolRegistry 链/Settings 废弃键），domain_tests 3688→1770 行 52 用例全绿；旧记忆空零损失，dsh-home/AGENTS.md 人格基线写入；bc9abb9 融合批+8270ab3 删除批已提交） · Agent_20261121184000
 > 最后更新：2026-11-21 21:40（T-074 M1 融合批落码：DshWindow 常驻窗+sidecar 开机即拉+悬浮球/热键直达 dsh+设置页收窄+API Key 启动环境注入，构建 0 编译警告+ctest 99 绿，node 常驻实证，未提交待目测；存量验收块 T-067~T-072 无损剪切 archive/current-pending-acceptance-1118-1121.md） · Agent_20261121184000
 > 最后更新：2026-11-21 21:10（T-074 M1 落码：WebView2 嵌入+dsh sidecar PoC 全链就绪——安装脚本两件/Node 24.22.3/dsh 0.2.2-rc.5/侧车冒烟出 URL 成功/dsh_poc.exe 构建 0 警告已拉起待目测） · Agent_20261121184000

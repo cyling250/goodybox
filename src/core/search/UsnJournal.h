@@ -6,7 +6,7 @@
 
 #include "FileIndex.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // UsnJournal：单 NTFS 卷的索引源与实时增量监听（T-093）。
@@ -83,4 +83,4 @@ private:
     quint64 m_maxUsn = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

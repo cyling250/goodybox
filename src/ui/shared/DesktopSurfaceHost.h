@@ -10,7 +10,7 @@
 class QLibrary;
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 桌面面板接口：桌面表面上的一个自绘区域（T-059 起日历/收纳盒共用注入
@@ -88,7 +88,7 @@ public:
     // 调用方 show 后再调一次，见 P-059）
     void centerOnPanelRect(QWidget *w, const QRect &panelPhysical) const;
 
-    // 全桌面失效兜底（DLL POPTOOLS_MSG_CLONE_UPDATE wParam!=0）：窄失效区域
+    // 全桌面失效兜底（DLL GOODYBOX_MSG_CLONE_UPDATE wParam!=0）：窄失效区域
     // 遗漏时（确认恢复等场景）一次性全桌面重绘补齐
     void requestFullRepaint();
 
@@ -130,4 +130,4 @@ private:
     QPoint m_downPoint;
 };
 
-} // namespace poptools
+} // namespace goodybox

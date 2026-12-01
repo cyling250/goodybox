@@ -16,7 +16,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 CalendarSearchForm::CalendarSearchForm(const CalendarTaskStore &store, QWidget *parent)
     : QDialog(parent)
@@ -85,7 +85,7 @@ void CalendarSearchForm::applyTheme()
                       .arg(t.bgCard, t.textPrimary, t.cardStroke, t.accentSoft,
                            t.textPrimary) +
                   fluentScrollBarQss(t));
-    poptools::applyFluentWindowChrome(this, t.dark);
+    goodybox::applyFluentWindowChrome(this, t.dark);
 }
 
 void CalendarSearchForm::rebuild()
@@ -169,4 +169,4 @@ void CalendarDatePickerForm::applyTheme()
     applyFluentWindowChrome(this, t.dark);
 }
 
-} // namespace poptools
+} // namespace goodybox

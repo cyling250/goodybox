@@ -5,7 +5,7 @@
 #include <QSize>
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 当前壁纸读取 + 毛玻璃模糊（照搬 rlqd CalendarClone/DesktopWallpaperProvider.cs）：
@@ -59,4 +59,4 @@ private:
     int m_h = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

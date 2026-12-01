@@ -8,7 +8,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace OwnWriteGuard {
 
@@ -47,4 +47,4 @@ void reset()
 
 } // namespace OwnWriteGuard
 
-} // namespace poptools
+} // namespace goodybox

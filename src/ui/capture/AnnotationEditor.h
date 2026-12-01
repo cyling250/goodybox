@@ -8,7 +8,7 @@
 #include "core/annotation/AnnotationPainter.h"
 #include "CaptureContext.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 标注项编辑器：选择模式下标注的选中 / 拖动 / 控制点缩放 / 删除
@@ -64,4 +64,4 @@ private:
     bool m_mosaicPreviewFrame = false;            // 马赛克缩放中间帧待定稿（R3 #24）
 };
 
-} // namespace poptools
+} // namespace goodybox

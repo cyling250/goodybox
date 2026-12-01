@@ -28,7 +28,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 CalendarPanel::CalendarPanel(QObject *parent)
     : QObject(parent)
@@ -270,7 +270,7 @@ void CalendarPanel::reloadSettings()
 {
     // 应用设置页保存日历设置后的入口：重读 JSON、应用几何钳制、重绘。
     // T-088 起（calendar.dirty → 本槽统一收口）同槽兼任任务库重载——MCP 侧
-    // poptools_todo_* / calendar_task_* 写 tasks.json 触 dirty 后，宿主内存
+    // goodybox_todo_* / calendar_task_* 写 tasks.json 触 dirty 后，宿主内存
     // 库、桌面格子与代办提醒扫描（takeDueTodos 读内存库）都从这里拿新数据
     m_settings = CalendarSettings::load();
     m_store = CalendarTaskStore::load();
@@ -906,4 +906,4 @@ bool CalendarPanel::eventsAccepted() const
     return !m_modal && !m_adjusting && QApplication::activeModalWidget() == nullptr;
 }
 
-} // namespace poptools
+} // namespace goodybox

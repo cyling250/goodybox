@@ -1,6 +1,6 @@
 // ============================================================
 // 桌面日历 Explorer 注入 DLL（照搬 E:\rlqd DesktopHook/desktop_hook.cpp，
-// DesktopCal 3.33 行为复刻；T-054 Qt 移植，跨进程标识改为 PopTools 命名）。
+// DesktopCal 3.33 行为复刻；T-054 Qt 移植，跨进程标识改为 GoodyBox 命名，T-101 全量去旧名）。
 //
 // 机制（与原版 dkdockexplorerx64.dll 一致）：
 //   1. StartDock(hostWnd)：对 ProgMan→SHELLDLL_DefView→SysListView32 所在
@@ -33,25 +33,25 @@ struct SharedHeader {
     volatile LONG height;
     volatile LONG ready;
     volatile LONG hostWnd;
-    volatile LONG slotRect[POPTOOLS_DESKTOP_SHM_SLOTS][4]; // 每槽 L/T/R/B（空槽 0 尺寸，DLL 跳过）
+    volatile LONG slotRect[GOODYBOX_DESKTOP_SHM_SLOTS][4]; // 每槽 L/T/R/B（空槽 0 尺寸，DLL 跳过）
     volatile LONG seq;
     volatile LONG frameIndex; // v4 双缓冲前台帧索引（0/1）：应用整帧写后台后原子翻转，
                               // 擦除侧按索引取帧——任何时刻读到的都是完整帧（撕裂归零）
 };
 #pragma pack(pop)
 
-// 头部布局与应用侧 POPTOOLS_HDR_* 偏移逐字节对齐（漂移即编译失败，S-01）
-static_assert(offsetof(SharedHeader, magic) == POPTOOLS_HDR_MAGIC, "SharedHeader layout drift: magic");
-static_assert(offsetof(SharedHeader, width) == POPTOOLS_HDR_WIDTH, "SharedHeader layout drift: width");
-static_assert(offsetof(SharedHeader, height) == POPTOOLS_HDR_HEIGHT, "SharedHeader layout drift: height");
-static_assert(offsetof(SharedHeader, ready) == POPTOOLS_HDR_READY, "SharedHeader layout drift: ready");
-static_assert(offsetof(SharedHeader, hostWnd) == POPTOOLS_HDR_HOSTWND, "SharedHeader layout drift: hostWnd");
-static_assert(offsetof(SharedHeader, slotRect) == POPTOOLS_HDR_SLOTRECT0, "SharedHeader layout drift: slotRect");
-static_assert(offsetof(SharedHeader, seq) == POPTOOLS_HDR_SEQ, "SharedHeader layout drift: seq");
-static_assert(offsetof(SharedHeader, frameIndex) == POPTOOLS_HDR_FRAMEINDEX, "SharedHeader layout drift: frameIndex");
-static_assert(sizeof(SharedHeader) == POPTOOLS_HDR_FRAMEINDEX + 4, "SharedHeader layout drift: total size");
+// 头部布局与应用侧 GOODYBOX_HDR_* 偏移逐字节对齐（漂移即编译失败，S-01）
+static_assert(offsetof(SharedHeader, magic) == GOODYBOX_HDR_MAGIC, "SharedHeader layout drift: magic");
+static_assert(offsetof(SharedHeader, width) == GOODYBOX_HDR_WIDTH, "SharedHeader layout drift: width");
+static_assert(offsetof(SharedHeader, height) == GOODYBOX_HDR_HEIGHT, "SharedHeader layout drift: height");
+static_assert(offsetof(SharedHeader, ready) == GOODYBOX_HDR_READY, "SharedHeader layout drift: ready");
+static_assert(offsetof(SharedHeader, hostWnd) == GOODYBOX_HDR_HOSTWND, "SharedHeader layout drift: hostWnd");
+static_assert(offsetof(SharedHeader, slotRect) == GOODYBOX_HDR_SLOTRECT0, "SharedHeader layout drift: slotRect");
+static_assert(offsetof(SharedHeader, seq) == GOODYBOX_HDR_SEQ, "SharedHeader layout drift: seq");
+static_assert(offsetof(SharedHeader, frameIndex) == GOODYBOX_HDR_FRAMEINDEX, "SharedHeader layout drift: frameIndex");
+static_assert(sizeof(SharedHeader) == GOODYBOX_HDR_FRAMEINDEX + 4, "SharedHeader layout drift: total size");
 
-static const LONG kMagic = POPTOOLS_DESKTOP_SHM_MAGIC; // CLK4（v4 槽位+双缓冲帧翻转：结构不兼容，失配拒画）
+static const LONG kMagic = GOODYBOX_DESKTOP_SHM_MAGIC; // CLK4（v4 槽位+双缓冲帧翻转：结构不兼容，失配拒画）
 
 static HINSTANCE g_hInst = NULL;
 static HHOOK g_hook = NULL;
@@ -79,13 +79,13 @@ static LRESULT CALLBACK MsgWndProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK DefViewProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 static LRESULT CALLBACK ListViewProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 
-// 追加一行到 %TEMP%\PopToolsCalendarHook.log（诊断用，失败静默）
+// 追加一行到 %TEMP%\GoodyBoxCalendarHook.log（诊断用，失败静默）
 static void Log(const wchar_t* fmt, ...)
 {
     wchar_t path[MAX_PATH];
     DWORD n = GetTempPathW(MAX_PATH, path);
     if (n == 0 || n + 40 >= MAX_PATH) return;
-    lstrcatW(path, L"PopToolsCalendarHook.log");
+    lstrcatW(path, L"GoodyBoxCalendarHook.log");
     HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return;
@@ -178,7 +178,7 @@ static bool EnsureDib(HDC dc)
     for (int i = 0; i < 2; ++i) {
         void* bits = NULL;
         HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, g_map,
-                                       POPTOOLS_DESKTOP_SHM_OFFSET + frameSize * SIZE_T(i));
+                                       GOODYBOX_DESKTOP_SHM_OFFSET + frameSize * SIZE_T(i));
         if (!dib) { Log(L"CreateDIBSection[%d] failed %lu", i, GetLastError()); ReleaseDib(); return false; }
         HDC mem = CreateCompatibleDC(dc);
         if (!mem) { DeleteObject(dib); ReleaseDib(); return false; }
@@ -246,7 +246,7 @@ static void ForwardEvent(UINT ev, int extra, POINT pt)
     if (!g_hdr) return;
     HWND host = (HWND)(INT_PTR)g_hdr->hostWnd;
     if (!host || !IsWindow(host)) return;
-    PostMessageW(host, POPTOOLS_MSG_CLONE_EVENT, (WPARAM)(ev | (extra << 16)),
+    PostMessageW(host, GOODYBOX_MSG_CLONE_EVENT, (WPARAM)(ev | (extra << 16)),
                  MAKELPARAM((short)pt.x, (short)pt.y));
 }
 
@@ -274,7 +274,7 @@ static LRESULT CALLBACK DefViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         RECT slotsUnion = { 0, 0, 0, 0 };
         BOOL haveSlots = FALSE;
         if (g_hdr && g_hdr->magic == kMagic && g_hdr->ready) {
-            for (int s = 0; s < POPTOOLS_DESKTOP_SHM_SLOTS; ++s) {
+            for (int s = 0; s < GOODYBOX_DESKTOP_SHM_SLOTS; ++s) {
                 const LONG l = g_hdr->slotRect[s][0], t = g_hdr->slotRect[s][1];
                 const LONG r = g_hdr->slotRect[s][2], b = g_hdr->slotRect[s][3];
                 if (r > l && b > t) {
@@ -328,7 +328,7 @@ static LRESULT CALLBACK DefViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 POINT brushOrg;
                 if (GetBrushOrgEx(dc, &brushOrg)) SetBrushOrgEx(g_bgDC, brushOrg.x, brushOrg.y, NULL);
                 DefSubclassProc(hwnd, msg, (WPARAM)g_bgDC, lParam); // 壁纸 → bg
-                for (int s = 0; s < POPTOOLS_DESKTOP_SHM_SLOTS; ++s) {
+                for (int s = 0; s < GOODYBOX_DESKTOP_SHM_SLOTS; ++s) {
                     const LONG l = g_hdr->slotRect[s][0], t = g_hdr->slotRect[s][1];
                     const LONG r = g_hdr->slotRect[s][2], b = g_hdr->slotRect[s][3];
                     if (r > l && b > t)
@@ -347,7 +347,7 @@ static LRESULT CALLBACK DefViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (g_hdr && g_hdr->magic == kMagic && g_hdr->ready && EnsureDib(dc)) {
                 POINT org = { 0, 0 };
                 GetViewportOrgEx(dc, &org);
-                for (int s = 0; s < POPTOOLS_DESKTOP_SHM_SLOTS; ++s) {
+                for (int s = 0; s < GOODYBOX_DESKTOP_SHM_SLOTS; ++s) {
                     const LONG l = g_hdr->slotRect[s][0], t = g_hdr->slotRect[s][1];
                     const LONG r = g_hdr->slotRect[s][2], b = g_hdr->slotRect[s][3];
                     if (r > l && b > t)
@@ -363,11 +363,11 @@ static LRESULT CALLBACK DefViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (nh->code == NM_DBLCLK) {
                 POINT pt = {};
                 int icon = IconAtCursor(&pt) ? 1 : 0;
-                ForwardEvent(POPTOOLS_EV_DBLCLK, icon, pt);
+                ForwardEvent(GOODYBOX_EV_DBLCLK, icon, pt);
             } else if (nh->code == NM_CLICK) {
                 POINT pt = {};
                 int icon = IconAtCursor(&pt) ? 1 : 0;
-                ForwardEvent(POPTOOLS_EV_UP, icon, pt);
+                ForwardEvent(GOODYBOX_EV_UP, icon, pt);
             }
         }
     }
@@ -388,25 +388,25 @@ static LRESULT CALLBACK ListViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case WM_MOUSEMOVE: {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ClientToScreen(hwnd, &pt);
-            ForwardEvent(POPTOOLS_EV_MOVE, 0, pt);
+            ForwardEvent(GOODYBOX_EV_MOVE, 0, pt);
             break;
         }
         case WM_MOUSELEAVE: {
             POINT pt = { 0, 0 };
             GetCursorPos(&pt);
-            ForwardEvent(POPTOOLS_EV_LEAVE, 0, pt);
+            ForwardEvent(GOODYBOX_EV_LEAVE, 0, pt);
             break;
         }
         case WM_LBUTTONDOWN: {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ClientToScreen(hwnd, &pt);
-            ForwardEvent(POPTOOLS_EV_DOWN, 0, pt);
+            ForwardEvent(GOODYBOX_EV_DOWN, 0, pt);
             break;
         }
         case WM_LBUTTONUP: {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ClientToScreen(hwnd, &pt);
-            ForwardEvent(POPTOOLS_EV_UP, 0, pt);
+            ForwardEvent(GOODYBOX_EV_UP, 0, pt);
             break;
         }
         case WM_LBUTTONDBLCLK: {
@@ -416,7 +416,7 @@ static LRESULT CALLBACK ListViewProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             SendMessageW(hwnd, LVM_HITTEST, 0, (LPARAM)&hti);
             int icon = (hti.iItem != -1) ? 1 : 0;
             ClientToScreen(hwnd, &pt);
-            ForwardEvent(POPTOOLS_EV_DBLCLK, icon, pt);
+            ForwardEvent(GOODYBOX_EV_DBLCLK, icon, pt);
             break;
         }
         case WM_NCDESTROY:
@@ -471,7 +471,7 @@ static bool EnsureInit()
     HWND def = GetParent(lv);
     if (!def) return false;
     if (!g_map) {
-        g_map = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, POPTOOLS_DESKTOP_SHM_NAME);
+        g_map = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, GOODYBOX_DESKTOP_SHM_NAME);
         if (!g_map) {
             static bool once = false;
             if (!once) { once = true; Log(L"OpenFileMapping failed %lu", GetLastError()); }
@@ -486,9 +486,9 @@ static bool EnsureInit()
         WNDCLASSEXW wc = { sizeof(wc) };
         wc.lpfnWndProc = MsgWndProc;
         wc.hInstance = g_hInst;
-        wc.lpszClassName = L"PopToolsCalendarHook_Framework";
+        wc.lpszClassName = L"GoodyBoxCalendarHook_Framework";
         RegisterClassExW(&wc);
-        g_msgWnd = CreateWindowExW(0, L"PopToolsCalendarHook_Framework", L"PopToolsCalendarHook_Title",
+        g_msgWnd = CreateWindowExW(0, L"GoodyBoxCalendarHook_Framework", L"GoodyBoxCalendarHook_Title",
                                    WS_POPUP, 0, 0, 0, 0, NULL, NULL, g_hInst, NULL);
         SetTimer(g_msgWnd, 1, 1000, NULL);
         Log(L"msg window=%p", g_msgWnd);
@@ -511,7 +511,7 @@ static bool EnsureInit()
 static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg) {
-        case POPTOOLS_MSG_CLONE_UPDATE:
+        case GOODYBOX_MSG_CLONE_UPDATE:
         {
             // wParam!=0：全失效兜底（确认恢复/槽位切换等场景，窄区域遗漏一次性补齐）
             if (wParam != 0) {
@@ -529,12 +529,12 @@ static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             // 像素已清空，但若只失效新矩形，explorer 不重绘旧位置——屏幕上
             // 残留上一次混合的旧画面（花屏残影）。故每槽记上次失效矩形，
             // 本次失效 = 当前 ∪ 上次（变了才多失效一次），残影无处可留
-            static RECT s_prev[POPTOOLS_DESKTOP_SHM_SLOTS] = {};
-            static BOOL s_prevValid[POPTOOLS_DESKTOP_SHM_SLOTS] = {};
-            RECT rc[POPTOOLS_DESKTOP_SHM_SLOTS * 2];
+            static RECT s_prev[GOODYBOX_DESKTOP_SHM_SLOTS] = {};
+            static BOOL s_prevValid[GOODYBOX_DESKTOP_SHM_SLOTS] = {};
+            RECT rc[GOODYBOX_DESKTOP_SHM_SLOTS * 2];
             int nRect = 0;
             if (g_hdr && g_hdr->ready) {
-                for (int s = 0; s < POPTOOLS_DESKTOP_SHM_SLOTS; ++s) {
+                for (int s = 0; s < GOODYBOX_DESKTOP_SHM_SLOTS; ++s) {
                     const LONG l = g_hdr->slotRect[s][0], t = g_hdr->slotRect[s][1];
                     const LONG r = g_hdr->slotRect[s][2], b = g_hdr->slotRect[s][3];
                     const BOOL curValid = (r > l && b > t) ? TRUE : FALSE;
@@ -573,7 +573,7 @@ static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
             return 0;
         }
-        case POPTOOLS_MSG_CLONE_STOP:
+        case GOODYBOX_MSG_CLONE_STOP:
         {
             HWND self = g_msgWnd;
             g_msgWnd = NULL;
@@ -612,7 +612,7 @@ static LRESULT CALLBACK HookProc(int nCode, WPARAM wParam, LPARAM lParam)
 extern "C" __declspec(dllexport) int StartDock(HWND hostWnd)
 {
     Log(L"StartDock host=%p", hostWnd);
-    HANDLE m = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, POPTOOLS_DESKTOP_SHM_NAME);
+    HANDLE m = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, GOODYBOX_DESKTOP_SHM_NAME);
     if (m) {
         SharedHeader* h = (SharedHeader*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, 0);
         if (h) { h->hostWnd = (LONG)(INT_PTR)hostWnd; UnmapViewOfFile(h); }
@@ -638,8 +638,8 @@ extern "C" __declspec(dllexport) int StartDock(HWND hostWnd)
 extern "C" __declspec(dllexport) int StopDock()
 {
     if (g_hook) { UnhookWindowsHookEx(g_hook); g_hook = NULL; }
-    HWND w = FindWindowW(L"PopToolsCalendarHook_Framework", L"PopToolsCalendarHook_Title");
-    if (w) PostMessageW(w, POPTOOLS_MSG_CLONE_STOP, 0, 0);
+    HWND w = FindWindowW(L"GoodyBoxCalendarHook_Framework", L"GoodyBoxCalendarHook_Title");
+    if (w) PostMessageW(w, GOODYBOX_MSG_CLONE_STOP, 0, 0);
     return 1;
 }
 

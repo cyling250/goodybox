@@ -8,7 +8,7 @@
 #include "FeatureRegistry.h"
 #include "core/hotkey/GlobalHotKey.h"
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 class DesktopSurfaceHost;
@@ -51,4 +51,4 @@ private:
     FeatureRegistry m_registry;         // 功能模块注册表
 };
 
-} // namespace poptools
+} // namespace goodybox

@@ -4,7 +4,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 SelectionTranslator::SelectionTranslator(QObject *parent)
     : QObject(parent)
@@ -150,4 +150,4 @@ void SelectionTranslator::simulateCtrlC()
 #endif
 }
 
-} // namespace poptools
+} // namespace goodybox

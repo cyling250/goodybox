@@ -7,7 +7,7 @@
 #include <QString>
 #include <functional>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 收纳盒图标服务（复刻 T-054 清零前 core/box/IconExtractor 的成熟路线）：
@@ -41,4 +41,4 @@ private:
     QSet<QString> m_inFlight;
 };
 
-} // namespace poptools
+} // namespace goodybox

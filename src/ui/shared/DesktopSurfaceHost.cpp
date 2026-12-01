@@ -13,7 +13,7 @@
 #include "hook/desktop_protocol.h" // 跨进程协议常量（与注入 DLL 同源，S-01）
 #include "DesktopScreens.h" // 多屏几何 helper（虚拟桌面并集/归属屏解析）
 
-namespace poptools {
+namespace goodybox {
 
 // 1x1 屏外宿主窗：永不激活不显示，仅作 DLL 事件投递目标；主屏物理尺寸构造
 // 时快照（运行中改分辨率不跟随，登记 BUG-08）；DPR 动态重估（T-077b：
@@ -274,32 +274,32 @@ bool DesktopSurfaceHost::nativeEvent(const QByteArray &eventType, void *message,
     Q_UNUSED(eventType)
     Q_UNUSED(result)
     MSG *msg = static_cast<MSG *>(message);
-    if (msg->message == POPTOOLS_MSG_CLONE_EVENT) {
+    if (msg->message == GOODYBOX_MSG_CLONE_EVENT) {
         const int ev = int(msg->wParam & 0xFFFF);
         const int extra = int((msg->wParam >> 16) & 0xFFFF);
         const int x = short(msg->lParam & 0xFFFF);
         const int y = short((msg->lParam >> 16) & 0xFFFF);
         const QPoint p(x, y);
         switch (ev) {
-            case POPTOOLS_EV_MOVE:
+            case GOODYBOX_EV_MOVE:
                 for (const PanelSlot &slot : m_panels) {
                     if (slot.panel)
                         slot.panel->onMove(p);
                 }
                 break;
-            case POPTOOLS_EV_LEAVE:
+            case GOODYBOX_EV_LEAVE:
                 for (const PanelSlot &slot : m_panels) {
                     if (slot.panel)
                         slot.panel->onLeave();
                 }
                 break;
-            case POPTOOLS_EV_DOWN:
+            case GOODYBOX_EV_DOWN:
                 m_downPanel = hitPanel(p);
                 m_downPoint = p;
                 if (m_downPanel)
                     m_downPanel->onDown(p);
                 break;
-            case POPTOOLS_EV_UP:
+            case GOODYBOX_EV_UP:
                 // extra!=0：点在桌面图标上，穿透给系统，不消化
                 if (extra != 0) {
                     m_downPanel = nullptr;
@@ -321,7 +321,7 @@ bool DesktopSurfaceHost::nativeEvent(const QByteArray &eventType, void *message,
                     m_downPanel = nullptr;
                 }
                 break;
-            case POPTOOLS_EV_DBLCLK:
+            case GOODYBOX_EV_DBLCLK:
                 if (extra != 0)
                     break;
                 if (DesktopPanel *panel = hitPanel(p))
@@ -354,7 +354,7 @@ bool DesktopSurfaceHost::ensureHookLib()
         return true;
     if (!m_hookLib) {
         const QString dllPath = QDir(QCoreApplication::applicationDirPath())
-                                    .absoluteFilePath(QStringLiteral("PopToolsCalendarHook.dll"));
+                                    .absoluteFilePath(QStringLiteral("GoodyBoxCalendarHook.dll"));
         m_hookLib = new QLibrary(dllPath, this);
         if (!m_hookLib->load()) {
             qWarning("DesktopSurface: 加载注入 DLL 失败: %s",
@@ -398,21 +398,21 @@ void DesktopSurfaceHost::notifyHookUpdate()
 {
     const HWND fw = findHookFrameworkWindow();
     if (fw)
-        ::PostMessageW(fw, POPTOOLS_MSG_CLONE_UPDATE, 0, 0);
+        ::PostMessageW(fw, GOODYBOX_MSG_CLONE_UPDATE, 0, 0);
 }
 
 void DesktopSurfaceHost::requestFullRepaint()
 {
     const HWND fw = findHookFrameworkWindow();
     if (fw)
-        ::PostMessageW(fw, POPTOOLS_MSG_CLONE_UPDATE, 1, 0);
+        ::PostMessageW(fw, GOODYBOX_MSG_CLONE_UPDATE, 1, 0);
 }
 
 // 跨进程查 DLL 消息窗（类名/标题须与 calendar_hook.cpp EnsureInit 一致）；
 // nullptr = 注入未生效
 HWND DesktopSurfaceHost::findHookFrameworkWindow()
 {
-    return ::FindWindowW(L"PopToolsCalendarHook_Framework", L"PopToolsCalendarHook_Title");
+    return ::FindWindowW(L"GoodyBoxCalendarHook_Framework", L"GoodyBoxCalendarHook_Title");
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -19,7 +19,7 @@ class QToolButton;
 class QVariantAnimation;
 class QWheelEvent;
 
-namespace poptools {
+namespace goodybox {
 
 class CalendarTaskStore;
 struct CalendarTaskItem;
@@ -223,4 +223,4 @@ private:
     int m_listHeight = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

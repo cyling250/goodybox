@@ -7,7 +7,7 @@
 class QLineEdit;
 class QListWidget;
 
-namespace poptools {
+namespace goodybox {
 
 class CalendarTaskStore;
 
@@ -51,4 +51,4 @@ private:
     QDate m_selectedDate;
 };
 
-} // namespace poptools
+} // namespace goodybox

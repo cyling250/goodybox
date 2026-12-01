@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 // 记录毛玻璃输出目标尺寸（与画布同尺寸）
 DesktopWallpaperProvider::DesktopWallpaperProvider(int width, int height)
@@ -343,4 +343,4 @@ void DesktopWallpaperProvider::boxBlurV(const uchar *src, uchar *dst, int w, int
     }
 }
 
-} // namespace poptools
+} // namespace goodybox

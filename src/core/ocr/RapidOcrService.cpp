@@ -13,7 +13,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 // 空闲自动回收阈值：识别完成后 3 分钟无新请求则结束子进程。
@@ -200,7 +200,7 @@ void RapidOcrService::recognizeBoxes(const QImage &image)
     // 在途任务不得访问悬垂对象；image 按值捕获（COW）不受调用方后续改动影响
     cleanupTemp();
     const QString tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    m_tempFile = tempDir + QStringLiteral("/poptools_ocr_")
+    m_tempFile = tempDir + QStringLiteral("/goodybox_ocr_")
                  + QUuid::createUuid().toString(QUuid::WithoutBraces)
                  + QStringLiteral(".png");
     QPointer<RapidOcrService> self(this);
@@ -349,4 +349,4 @@ void RapidOcrService::cleanupTemp()
     }
 }
 
-} // namespace poptools
+} // namespace goodybox

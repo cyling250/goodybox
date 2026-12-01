@@ -10,7 +10,7 @@
 #include <QRegularExpression>
 #include <QUrl>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 constexpr char kLatestUrl[] =
@@ -64,4 +64,4 @@ void UpdateChecker::checkForUpdates(bool interactive)
     });
 }
 
-} // namespace poptools
+} // namespace goodybox

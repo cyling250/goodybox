@@ -18,7 +18,7 @@
 #include <windows.h> // 鼠标钩子回调中的 WindowFromPoint / GetWindowThreadProcessId
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 // 仅作 QObject 接线中枢；运行期对象在 init 建、shutdown 撤（钩子/过滤器）
 SelectionTranslateModule::SelectionTranslateModule(QObject *parent)
@@ -181,4 +181,4 @@ void SelectionTranslateModule::onTranslateFinished(bool ok, const QString &resul
         m_card->showError(error);
 }
 
-} // namespace poptools
+} // namespace goodybox

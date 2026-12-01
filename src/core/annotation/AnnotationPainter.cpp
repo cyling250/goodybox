@@ -7,7 +7,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QPalette>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -389,4 +389,4 @@ void AnnotationPainter::drawOne(QPainter &p, const AnnotationItem &it)
     }
 }
 
-} // namespace poptools
+} // namespace goodybox

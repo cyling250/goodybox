@@ -2,9 +2,9 @@
 
 > 归档 = 原文整段剪切搬移，条目搬入即定稿，只增不改。
 
-### T-077 自动更新——PopTools Release 自装 + dsh npm 更新
+### T-077 自动更新——GoodyBox Release 自装 + dsh npm 更新
 - **执行智能体**：Agent_20261122011419
-- **结果**：✅ 落码。PopTools：UpdateChecker 扩 assets 直链+UpdateDownloader
+- **结果**：✅ 落码。GoodyBox：UpdateChecker 扩 assets 直链+UpdateDownloader
   流式下载→Inno 静默装→安装器接管自动重启（开发树门控只跳转页）；dsh：
   DshUpdateService 查 npm 官方源对比 package.json → 停 sidecar→npm i→重启
  （失败回拉旧版）；均弹窗确认制+24h 定期。数据面自证 npm/GitHub 通

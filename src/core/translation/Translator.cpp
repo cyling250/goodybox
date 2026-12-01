@@ -8,7 +8,7 @@
 #include <QRegularExpression>
 #include <QUrl>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -211,4 +211,4 @@ void Translator::onReplyFinished()
         emit translateFinished(true, result, QString());
 }
 
-} // namespace poptools
+} // namespace goodybox

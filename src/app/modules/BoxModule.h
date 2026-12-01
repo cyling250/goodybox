@@ -10,7 +10,7 @@
 
 class QWidget;
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 class BoxCatalog;
@@ -51,4 +51,4 @@ private:
     AppServices *m_services = nullptr;
 };
 
-} // namespace poptools
+} // namespace goodybox

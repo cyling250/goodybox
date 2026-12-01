@@ -11,7 +11,7 @@ class QGraphicsOpacityEffect;
 class QVariantAnimation;
 class QShowEvent;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // OCR 文字栏面板
@@ -69,4 +69,4 @@ private:
     QString m_ocrText;
 };
 
-} // namespace poptools
+} // namespace goodybox

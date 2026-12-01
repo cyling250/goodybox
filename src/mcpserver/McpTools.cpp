@@ -10,7 +10,7 @@
 #include <QScreen>
 #include <QStandardPaths>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -83,7 +83,7 @@ QJsonArray mcpToolDescriptors()
 
     QJsonArray tools;
     tools += tool(
-        QStringLiteral("poptools_activity_daily"),
+        QStringLiteral("goodybox_activity_daily"),
         QStringLiteral("读取本机活动监控日志（只存本机）：timeline（窗口时间线，含活跃秒数/键入/"
                        "点击）、keys（键入文本历史流）、textlog（文本镜像，拼音→汉字 replace 全程）、"
                        "ocrtext（中文上屏识别）、clipboard（剪贴板记录）。"
@@ -91,33 +91,33 @@ QJsonArray mcpToolDescriptors()
                        "stream 传 all 一次取全部（默认）。"),
         objectSchema(activityProps));
     tools += tool(
-        QStringLiteral("poptools_write_daily_digest"),
+        QStringLiteral("goodybox_write_daily_digest"),
         QStringLiteral("写入指定日期的「本日工作记录」（Markdown）。这是 GoodyBox "
                        "桌面日历摘要链路的约定路径：写完后日历面板对应日期格会出现摘要链接。"
                        "日报任务成文后必须经本工具落盘。"),
         objectSchema(writeDailyProps));
     tools += tool(
-        QStringLiteral("poptools_read_daily_digest"),
+        QStringLiteral("goodybox_read_daily_digest"),
         QStringLiteral("读取指定日期的「本日工作记录」内容（月报汇总时逐日取数用）。"),
         objectSchema(readDailyProps));
     tools += tool(
-        QStringLiteral("poptools_write_monthly_digest"),
+        QStringLiteral("goodybox_write_monthly_digest"),
         QStringLiteral("写入指定月份的工作月报（Markdown，滚动更新当月）。"
                        "月报链接展示在桌面日历左上角。"),
         objectSchema(writeMonthlyProps));
     tools += tool(
-        QStringLiteral("poptools_read_monthly_digest"),
+        QStringLiteral("goodybox_read_monthly_digest"),
         QStringLiteral("读取指定月份的工作月报内容。"),
         objectSchema(readMonthlyProps));
     tools += tool(
-        QStringLiteral("poptools_capture_screenshot"),
+        QStringLiteral("goodybox_capture_screenshot"),
         QStringLiteral("截取当前屏幕（整虚拟桌面拼图），PNG 存临时目录并返回路径。"
                        "用户要求「看看我的屏幕」或结合 OCR 读取屏幕文字时用。"),
         objectSchema(QJsonObject{}));
     tools += tool(
-        QStringLiteral("poptools_ocr_image"),
+        QStringLiteral("goodybox_ocr_image"),
         QStringLiteral("对本地图片做离线 OCR（RapidOCR），返回识别文本。"
-                       "常与 poptools_capture_screenshot 组合使用：先截图取路径，"
+                       "常与 goodybox_capture_screenshot 组合使用：先截图取路径，"
                        "再用本工具读屏幕文字。"),
         objectSchema(ocrImageProps));
     return tools;
@@ -273,7 +273,7 @@ McpToolResult runCaptureScreenshot(const QJsonObject &args)
     }
     painter.end();
     const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                         + QStringLiteral("/poptools_mcp_capture_%1.png")
+                         + QStringLiteral("/goodybox_mcp_capture_%1.png")
                                .arg(QDateTime::currentMSecsSinceEpoch());
     if (!canvas.save(path, "PNG"))
         return {err(QStringLiteral("PNG 保存失败")), true};
@@ -285,4 +285,4 @@ McpToolResult runCaptureScreenshot(const QJsonObject &args)
             false};
 }
 
-} // namespace poptools
+} // namespace goodybox

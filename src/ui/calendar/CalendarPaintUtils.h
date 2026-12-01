@@ -8,7 +8,7 @@
 
 #include "core/calendar/TodoScheduler.h" // TodoVisualState（T-089 三色语义）
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // ui/calendar 模块内共用的绘制小工具（S-03 收敛圆角矩形路径的三份同构副本：
@@ -50,4 +50,4 @@ inline QColor todoStateColor(TodoVisualState state)
     return QColor(236, 236, 236); // 白：等待做（原格子白字基色）
 }
 
-} // namespace poptools
+} // namespace goodybox

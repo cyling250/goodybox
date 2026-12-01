@@ -14,7 +14,7 @@
 
 class QPainter;
 
-namespace poptools {
+namespace goodybox {
 
 class DesktopSharedCanvas;
 
@@ -98,4 +98,4 @@ private:
     mutable QHash<int, QFont> m_strikeCache;             // 键 = 像素字号（T-071）
 };
 
-} // namespace poptools
+} // namespace goodybox

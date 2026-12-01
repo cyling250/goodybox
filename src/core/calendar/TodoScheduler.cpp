@@ -2,7 +2,7 @@
 
 #include <QTime>
 
-namespace poptools {
+namespace goodybox {
 
 int TodoScheduler::effectiveLead(const CalendarTaskItem &item, int globalDefaultMinutes)
 {
@@ -70,4 +70,4 @@ TodoVisualState todoVisualState(const CalendarTaskItem &item, const QDate &date,
     return TodoVisualState::Waiting; // 未来 / 今天无时间 / 今天未到时
 }
 
-} // namespace poptools
+} // namespace goodybox

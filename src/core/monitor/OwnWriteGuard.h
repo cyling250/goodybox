@@ -2,7 +2,7 @@
 
 #include <QtGlobal>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // GoodyBox 自身剪贴板写入排除（T-047-CLIP）。
@@ -34,4 +34,4 @@ void reset();
 
 } // namespace OwnWriteGuard
 
-} // namespace poptools
+} // namespace goodybox

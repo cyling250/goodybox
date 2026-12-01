@@ -8,7 +8,7 @@
 class QListWidget;
 class QPushButton;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 收纳盒管理对话框（T-060 多盒）：新建空盒（数据目录托管）/ 绑定已有
@@ -48,4 +48,4 @@ private:
     QPushButton *m_adjustBtn = nullptr;
 };
 
-} // namespace poptools
+} // namespace goodybox

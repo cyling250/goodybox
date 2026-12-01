@@ -8,7 +8,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 #ifdef Q_OS_WIN
 namespace {
@@ -121,4 +121,4 @@ void GlobalKeyboardHook::stop()
 #endif
 }
 
-} // namespace poptools
+} // namespace goodybox

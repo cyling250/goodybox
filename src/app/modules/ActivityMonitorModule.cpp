@@ -18,7 +18,7 @@
 #include "core/monitor/TextMirrorMonitor.h"
 #include "core/settings/Settings.h"
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 // 事件行公共字段：epoch ms 时间戳 + 前台窗口上下文
@@ -247,4 +247,4 @@ void ActivityMonitorModule::stopMonitor()
     m_store = nullptr;
 }
 
-} // namespace poptools
+} // namespace goodybox

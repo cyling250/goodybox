@@ -17,7 +17,7 @@
 #include <shellapi.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -35,7 +35,7 @@ constexpr int kOpenRetryGapMs = 15;
 
 #ifdef Q_OS_WIN
 
-constexpr wchar_t kWndClassName[] = L"PopToolsClipboardMonitorWnd";
+constexpr wchar_t kWndClassName[] = L"GoodyBoxClipboardMonitorWnd";
 
 ClipboardListener *g_listener = nullptr; // 单实例（ForegroundTracker 同款）
 
@@ -365,4 +365,4 @@ void ClipboardListener::flushPendingRepeat()
     writeRepeatRow(o.repeatHash, o.repeatCount);
 }
 
-} // namespace poptools
+} // namespace goodybox

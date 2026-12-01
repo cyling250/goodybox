@@ -7,7 +7,7 @@
 #include <windows.h>
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 #ifdef Q_OS_WIN
 namespace {
@@ -144,4 +144,4 @@ void ForegroundTracker::onForegroundWindow(qlonglong hwnd)
 #endif
 }
 
-} // namespace poptools
+} // namespace goodybox

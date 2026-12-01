@@ -7,7 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 QString g_dirOverride; // 单测重定向（非线程安全；数据路径仅主线程访问）
@@ -88,4 +88,4 @@ void CalendarSettings::save() const
         f.write(doc.toJson(QJsonDocument::Indented));
 }
 
-} // namespace poptools
+} // namespace goodybox

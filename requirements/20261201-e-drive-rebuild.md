@@ -1,6 +1,6 @@
-## 📋 需求单：E 盘全新重建（poptools 旧目录退场）
+## 📋 需求单：E 盘全新重建（goodybox 旧目录退场）
 
-**一句话目标**：删除 E:\poptools 旧克隆，全新拉取 cyling250/goodybox 到 E:\goodybox 并重建 Release。
+**一句话目标**：删除 E:\goodybox 旧克隆，全新拉取 cyling250/goodybox 到 E:\goodybox 并重建 Release。
 **场景**：其他/未分类——环境重建操作。
 **交付物**：`E:\goodybox\build\Release\GoodyBox.exe`（含 tools/qt 与 tools/rapidocr 就位）。
 **关键约束**：境外下载全走 17890 代理；不装系统级工具；脚本自管 .venv（uv）。

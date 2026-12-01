@@ -5,7 +5,7 @@
   1. 经 17890 代理从 GitHub 下载 zxing-cpp v2.2.1 源码 tar.gz（约 1.3MB）
   2. Python 标准库 tarfile 解压，把 zxing-cpp-2.2.1/ 内容移到 tools/zxing
   3. CMake 检测 tools/zxing/CMakeLists.txt 存在时以静态库编入
-     （EXCLUDE_FROM_ALL，仅 poptools_core 链接），缺失时二维码功能
+     （EXCLUDE_FROM_ALL，仅 goodybox_core 链接），缺失时二维码功能
      编译为"不可用"，不阻断构建
 
 产物布局：

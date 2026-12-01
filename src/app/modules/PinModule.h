@@ -9,7 +9,7 @@
 
 #include "core/ocr/RapidOcrService.h"
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 class Translator;
@@ -49,4 +49,4 @@ private:
     bool m_ocrThenTranslate = false;      // 当前贴图 OCR 请求是否续翻
 };
 
-} // namespace poptools
+} // namespace goodybox

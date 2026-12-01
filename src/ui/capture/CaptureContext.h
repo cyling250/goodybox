@@ -10,7 +10,7 @@
 
 class QPainter;
 
-namespace poptools {
+namespace goodybox {
 
 class ToolBar;
 
@@ -55,4 +55,4 @@ struct CaptureContext
     int selectedIndex() const { return selectedItem ? *selectedItem : -1; }
 };
 
-} // namespace poptools
+} // namespace goodybox

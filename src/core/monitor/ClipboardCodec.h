@@ -4,7 +4,7 @@
 #include <QString>
 #include <QStringList>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 剪贴板流纯逻辑层（T-047-CLIP）：打码 / 哈希 / 事件构造 / 去重。
@@ -90,4 +90,4 @@ private:
 
 } // namespace ClipboardCodec
 
-} // namespace poptools
+} // namespace goodybox

@@ -10,7 +10,7 @@
 #include <QScreen>
 #include <QTimer>
 
-namespace poptools {
+namespace goodybox {
 
 void CalendarModule::init(AppServices &services)
 {
@@ -198,4 +198,4 @@ void CalendarModule::showNextAlert()
     alert->activateWindow();
 }
 
-} // namespace poptools
+} // namespace goodybox

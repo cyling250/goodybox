@@ -14,7 +14,7 @@
 
 #include "core/annotation/AnnotationPainter.h"
 
-namespace poptools {
+namespace goodybox {
 
 OutputController::OutputController(CaptureContext *ctx, QObject *parent)
     : QObject(parent), m_ctx(ctx)
@@ -114,4 +114,4 @@ void OutputController::copy()
     m_ctx->exitRequested(); // 复制后退出截图界面（显式操作才退出，防误触）
 }
 
-} // namespace poptools
+} // namespace goodybox

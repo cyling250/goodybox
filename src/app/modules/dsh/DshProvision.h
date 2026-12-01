@@ -4,14 +4,14 @@
 #include <QJsonObject>
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // DshProvision：dsh 桌面端集成预置（P1-2 自 DshModule 拆出，D2 收口）。
 // 只做幂等预置与数据迁移，不含任何 UI/服务接线：
 //   patch    ~/.dsh/profiles/desktop/cordis.patch.yml 的 mcp-manager 条目
 //   人格     ~/.dsh/AGENTS.md 托管基线（含「由 GoodyBox 维护」标记 = 可刷新；
-//            旧品牌「由 PopTools 维护」标记同样识别为托管）
+//            T-101 起不再保留旧品牌标记兼容）
 //   工作区   ~/.dsh/storages/workspace.json 空表注入默认工作区（T-083）
 //   调度     ~/.dsh/storages/schedule.json 空表注入日报 cron 任务（T-083）
 //   迁移     旧 goody 数据目录改名、旧 sidecar 家 AGENTS.md 迁移链
@@ -51,7 +51,7 @@ public:
     // 可断言精确值
     static bool injectDailyDigestSchedule(QJsonObject &doc, const QDateTime &now);
 
-    // 托管任务升级（P2-2 版本化逐字比对）：schedule.json 里 poptools 日报
+    // 托管任务升级（P2-2 版本化逐字比对）：schedule.json 里 goodybox 日报
     // 任务的 prompt 与已知旧版模板**逐字相等** → 原位升级到最新版；prompt
     // 已是最新但触发表达式是旧窗口（0 9-21）→ 只补表达式产品升级（T-089
     // 全天每小时）。status/deliveryHistory 不动，entry.updatedAt 刷新；
@@ -124,4 +124,4 @@ public:
     static QString mcpPatchEntry(const QString &exePath); // patch 条目文本
 };
 
-} // namespace poptools
+} // namespace goodybox

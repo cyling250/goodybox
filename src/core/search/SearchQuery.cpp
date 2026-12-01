@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -265,4 +265,4 @@ SearchOutcome searchFileIndex(const FileIndex &index, const QString &rootPrefix,
     return out;
 }
 
-} // namespace poptools
+} // namespace goodybox

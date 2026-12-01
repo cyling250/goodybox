@@ -19,7 +19,7 @@
 
 #include <memory>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -188,4 +188,4 @@ QImage IconService::extractIcon(const QString &target)
     return QImage();
 }
 
-} // namespace poptools
+} // namespace goodybox

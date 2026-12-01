@@ -4,7 +4,7 @@
 
 #include <QObject>
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 class SearchEngine;
@@ -17,7 +17,7 @@ class SearchWindow;
 //   * 界面：Spotlight 迷你搜索框（ui/search/SearchWindow）；
 //   * 热键：唤起/隐藏（默认 Ctrl+Q，T-097 起设置页可配）——入口仅热键
 //    （2026-12-01 用户指示撤托盘项），设置页「全盘秒搜」组带状态/重建；
-//   * MCP：poptools_search_files 工具经快照免线程查询
+//   * MCP：goodybox_search_files 工具经快照免线程查询
 //    （core/search/SnapshotSearcher，注册见 McpToolsDomain）。
 // ============================================================
 class SearchModule : public QObject, public IFeatureModule
@@ -37,4 +37,4 @@ private:
     SearchWindow *m_window = nullptr; // 顶层窗，模块持有
 };
 
-} // namespace poptools
+} // namespace goodybox

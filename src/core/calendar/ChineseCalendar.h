@@ -3,7 +3,7 @@
 #include <QDate>
 #include <QString>
 
-namespace poptools {
+namespace goodybox {
 
 enum class DayLabelKind
 {
@@ -54,4 +54,4 @@ public:
     static QString monthTitle(const QDate &today, int year, int month);
 };
 
-} // namespace poptools
+} // namespace goodybox

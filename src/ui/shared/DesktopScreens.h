@@ -8,7 +8,7 @@
 
 #include <windows.h>
 
-namespace poptools {
+namespace goodybox {
 namespace deskscreens {
 
 // ============================================================
@@ -70,4 +70,4 @@ inline QRect resolveScreenForRect(const QRect &r)
 }
 
 } // namespace deskscreens
-} // namespace poptools
+} // namespace goodybox

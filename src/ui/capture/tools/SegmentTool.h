@@ -4,7 +4,7 @@
 
 #include "ToolBase.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 直线 / 箭头工具：按下定起点，拖动定终点，释放提交
@@ -60,4 +60,4 @@ private:
     QPointF m_end;
 };
 
-} // namespace poptools
+} // namespace goodybox

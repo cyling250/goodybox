@@ -17,7 +17,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 // 官方固定下载位（feed 尚未取到时「手动安装」的浏览器兜底，国内直连）
@@ -268,4 +268,4 @@ void DshSetupWizard::applyTheme()
     applyFluentWindowChrome(this, t.dark);
 }
 
-} // namespace poptools
+} // namespace goodybox

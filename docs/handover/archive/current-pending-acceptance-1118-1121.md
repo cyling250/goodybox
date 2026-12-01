@@ -92,7 +92,7 @@
   可感知卡顿（用户报的 BUG 机理吻合）。**用户拍板"继续服役再看"**：抓屏
   挪 worker 优化挂起，打桩继续攒数据；另录得一次 299ms 后台泵停摆
   （fg=ZCode，~20:00，根因未定位，mark 未覆盖后台场景——复现再扩打点）。
-  回查入口：%LOCALAPPDATA%\PopTools\PopTools\probe\probe-*.jsonl
+  回查入口：%LOCALAPPDATA%\GoodyBox\GoodyBox\probe\probe-*.jsonl
 - 代决：「启用桌面日历」=desktopSurface duty 语义（重启不记忆，同原托盘行为）；
   mark 截断 31 字符全量落盘；收纳盒显隐=任一可见→全隐藏
 
@@ -105,7 +105,7 @@
 - 已落码（M0-M3 全流程，构建+ctest 全绿）：①M0 底座：src/ui/theming/FluentTheme
   （FluentTokens/fluentTheme 明暗双套+fluentInput/Button/ScrollBarQss 生成器+
   applyFluentWindowChrome 深色标题栏+Mica 尝试；ui/theming 新静态库
-  poptools_ui_theming 全功能库 PUBLIC 链接）+游离暗色小窗收编（CalendarSearchForm/
+  goodybox_ui_theming 全功能库 PUBLIC 链接）+游离暗色小窗收编（CalendarSearchForm/
   CalendarDatePicker/BoxManagerDialog 接 token 随明暗切换；CalendarEventEditor/
   capture ToolBar 常暗语境钉深色 token）+main.cpp 全局字体栈（Segoe UI Variable→
   Segoe UI→雅黑）；②M1 设置界面：SettingsDialog 全重写（SettingCard 分组卡片+
@@ -145,7 +145,7 @@
   前置 pre-gate）+ 外点钩子豁免（点链接不关面板，UP 走面板路径防双弹）+ notepad 弹出
   （md 原文写 %TEMP%）+ CalendarModule 槽注入与信号接线；⑥22:00 成文的托盘气泡移除
   （起居注纪律）
-- 待真机验收（PopTools 拉起新构建）：①打字后等心跳/重启 → textlog 进日摘要；②有摘要
+- 待真机验收（GoodyBox 拉起新构建）：①打字后等心跳/重启 → textlog 进日摘要；②有摘要
   日期格显示「»摘要」链接；③双击开面板 → 点该日链接 → notepad 弹当日摘要；④未双击时
   点链接无效；⑤左上角「MM月工作摘要»」点击弹月报；⑥对 Goody 说"重新生成 10 月月报"→
   goody/monthly/2026-10.md 更新

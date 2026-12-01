@@ -4,7 +4,7 @@
 #include <QAbstractNativeEventFilter>
 #include <QHash>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // Windows 全局热键封装
@@ -64,4 +64,4 @@ private:
     QString m_lastError;
 };
 
-} // namespace poptools
+} // namespace goodybox

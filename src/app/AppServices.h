@@ -10,7 +10,7 @@
 class QAction;
 class QMenu;
 
-namespace poptools {
+namespace goodybox {
 
 class DesktopSurfaceHost;
 class GlobalHotKey;
@@ -135,4 +135,4 @@ private:
     bool m_hotkeyWired = false;
 };
 
-} // namespace poptools
+} // namespace goodybox

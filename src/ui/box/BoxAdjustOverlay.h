@@ -5,7 +5,7 @@
 
 #include <functional>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 收纳盒调整覆盖层（T-060，与日历 DesktopAdjustOverlay 同族但语义收敛）：
@@ -51,4 +51,4 @@ private:
     int m_zone = 0;
 };
 
-} // namespace poptools
+} // namespace goodybox

@@ -12,7 +12,7 @@
 
 #include <cmath>
 
-namespace poptools {
+namespace goodybox {
 
 CalendarRenderer::CalendarRenderer(int width, int height, qreal dpr)
     : m_wallpaper(width, height)
@@ -533,4 +533,4 @@ void CalendarRenderer::drawHeaderIcon(QPainter *g, HeaderButtonKind kind, const 
     }
 }
 
-} // namespace poptools
+} // namespace goodybox

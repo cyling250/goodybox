@@ -19,7 +19,7 @@ class QStackedWidget;
 class QToolButton;
 
 
-namespace poptools {
+namespace goodybox {
 
 class ApiTester;
 class AppServices;
@@ -121,4 +121,4 @@ private:
     QSpinBox *m_calRemindSpin = nullptr;        // 代办提醒全局默认提前量（分钟，0=不提醒）
 };
 
-} // namespace poptools
+} // namespace goodybox

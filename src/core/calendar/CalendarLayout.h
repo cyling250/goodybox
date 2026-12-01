@@ -4,7 +4,7 @@
 #include <QRect>
 #include <QVector>
 
-namespace poptools {
+namespace goodybox {
 
 enum class HeaderButtonKind
 {
@@ -61,4 +61,4 @@ public:
     bool inDisplayMonth(const QDate &d) const { return d.year() == year && d.month() == month; }
 };
 
-} // namespace poptools
+} // namespace goodybox

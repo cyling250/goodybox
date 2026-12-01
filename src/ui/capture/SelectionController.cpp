@@ -4,7 +4,7 @@
 
 #include "ui/ThemeColors.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ---- 几何（纯函数） ----
 
@@ -269,4 +269,4 @@ void SelectionController::paintSelectionFrame(QPainter &p, const QRect &sel) con
     p.drawText(badge, Qt::AlignCenter, label);
 }
 
-} // namespace poptools
+} // namespace goodybox

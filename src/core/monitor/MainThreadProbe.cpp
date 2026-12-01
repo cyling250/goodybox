@@ -19,11 +19,11 @@
 #include <climits>
 #include <cstring>
 
-#ifndef POPTOOLS_VERSION
-#define POPTOOLS_VERSION "dev"
+#ifndef GOODYBOX_VERSION
+#define GOODYBOX_VERSION "dev"
 #endif
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 
@@ -61,7 +61,7 @@ QString resolveImageNameBasename(quint32 pid)
 // 落盘线程：消费主线程换出的 Batch 写 JSONL。无 Q_OBJECT（纯 run 循环）。
 // 文件按日滚动 probe-YYYYMMDD.jsonl；启动时写 probe-meta.json 记三时钟
 // 起点（QPC/GetTickCount/墙钟），供与外部被动监听脚本日志对时。
-// 定义在 poptools 命名空间（头文件前向声明的就是此类型，匿名命名空间
+// 定义在 goodybox 命名空间（头文件前向声明的就是此类型，匿名命名空间
 // 类型与 friend 声明不匹配）
 // ============================================================
 class ProbeWriterThread : public QThread
@@ -263,12 +263,12 @@ private:
 MainThreadProbe *MainThreadProbe::instance()
 {
     static MainThreadProbe *s_instance = nullptr;
-    // 诊断探针，POPTOOLS_PROBE=1 启用（批 6 C6 门控）：未设置时不装配
+    // 诊断探针，GOODYBOX_PROBE=1 启用（批 6 C6 门控）：未设置时不装配
     // （不建 10ms 心跳/落盘线程），返回 null 由各调用点既有判空旁路。
     // 门控只能放在创建处——本单例是自动创建式，托盘菜单/F1/截图链路的
     // mark 调用都会经此函数拉起，仅在 MainWindow 装配点判环境变量拦不住
     if (!s_instance
-        && qEnvironmentVariable("POPTOOLS_PROBE") == QLatin1String("1"))
+        && qEnvironmentVariable("GOODYBOX_PROBE") == QLatin1String("1"))
         s_instance = new MainThreadProbe();
     return s_instance;
 }
@@ -285,7 +285,7 @@ MainThreadProbe::MainThreadProbe()
         return c.QuadPart;
     }();
 
-    // 落盘线程：Paths::probeDir()（即 %LOCALAPPDATA%\PopTools\PopTools\probe\）
+    // 落盘线程：Paths::probeDir()（即 %LOCALAPPDATA%\GoodyBox\GoodyBox\probe\）
     ProbeWriterThread::Meta meta;
     meta.qpcFreq = m_qpcFreq;
     {
@@ -295,7 +295,7 @@ MainThreadProbe::MainThreadProbe()
     }
     meta.tick0 = GetTickCount();
     meta.epoch0 = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
-    meta.ver = QLatin1String(POPTOOLS_VERSION);
+    meta.ver = QLatin1String(GOODYBOX_VERSION);
     {
         wchar_t path[MAX_PATH] = {};
         const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -518,4 +518,4 @@ quint32 MainThreadProbe::captureForegroundPid() const
     return pid;
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -7,7 +7,7 @@
 
 - 工作区 9 文件未提交 = R5 审查修复轮（代码内均有 `R5-*` 标记注释）
 - **ctest 1/1 全绿（2026-11-12 00:55 实测）→ R5 可直接提交**，无需重建验证
-- 构建前纪律：先杀 PopTools.exe + RapidOCR-json.exe（坑 P-008）
+- 构建前纪律：先杀 GoodyBox.exe + RapidOCR-json.exe（坑 P-008）
 - 交接文档当前任务已有三个已定待开工块：T-047（输入监控升级）、T-048（桌面件层级，DComp 实验先行）、Goody 界面升级（需求单 `requirements/20261111-goody-ui.md`）
 
 ## 1. 已确认 BUG（根因与修法已给，按单施工）
@@ -25,7 +25,7 @@
 编号约定：**R6-B\*** 视觉/行为缺陷、**R6-C\*** 代码质量、**R6-D\*** 工具脚本。每条必须给 `文件:行号` + 证据，禁止猜测性泛泛清单。
 
 - **A【UI 显示路径 DPI 扫描】**：`grep -n "scaled(\|setDevicePixelRatio\|SmoothTransformation" src/ui src/app` 逐处判定——凡是"物理像素图 → 显示"路径且未带 DPR 元数据的都是 R6-B1 同款嫌疑。重点：放大镜、PinWindow 缩放显示、图标生成（P-021 镜像：**带 DPR 元数据的位图进 QIcon 反而会被物理尺寸裁剪**——图标类与画面类的正确姿势相反，逐处判断归属）
-- **B【QSS/主题一致性】**：P-022（poptools:: 命名空间类禁用类型选择器，QSS 静默失效——扫所有 setStyleSheet 上下文）；P-023（浮窗关键颜色须内联样式+调色板双通道）；settingsChanged 广播后各模块外观重应用是否有遗漏控件
+- **B【QSS/主题一致性】**：P-022（goodybox:: 命名空间类禁用类型选择器，QSS 静默失效——扫所有 setStyleSheet 上下文）；P-023（浮窗关键颜色须内联样式+调色板双通道）；settingsChanged 广播后各模块外观重应用是否有遗漏控件
 - **C【R5 完整性核对 + 提交】**：`git diff` 对照交接文档 R5 清单 7 个编号（B1/B2/B5/C1/C2/D1/D2）输出落码位置表；全文搜 `R5-` 查 B3/B4 缺号是否有痕迹；diff 本身质量复审（新引入缺陷）；然后提交（建议 message：`fix(ocr,assistant,hotkey): R5 修复复审遗留 7 项`）
 - **D【性能红线复查】**：六条红线对照 monitor/assistant 新代码；红线 2 豁免条款（钩子常驻三前提）专项核对；红线 1 注意 T-047 实施时 UIA COM 禁入 GUI 线程（P-025 前车之鉴）
 - **E【测试缺口】**：domain_tests 40 用例 vs 新域逻辑——查 GoodyModule 工具回合循环、PermissionManager 审计路径、McpStdioClient 握手状态机是否有可测纯逻辑未覆盖

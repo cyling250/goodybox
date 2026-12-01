@@ -9,7 +9,7 @@
 
 #ifdef Q_OS_WIN
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 主线程输入探针（T-068「鼠标拖动卡顿→瞬移」取证，临时诊断设施）
@@ -160,6 +160,6 @@ private:
     friend class ProbeWriterThread;
 };
 
-} // namespace poptools
+} // namespace goodybox
 
 #endif // Q_OS_WIN

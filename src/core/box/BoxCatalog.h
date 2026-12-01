@@ -5,7 +5,7 @@
 #include <QString>
 #include <QVector>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 收纳盒定义（T-060 文件夹门户式）：一个盒 = 一个真实文件夹的桌面视图。
@@ -50,8 +50,8 @@ public:
     // 托盘显隐开关用：全置 hidden；调用方先 any_of 判当前态实现全显↔全隐翻转
     void setHiddenAll(bool hidden);
 
-    // 新建托管盒的默认目录：%LOCALAPPDATA%\PopTools\box\boxes\<name>[-2]
-    static QString dataDir();   // %LOCALAPPDATA%\PopTools\box（唯一出口 Paths::boxDir）
+    // 新建托管盒的默认目录：%LOCALAPPDATA%\GoodyBox\box\boxes\<name>[-2]
+    static QString dataDir();   // %LOCALAPPDATA%\GoodyBox\box（唯一出口 Paths::boxDir）
     static QString storePath(); // ...\boxes.json
     static QString managedDirFor(const QString &name); // 重名自动 -2 顺延
     static void setDataDirOverride(const QString &dir); // 单测注入
@@ -63,4 +63,4 @@ private:
     QVector<BoxDef> m_boxes;
 };
 
-} // namespace poptools
+} // namespace goodybox

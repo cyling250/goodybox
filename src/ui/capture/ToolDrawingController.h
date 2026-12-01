@@ -8,7 +8,7 @@
 #include "tools/ToolFactory.h"
 #include "CaptureContext.h"
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 工具绘制控制器：按当前工具创建工具实例（策略模式 + 工厂），
@@ -42,4 +42,4 @@ private:
     bool m_drawing = false;           // 工具按下至释放期间
 };
 
-} // namespace poptools
+} // namespace goodybox

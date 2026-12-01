@@ -19,7 +19,7 @@
 
 class QFileSystemWatcher;
 
-namespace poptools {
+namespace goodybox {
 
 class BoxAdjustOverlay;
 
@@ -102,4 +102,4 @@ private:
     bool m_wallpaperBusy = false; // 壁纸线程池重算在飞（30s 定时器重入护栏，T-068）
 };
 
-} // namespace poptools
+} // namespace goodybox

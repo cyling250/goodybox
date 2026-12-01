@@ -8,13 +8,13 @@
 #include <QPair>
 #include <QList>
 
-namespace poptools {
+namespace goodybox {
 
 // 应用设置持久化（QSettings 存储于注册表/配置文件）
 class Settings
 {
 public:
-    // 单例入口：exe 旁 PopTools.ini（随程序分发、便于查看与备份）
+    // 单例入口：exe 旁 GoodyBox.ini（随程序分发、便于查看与备份）
     static Settings &instance();
 
     // 测试/工具注入用：以指定 ini 路径构造独立实例（不影响单例）
@@ -151,4 +151,4 @@ private:
     int m_batchDepth = 0; // 批量静默写嵌套计数
 };
 
-} // namespace poptools
+} // namespace goodybox

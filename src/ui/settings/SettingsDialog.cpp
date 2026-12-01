@@ -35,7 +35,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-namespace poptools {
+namespace goodybox {
 
 // services 可为空（单测场景，日历功能按钮全部静默；即时广播跳过）；主题
 // 跟随系统明暗，QSS 全量重设（applyTheme）
@@ -589,7 +589,7 @@ QWidget *SettingsDialog::buildTranslatePage()
     apiGroup->addCard(urlCard);
 
     auto *keyCard = new SettingCard(QStringLiteral("API Key"),
-                                    QStringLiteral("全局唯一：翻译 / 划词 / 截图翻译共用（默认 DeepSeek 官方端点）；只存本机 PopTools.ini，不入仓库"), page);
+                                    QStringLiteral("全局唯一：翻译 / 划词 / 截图翻译共用（默认 DeepSeek 官方端点）；只存本机 GoodyBox.ini，不入仓库"), page);
     m_keyEdit = new QLineEdit(Settings::instance().apiKey(), keyCard);
     m_keyEdit->setEchoMode(QLineEdit::Password);
     m_keyEdit->setPlaceholderText("sk-xxxxxxxxxxxxxxxx");
@@ -1064,4 +1064,4 @@ void SettingsDialog::applyTheme()
     applyFluentWindowChrome(this, t.dark);
 }
 
-} // namespace poptools
+} // namespace goodybox

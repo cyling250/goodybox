@@ -8,7 +8,7 @@
 
 class QWidget;
 
-namespace poptools {
+namespace goodybox {
 
 // 保存默认文件名（纯逻辑，可单测）：GoodyBox_yyyyMMdd_hhmmss.png。
 // 格式串与原内联实现逐字一致（秒级时间戳，无 Windows 非法字符）
@@ -48,4 +48,4 @@ private:
     QPointer<QWidget> m_parent;  // 失败提示父窗口（回包时刻仍存活才可用）
 };
 
-} // namespace poptools
+} // namespace goodybox

@@ -18,7 +18,7 @@
 
 #pragma comment(lib, "dbghelp.lib")
 
-namespace poptools {
+namespace goodybox {
 namespace {
 
 constexpr int kMaxFrames = 64;
@@ -298,7 +298,7 @@ void __cdecl onSigAbrt(int)
 
 // ---------- Qt 日志文件重定向（调试基建：qWarning 不再随控制台丢失） ----------
 
-// 调试基建：qWarning 等落 %TEMP%/poptools_qt.log，不随控制台丢失。
+// 调试基建：qWarning 等落 %TEMP%/goodybox_qt.log，不随控制台丢失。
 // 只保正文（上下文丢弃），但加单字符级别前缀区分 qFatal/qInfo；
 // toLocal8Bit 在中文 Windows 写 GBK，纯查证用途可接受
 void qtMessageLog(QtMsgType type, const QMessageLogContext &ctx,
@@ -312,7 +312,7 @@ void qtMessageLog(QtMsgType type, const QMessageLogContext &ctx,
     char path[MAX_PATH];
     if (!GetTempPathA(MAX_PATH, path))
         return;
-    lstrcatA(path, "poptools_qt.log");
+    lstrcatA(path, "goodybox_qt.log");
     HANDLE f = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE)
@@ -340,4 +340,4 @@ void CrashReporter::install()
     qInstallMessageHandler(qtMessageLog);
 }
 
-} // namespace poptools
+} // namespace goodybox

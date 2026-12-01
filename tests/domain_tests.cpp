@@ -68,7 +68,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
-using namespace poptools;
+using namespace goodybox;
 
 // ============================================================
 // 域逻辑单元测试（无 GUI）：标注画板/OCR 行序、语言映射、翻译辅助与
@@ -589,9 +589,9 @@ private slots:
         if (base.isEmpty())
             base = QDir::homePath();
         QCOMPARE(Paths::calendarDir(),
-                 QDir(base + QStringLiteral("/PopTools/calendar")).absolutePath());
+                 QDir(base + QStringLiteral("/GoodyBox/calendar")).absolutePath());
         QCOMPARE(Paths::boxDir(),
-                 QDir::fromNativeSeparators(base) + QStringLiteral("/PopTools/box"));
+                 QDir::fromNativeSeparators(base) + QStringLiteral("/GoodyBox/box"));
         QCOMPARE(Paths::dshHome(), QDir::home().filePath(QStringLiteral(".dsh")));
 
         // 注入口：dataRoot 系跟随；单层 env 口径与 dsh 家不被牵连
@@ -601,7 +601,7 @@ private slots:
         QCOMPARE(Paths::dataRoot(), tmp.path());
         QCOMPARE(Paths::monitorDir(), tmp.path() + QStringLiteral("/monitor"));
         QCOMPARE(Paths::calendarDir(),
-                 QDir(base + QStringLiteral("/PopTools/calendar")).absolutePath());
+                 QDir(base + QStringLiteral("/GoodyBox/calendar")).absolutePath());
         Paths::setDataRootOverride(QString());
         QCOMPARE(Paths::dataRoot(), legacyRoot);
     }
@@ -612,7 +612,7 @@ private slots:
         // 空注册表（骨架）→ 注入一条，字段逐一对照官方 workspaceRecord 约定
         QJsonObject reg = DshProvision::workspaceRegistrySkeleton();
         const QString wsDir = QStringLiteral(
-            "C:/Users/u/AppData/Local/PopTools/calendar/dsh-workspace");
+            "C:/Users/u/AppData/Local/GoodyBox/calendar/dsh-workspace");
         QVERIFY(DshProvision::injectDefaultWorkspace(
             reg, QStringLiteral("id-1"), wsDir,
             QStringLiteral("2026-11-30T10:00:00.000Z")));
@@ -655,6 +655,7 @@ private slots:
         QVERIFY(!bad.contains(QLatin1String("global")));
     }
 
+
     void dsh_provision_schedule_injection()
     {
         // 空任务表（骨架）→ 注入一条；now 用 UTC 显式构造，任何机器时区下
@@ -667,7 +668,7 @@ private slots:
                 .toObject()
                 .value(QLatin1String("tasks"))
                 .toObject()
-                .value(QStringLiteral("poptools-daily-digest"))
+                .value(QStringLiteral("goodybox-daily-digest"))
                 .toObject()
                 .value(QLatin1String("record"))
                 .toObject();
@@ -685,7 +686,7 @@ private slots:
                 .toObject()
                 .value(QLatin1String("tasks"))
                 .toObject()
-                .value(QStringLiteral("poptools-daily-digest"))
+                .value(QStringLiteral("goodybox-daily-digest"))
                 .toObject()
                 .value(QLatin1String("target"))
                 .toObject();
@@ -712,7 +713,7 @@ private slots:
                      .toObject()
                      .value(QLatin1String("tasks"))
                      .toObject()
-                     .value(QStringLiteral("poptools-daily-digest"))
+                     .value(QStringLiteral("goodybox-daily-digest"))
                      .toObject()
                      .value(QLatin1String("record"))
                      .toObject()
@@ -728,7 +729,7 @@ private slots:
                      .toObject()
                      .value(QLatin1String("tasks"))
                      .toObject()
-                     .value(QStringLiteral("poptools-daily-digest"))
+                     .value(QStringLiteral("goodybox-daily-digest"))
                      .toObject()
                      .value(QLatin1String("record"))
                      .toObject()
@@ -758,7 +759,7 @@ private slots:
                                 .toObject()
                                 .value(QLatin1String("tasks"))
                                 .toObject()
-                                .value(QStringLiteral("poptools-daily-digest"))
+                                .value(QStringLiteral("goodybox-daily-digest"))
                                 .toObject();
         QJsonObject v1Record = entry.value(QLatin1String("record")).toObject();
         v1Record.insert(QLatin1String("prompt"), DshProvision::schedulePromptLegacy());
@@ -768,7 +769,7 @@ private slots:
         entry.insert(QLatin1String("status"), QStringLiteral("paused")); // 用户暂停过
         QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
         QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-        tasks.insert(QStringLiteral("poptools-daily-digest"), entry);
+        tasks.insert(QStringLiteral("goodybox-daily-digest"), entry);
         tables.insert(QLatin1String("tasks"), tasks);
         doc.insert(QLatin1String("tables"), tables);
 
@@ -779,7 +780,7 @@ private slots:
                     .toObject()
                     .value(QLatin1String("tasks"))
                     .toObject()
-                    .value(QStringLiteral("poptools-daily-digest"))
+                    .value(QStringLiteral("goodybox-daily-digest"))
                     .toObject();
         QCOMPARE(entry.value(QLatin1String("record"))
                      .toObject()
@@ -809,14 +810,14 @@ private slots:
                                         .toObject()
                                         .value(QLatin1String("tasks"))
                                         .toObject()
-                                        .value(QStringLiteral("poptools-daily-digest"))
+                                        .value(QStringLiteral("goodybox-daily-digest"))
                                         .toObject();
             QJsonObject exprRecord = exprEntry.value(QLatin1String("record")).toObject();
             exprRecord.insert(QLatin1String("expression"), QStringLiteral("0 9-21 * * *"));
             exprEntry.insert(QLatin1String("record"), exprRecord);
             QJsonObject exprTables = exprDoc.value(QLatin1String("tables")).toObject();
             QJsonObject exprTasks = exprTables.value(QLatin1String("tasks")).toObject();
-            exprTasks.insert(QStringLiteral("poptools-daily-digest"), exprEntry);
+            exprTasks.insert(QStringLiteral("goodybox-daily-digest"), exprEntry);
             exprTables.insert(QLatin1String("tasks"), exprTasks);
             exprDoc.insert(QLatin1String("tables"), exprTables);
             QVERIFY(DshProvision::upgradeManagedDigestTask(
@@ -825,7 +826,7 @@ private slots:
                          .toObject()
                          .value(QLatin1String("tasks"))
                          .toObject()
-                         .value(QStringLiteral("poptools-daily-digest"))
+                         .value(QStringLiteral("goodybox-daily-digest"))
                          .toObject()
                          .value(QLatin1String("record"))
                          .toObject()
@@ -844,7 +845,7 @@ private slots:
                                        .toObject()
                                        .value(QLatin1String("tasks"))
                                        .toObject()
-                                       .value(QStringLiteral("poptools-daily-digest"))
+                                       .value(QStringLiteral("goodybox-daily-digest"))
                                        .toObject();
             pinEntry.insert(QLatin1String("target"),
                             QJsonObject{{QLatin1String("kind"), QStringLiteral("session")},
@@ -852,7 +853,7 @@ private slots:
                                          QStringLiteral("session-schedule-deadbeef")}});
             QJsonObject pinTables = pinDoc.value(QLatin1String("tables")).toObject();
             QJsonObject pinTasks = pinTables.value(QLatin1String("tasks")).toObject();
-            pinTasks.insert(QStringLiteral("poptools-daily-digest"), pinEntry);
+            pinTasks.insert(QStringLiteral("goodybox-daily-digest"), pinEntry);
             pinTables.insert(QLatin1String("tasks"), pinTasks);
             pinDoc.insert(QLatin1String("tables"), pinTables);
             QVERIFY(DshProvision::upgradeManagedDigestTask(
@@ -862,7 +863,7 @@ private slots:
                     .toObject()
                     .value(QLatin1String("tasks"))
                     .toObject()
-                    .value(QStringLiteral("poptools-daily-digest"))
+                    .value(QStringLiteral("goodybox-daily-digest"))
                     .toObject()
                     .value(QLatin1String("target"))
                     .toObject();
@@ -883,7 +884,7 @@ private slots:
                                     .toObject()
                                     .value(QLatin1String("tasks"))
                                     .toObject()
-                                    .value(QStringLiteral("poptools-daily-digest"))
+                                    .value(QStringLiteral("goodybox-daily-digest"))
                                     .toObject();
         QJsonObject userRecord = userEntry.value(QLatin1String("record")).toObject();
         userRecord.insert(QLatin1String("prompt"),
@@ -891,7 +892,7 @@ private slots:
         userEntry.insert(QLatin1String("record"), userRecord);
         QJsonObject userTables = userDoc.value(QLatin1String("tables")).toObject();
         QJsonObject userTasks = userTables.value(QLatin1String("tasks")).toObject();
-        userTasks.insert(QStringLiteral("poptools-daily-digest"), userEntry);
+        userTasks.insert(QStringLiteral("goodybox-daily-digest"), userEntry);
         userTables.insert(QLatin1String("tasks"), userTasks);
         userDoc.insert(QLatin1String("tables"), userTables);
         QVERIFY(!DshProvision::upgradeManagedDigestTask(
@@ -912,22 +913,22 @@ private slots:
         QVERIFY(DshProvision::agentsBaseline().contains(DshProvision::agentsManagedMark()));
         QVERIFY(DshProvision::schedulePrompt().contains(QStringLiteral("GoodyBox 预置")));
         QVERIFY(DshProvision::schedulePrompt().contains(
-            QStringLiteral("poptools_write_daily_digest")));
+            QStringLiteral("goodybox_write_daily_digest")));
         QVERIFY(DshProvision::schedulePrompt().contains(
-            QStringLiteral("poptools_activity_daily")));
+            QStringLiteral("goodybox_activity_daily")));
         const QString entry = DshProvision::mcpPatchEntry(
-            QStringLiteral("C:/x/poptools_mcp_server.exe"));
+            QStringLiteral("C:/x/goodybox_mcp_server.exe"));
         QVERIFY(entry.contains(QStringLiteral("- id: mcp-manager")));
         QVERIFY(entry.contains(QStringLiteral("transport: stdio")));
-        QVERIFY(entry.contains(QStringLiteral("C:/x/poptools_mcp_server.exe")));
+        QVERIFY(entry.contains(QStringLiteral("C:/x/goodybox_mcp_server.exe")));
         // T-089：月报探查/待办自动管理 prompt 模板口径
         QVERIFY(DshProvision::monthlyProbePrompt().contains(
-            QStringLiteral("poptools_read_monthly_digest")));
+            QStringLiteral("goodybox_read_monthly_digest")));
         QVERIFY(DshProvision::monthlyProbePrompt().contains(QStringLiteral("本日之前")));
         QVERIFY(DshProvision::todoAutoManagePrompt().contains(
-            QStringLiteral("poptools_todo_add")));
+            QStringLiteral("goodybox_todo_add")));
         QVERIFY(DshProvision::todoAutoManagePrompt().contains(
-            QStringLiteral("poptools_todo_complete")));
+            QStringLiteral("goodybox_todo_complete")));
         // T-095：标题 ≤10 汉字 + desc 简介口径（基线/待办 prompt，随卡片化
         // 改版；25 字旧纪律已退役）
         QVERIFY(DshProvision::agentsBaseline().contains(
@@ -955,11 +956,11 @@ private slots:
                                           .value(QLatin1String("tasks"))
                                           .toObject();
             QCOMPARE(tasks.count(), 3);
-            QVERIFY(tasks.contains(QStringLiteral("poptools-daily-digest")));
-            QVERIFY(tasks.contains(QStringLiteral("poptools-monthly-probe")));
-            QVERIFY(tasks.contains(QStringLiteral("poptools-todo-automanage")));
+            QVERIFY(tasks.contains(QStringLiteral("goodybox-daily-digest")));
+            QVERIFY(tasks.contains(QStringLiteral("goodybox-monthly-probe")));
+            QVERIFY(tasks.contains(QStringLiteral("goodybox-todo-automanage")));
             // 月报任务固定每天 4:00
-            QCOMPARE(tasks.value(QStringLiteral("poptools-monthly-probe"))
+            QCOMPARE(tasks.value(QStringLiteral("goodybox-monthly-probe"))
                          .toObject()
                          .value(QLatin1String("record"))
                          .toObject()
@@ -990,7 +991,7 @@ private slots:
             {
                 QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
                 QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-                tasks.remove(QStringLiteral("poptools-monthly-probe"));
+                tasks.remove(QStringLiteral("goodybox-monthly-probe"));
                 tables.insert(QLatin1String("tasks"), tasks);
                 doc.insert(QLatin1String("tables"), tables);
             }
@@ -1000,12 +1001,12 @@ private slots:
                         .toObject()
                         .value(QLatin1String("tasks"))
                         .toObject()
-                        .contains(QStringLiteral("poptools-monthly-probe")));
+                        .contains(QStringLiteral("goodybox-monthly-probe")));
             // 已种过（monthlySeeded=true）且任务不在 → 不复活、无变更
             {
                 QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
                 QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
-                tasks.remove(QStringLiteral("poptools-monthly-probe"));
+                tasks.remove(QStringLiteral("goodybox-monthly-probe"));
                 tables.insert(QLatin1String("tasks"), tasks);
                 doc.insert(QLatin1String("tables"), tables);
             }
@@ -1015,7 +1016,7 @@ private slots:
                          .toObject()
                          .value(QLatin1String("tasks"))
                          .toObject()
-                         .contains(QStringLiteral("poptools-monthly-probe")));
+                         .contains(QStringLiteral("goodybox-monthly-probe")));
         }
         // 同步：待办任务按开关增删（开关为唯一权威）
         {
@@ -1030,7 +1031,7 @@ private slots:
                         .toObject()
                         .value(QLatin1String("tasks"))
                         .toObject()
-                        .contains(QStringLiteral("poptools-todo-automanage")));
+                        .contains(QStringLiteral("goodybox-todo-automanage")));
             // 已在且开关开 → 无变更
             QVERIFY(!DshProvision::syncScheduledTasks(
                 doc, true, true, nowIso));
@@ -1041,13 +1042,13 @@ private slots:
                          .toObject()
                          .value(QLatin1String("tasks"))
                          .toObject()
-                         .contains(QStringLiteral("poptools-todo-automanage")));
+                         .contains(QStringLiteral("goodybox-todo-automanage")));
             // 用户其它任务不受开关影响
             QVERIFY(doc.value(QLatin1String("tables"))
                         .toObject()
                         .value(QLatin1String("tasks"))
                         .toObject()
-                        .contains(QStringLiteral("poptools-daily-digest")));
+                        .contains(QStringLiteral("goodybox-daily-digest")));
             // 坏档不碰
             QJsonObject bad{{QLatin1String("global"), QJsonObject{}}};
             QVERIFY(!DshProvision::syncScheduledTasks(bad, true, false, nowIso));
@@ -1069,7 +1070,7 @@ private slots:
                 QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
                 QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
                 QJsonObject entry =
-                    tasks.value(QStringLiteral("poptools-todo-automanage")).toObject();
+                    tasks.value(QStringLiteral("goodybox-todo-automanage")).toObject();
                 QJsonObject record = entry.value(QLatin1String("record")).toObject();
                 record.insert(QLatin1String("prompt"),
                               DshProvision::todoAutoManagePromptLegacy());
@@ -1079,7 +1080,7 @@ private slots:
                                           QStringLiteral("session")},
                                          {QLatin1String("sessionId"),
                                           QStringLiteral("session-schedule-beef")}});
-                tasks.insert(QStringLiteral("poptools-todo-automanage"), entry);
+                tasks.insert(QStringLiteral("goodybox-todo-automanage"), entry);
                 tables.insert(QLatin1String("tasks"), tasks);
                 doc.insert(QLatin1String("tables"), tables);
             }
@@ -1089,7 +1090,7 @@ private slots:
                     .toObject()
                     .value(QLatin1String("tasks"))
                     .toObject()
-                    .value(QStringLiteral("poptools-todo-automanage"))
+                    .value(QStringLiteral("goodybox-todo-automanage"))
                     .toObject();
             const QJsonObject record = entryAfter.value(QLatin1String("record")).toObject();
             QCOMPARE(record.value(QLatin1String("prompt")).toString(),
@@ -1113,7 +1114,7 @@ private slots:
                 QJsonObject tables = doc.value(QLatin1String("tables")).toObject();
                 QJsonObject tasks = tables.value(QLatin1String("tasks")).toObject();
                 QJsonObject entry =
-                    tasks.value(QStringLiteral("poptools-todo-automanage")).toObject();
+                    tasks.value(QStringLiteral("goodybox-todo-automanage")).toObject();
                 QJsonObject record = entry.value(QLatin1String("record")).toObject();
                 record.insert(QLatin1String("prompt"),
                               QStringLiteral("用户自己改写的待办 prompt"));
@@ -1123,7 +1124,7 @@ private slots:
                                           QStringLiteral("session")},
                                          {QLatin1String("sessionId"),
                                           QStringLiteral("session-schedule-user")}});
-                tasks.insert(QStringLiteral("poptools-todo-automanage"), entry);
+                tasks.insert(QStringLiteral("goodybox-todo-automanage"), entry);
                 tables.insert(QLatin1String("tasks"), tasks);
                 doc.insert(QLatin1String("tables"), tables);
             }
@@ -1133,7 +1134,7 @@ private slots:
                     .toObject()
                     .value(QLatin1String("tasks"))
                     .toObject()
-                    .value(QStringLiteral("poptools-todo-automanage"))
+                    .value(QStringLiteral("goodybox-todo-automanage"))
                     .toObject();
             QCOMPARE(userEntry.value(QLatin1String("record"))
                          .toObject()
@@ -1156,7 +1157,7 @@ private slots:
                          .toObject()
                          .value(QLatin1String("tasks"))
                          .toObject()
-                         .contains(QStringLiteral("poptools-todo-automanage")));
+                         .contains(QStringLiteral("goodybox-todo-automanage")));
             QVERIFY(!DshProvision::syncScheduledTasks(doc, false, true, nowIso));
         }
     }
@@ -1339,7 +1340,7 @@ private slots:
         QVERIFY(!img.isNull());
         const QStringList codes = qr::scan(img);
         QCOMPARE(codes.size(), 1);
-        QCOMPARE(codes.first(), QStringLiteral("https://poptools.example/qr-test"));
+        QCOMPARE(codes.first(), QStringLiteral("https://goodybox.example/qr-test"));
         // 无码图返回空
         QImage blank(64, 64, QImage::Format_ARGB32);
         blank.fill(Qt::white);
@@ -2582,35 +2583,35 @@ private slots:
         McpToolResult r;
         const QString day = QStringLiteral("2026-11-30");
         // 参数校验：缺参 / 坏时间 / 坏日期 / id+match 均缺
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"), QJsonObject{}, &r));
         QVERIFY(r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"text", QStringLiteral("x")},
                             {"time", QStringLiteral("25:99")}}, &r));
         QVERIFY(r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_complete"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_complete"),
                 QJsonObject{{"date", day}}, &r));
         QVERIFY(r.isError);
         // add：带时间与提前量 → 返回 8 位 id
         QString todoId;
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"text", QStringLiteral("写周报")},
                             {"time", QStringLiteral("10:00")}, {"remind_minutes", 10}}, &r));
         QVERIFY(!r.isError);
         todoId = r.payload.value(QStringLiteral("id")).toString();
         QCOMPARE(todoId.size(), 8);
         // add：全天代办（无时间）也可入
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"text", QStringLiteral("买水果")}}, &r));
         QVERIFY(!r.isError);
         // list：两条俱全，字段齐
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_list"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
         QVERIFY(!r.isError);
         {
@@ -2623,52 +2624,52 @@ private slots:
                     QStringLiteral("10:00"));
         }
         // complete by id → done=true；再 complete 用 match 取消完成
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_complete"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_complete"),
                 QJsonObject{{"date", day}, {"id", todoId}}, &r));
         QVERIFY(!r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_complete"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_complete"),
                 QJsonObject{{"date", day}, {"match", QStringLiteral("周报")},
                             {"done", false}}, &r));
         QVERIFY(!r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_list"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
         QCOMPARE(r.payload.value(QStringLiteral("days")).toObject().value(day)
                      .toArray().at(0).toObject().value(QStringLiteral("done")).toBool(), false);
         // edit：改时间（10:00 → 14:00）后条目回传
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_edit"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_edit"),
                 QJsonObject{{"date", day}, {"id", todoId},
                             {"time", QStringLiteral("14:00")}}, &r));
         QVERIFY(!r.isError);
         QCOMPARE(r.payload.value(QStringLiteral("todo")).toObject()
                      .value(QStringLiteral("time")).toString(), QStringLiteral("14:00"));
         // delete by match
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_delete"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_delete"),
                 QJsonObject{{"date", day}, {"match", QStringLiteral("水果")}}, &r));
         QVERIFY(!r.isError);
         // 定点操作打不到的条目 → 明确报错（不静默成功）
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_delete"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_delete"),
                 QJsonObject{{"date", day}, {"id", QStringLiteral("zzzzzzzz")}}, &r));
         QVERIFY(r.isError);
         // settings 透传：全局默认提前量读写（0..720 钳制）
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_calendar_settings_set"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_set"),
                 QJsonObject{{"remind_lead_minutes", 45}}, &r));
         QVERIFY(!r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_calendar_settings_get"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_get"), QJsonObject{}, &r));
         QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("remind_lead_minutes")).toDouble(), 45.0);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_calendar_settings_set"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_set"),
                 QJsonObject{{"remind_lead_minutes", 99999}}, &r));
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_calendar_settings_get"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_settings_get"), QJsonObject{}, &r));
         QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("remind_lead_minutes")).toDouble(), 720.0);
         CalendarSettings::setDataDirOverride(QString());
@@ -2684,8 +2685,8 @@ private slots:
         McpToolResult r;
         const QString day = QStringLiteral("2026-12-01");
         // add：title+desc → text/title 同值、desc 入库
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"title", QStringLiteral("写周报")},
                             {"desc", QStringLiteral("汇总本周进展，重点写阻塞项")}}, &r));
         QVERIFY(!r.isError);
@@ -2693,13 +2694,13 @@ private slots:
         QCOMPARE(todoId.size(), 8);
         // add 兼容：仅 text（旧调用方）→ title/text 同值写入（新条目统一
         // 有 title；displayTitle 回退只服务旧磁盘档案，见存储槽）
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"text", QStringLiteral("旧口径条目")}}, &r));
         QVERIFY(!r.isError);
         // list 回显 title/desc
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_list"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
         QVERIFY(!r.isError);
         const QJsonArray days = r.payload.value(QStringLiteral("days")).toObject()
@@ -2714,17 +2715,17 @@ private slots:
         QCOMPARE(days.at(1).toObject().value(QStringLiteral("text")).toString(),
                  QStringLiteral("旧口径条目"));
         // edit：title 与 text 同值刷新；desc 传空串 = 清除
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_edit"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_edit"),
                 QJsonObject{{"date", day}, {"id", todoId},
                             {"title", QStringLiteral("周报定稿")}}, &r));
         QVERIFY(!r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_edit"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_edit"),
                 QJsonObject{{"date", day}, {"id", todoId}, {"desc", QString()}}, &r));
         QVERIFY(!r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_list"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
         const QJsonObject first = r.payload.value(QStringLiteral("days")).toObject()
                                       .value(day).toArray().at(0).toObject();
@@ -2732,13 +2733,13 @@ private slots:
         QCOMPARE(first.value(QStringLiteral("text")).toString(), QStringLiteral("周报定稿"));
         QCOMPARE(first.value(QStringLiteral("desc")).toString(), QString());
         // add 校验：title/text 均缺 → 明确报错
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}}, &r));
         QVERIFY(r.isError);
         // edit 校验：title 显式传空 → 报错（清标题没有语义）
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_todo_edit"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_edit"),
                 QJsonObject{{"date", day}, {"id", todoId}, {"title", QString()}}, &r));
         QVERIFY(r.isError);
         CalendarSettings::setDataDirOverride(QString());
@@ -2936,18 +2937,18 @@ private slots:
             f.close();
         }
         // 单流读取
-        poptools::McpToolResult r = poptools::runActivityDaily(
+        goodybox::McpToolResult r = goodybox::runActivityDaily(
             monitor, QJsonObject{{"stream", QStringLiteral("timeline")}, {"date", date}});
         QCOMPARE(r.isError, false);
         QCOMPARE(r.payload.value("ok").toBool(), true);
         QCOMPARE(r.payload.value("streams").toObject().value("timeline")
                      .toObject().value("lines").toArray().size(), 2);
         // 白名单外拒绝（防路径穿越）
-        r = poptools::runActivityDaily(
+        r = goodybox::runActivityDaily(
             monitor, QJsonObject{{"stream", QStringLiteral("../secret")}});
         QCOMPARE(r.isError, true);
         // 日期格式非法拒绝
-        r = poptools::runActivityDaily(
+        r = goodybox::runActivityDaily(
             monitor, QJsonObject{{"date", QStringLiteral("../evil")}});
         QCOMPARE(r.isError, true);
     }
@@ -2960,33 +2961,33 @@ private slots:
 
         // 日报写入 → 读取往返；日历约定路径核对（dsh/daily/<date>.md）
         const QString date = QStringLiteral("2026-11-21");
-        poptools::McpToolResult r = poptools::runWriteDailyDigest(
+        goodybox::McpToolResult r = goodybox::runWriteDailyDigest(
             goody, QJsonObject{{"date", date},
                                {"markdown", QStringLiteral("# 日报\n写了代码")}});
         QCOMPARE(r.isError, false);
         const QString written = r.payload.value("path").toString();
         QVERIFY(written.endsWith(QStringLiteral("/daily/2026-11-21.md"))); // QDir::filePath 恒正斜杠
-        r = poptools::runReadDailyDigest(goody, QJsonObject{{"date", date}});
+        r = goodybox::runReadDailyDigest(goody, QJsonObject{{"date", date}});
         QCOMPARE(r.isError, false);
         QCOMPARE(r.payload.value("exists").toBool(), true);
         QCOMPARE(r.payload.value("markdown").toString().contains(QStringLiteral("写了代码")), true);
 
         // 未写日期 → exists=false（合法结果非错误）
-        r = poptools::runReadDailyDigest(goody, QJsonObject{{"date", QStringLiteral("2026-11-22")}});
+        r = goodybox::runReadDailyDigest(goody, QJsonObject{{"date", QStringLiteral("2026-11-22")}});
         QCOMPARE(r.isError, false);
         QCOMPARE(r.payload.value("exists").toBool(), false);
 
         // 月报写入 → 读取往返（dsh/monthly/<yyyy-MM>.md）
-        r = poptools::runWriteMonthlyDigest(
+        r = goodybox::runWriteMonthlyDigest(
             goody, QJsonObject{{"year", 2026}, {"month", 11},
                                {"markdown", QStringLiteral("# 11 月月报")}});
         QCOMPARE(r.isError, false);
-        r = poptools::runReadMonthlyDigest(goody, QJsonObject{{"year", 2026}, {"month", 11}});
+        r = goodybox::runReadMonthlyDigest(goody, QJsonObject{{"year", 2026}, {"month", 11}});
         QCOMPARE(r.isError, false);
         QCOMPARE(r.payload.value("markdown").toString().contains(QStringLiteral("月报")), true);
 
         // 非法月份拒绝
-        r = poptools::runWriteMonthlyDigest(
+        r = goodybox::runWriteMonthlyDigest(
             goody, QJsonObject{{"year", 2026}, {"month", 13}, {"markdown", QStringLiteral("x")}});
         QCOMPARE(r.isError, true);
     }
@@ -2999,42 +3000,42 @@ private slots:
     {
         McpToolResult r;
         // 非法日期：月/日超界（2026-13-45）、非日期串、路径穿越串 → 一律拒绝
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_tasks_get"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_tasks_get"),
                 QJsonObject{{"date_start", QStringLiteral("2026-13-45")}}, &r));
         QVERIFY(r.isError);
         QVERIFY(!r.payload.value(QStringLiteral("error")).toString().isEmpty());
 
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_tasks_get"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_tasks_get"),
                 QJsonObject{{"date_start", QStringLiteral("not-a-date")}}, &r));
         QVERIFY(r.isError);
 
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_tasks_get"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_tasks_get"),
                 QJsonObject{{"date_start", QStringLiteral("../evil")}}, &r));
         QVERIFY(r.isError);
 
         // end 早于 start → 拒绝
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_tasks_get"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_tasks_get"),
                 QJsonObject{{"date_start", QStringLiteral("2026-11-20")},
                             {"date_end", QStringLiteral("2026-11-01")}}, &r));
         QVERIFY(r.isError);
 
         // task_add：空参数（无 date 无 text）与不存在的日（2026-02-30）→ 拒绝
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_task_add"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_task_add"), QJsonObject{}, &r));
         QVERIFY(r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_task_add"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_task_add"),
                 QJsonObject{{"date", QStringLiteral("2026-02-30")},
                             {"text", QStringLiteral("x")}}, &r));
         QVERIFY(r.isError);
 
         // task_delete：非法日期 → 拒绝
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_calendar_task_delete"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_calendar_task_delete"),
                 QJsonObject{{"date", QStringLiteral("2026-13-01")},
                             {"match", QStringLiteral("x")}}, &r));
         QVERIFY(r.isError);
@@ -3044,21 +3045,21 @@ private slots:
     {
         McpToolResult r;
         // 截图历史 month 路径穿越/格式非法 → 拒绝（防 ../evil 拼进目录路径）
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_capture_history_list"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_capture_history_list"),
                 QJsonObject{{"month", QStringLiteral("../evil")}}, &r));
         QVERIFY(r.isError);
         QCOMPARE(r.payload.value(QStringLiteral("error")).toString(),
                  QStringLiteral("month 格式应为 YYYY-MM"));
 
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_capture_history_list"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_capture_history_list"),
                 QJsonObject{{"month", QStringLiteral("2026-1")}}, &r));
         QVERIFY(r.isError);
 
         // 截图搜索：空 query → 拒绝
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_capture_history_search"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_capture_history_search"), QJsonObject{}, &r));
         QVERIFY(r.isError);
     }
 
@@ -3066,20 +3067,20 @@ private slots:
     {
         McpToolResult r;
         // digest_search：空 query / 全空白 query（先 trim 再判）→ 拒绝
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_digest_search"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_digest_search"), QJsonObject{}, &r));
         QVERIFY(r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_digest_search"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_digest_search"),
                 QJsonObject{{"query", QStringLiteral("   ")}}, &r));
         QVERIFY(r.isError);
 
         // translate_text：空文本 → 拒绝（校验先于 Translator 构造，不触网）
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_translate_text"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_translate_text"), QJsonObject{}, &r));
         QVERIFY(r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_translate_text"),
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_translate_text"),
                 QJsonObject{{"text", QStringLiteral("  ")}}, &r));
         QVERIFY(r.isError);
     }
@@ -3088,8 +3089,8 @@ private slots:
     {
         // 未命中的工具名：runDomainTool 返回 false（协议层回落核心工具），不改 out
         McpToolResult r;
-        QVERIFY(!poptools::runDomainTool(QString(), QString(),
-                QStringLiteral("poptools_nonexistent_tool"), QJsonObject{}, &r));
+        QVERIFY(!goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_nonexistent_tool"), QJsonObject{}, &r));
         QVERIFY(r.payload.isEmpty());
         QVERIFY(!r.isError);
     }
@@ -3098,15 +3099,15 @@ private slots:
     {
         // OutputController 保存默认名（纯逻辑抽出）：固定前缀 + 秒级时间戳 + .png
         const QDateTime t(QDate(2026, 11, 28), QTime(15, 30, 5));
-        QCOMPARE(poptools::defaultScreenshotPngName(t),
+        QCOMPARE(goodybox::defaultScreenshotPngName(t),
                  QStringLiteral("GoodyBox_20261128_153005.png"));
         // 真·跨午夜/年末进位：2026-12-31 23:59:59 加 1 秒推导出 2027-01-01 00:00:00
         const QDateTime rollover = QDateTime(QDate(2026, 12, 31), QTime(23, 59, 59)).addSecs(1);
         QCOMPARE(rollover, QDateTime(QDate(2027, 1, 1), QTime(0, 0, 0))); // 进位后恰为新年元日零点
-        QCOMPARE(poptools::defaultScreenshotPngName(rollover),
+        QCOMPARE(goodybox::defaultScreenshotPngName(rollover),
                  QStringLiteral("GoodyBox_20270101_000000.png"));
         // 默认参数走当前时间：只锚定形态（前缀/后缀/长度 9+15+4），不锚定具体时刻
-        const QString now = poptools::defaultScreenshotPngName();
+        const QString now = goodybox::defaultScreenshotPngName();
         QVERIFY(now.startsWith(QStringLiteral("GoodyBox_")));
         QVERIFY(now.endsWith(QStringLiteral(".png")));
         QCOMPARE(now.length(), 28);
@@ -3276,16 +3277,16 @@ private slots:
         QVERIFY(dataDir.isValid());
         McpToolResult r;
         // 入参校验：缺 query / query 全是过滤域外的空词 / size 语法错
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_search_files"), QJsonObject{}, &r));
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_search_files"), QJsonObject{}, &r));
         QVERIFY(r.isError);
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_search_files"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_search_files"),
                 QJsonObject{{"query", QStringLiteral("size:abc")}}, &r));
         QVERIFY(r.isError);
         // 无快照：明确报错（提示先开主程序建索引），不静默空成功
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_search_files"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_search_files"),
                 QJsonObject{{"query", QStringLiteral("hello")}}, &r));
         QVERIFY(r.isError);
         QVERIFY(r.payload.value(QStringLiteral("error")).toString()
@@ -3297,8 +3298,8 @@ private slots:
         idx.upsert(5, 5, QStringLiteral("."), FileIndexEntry::kAttrDirectory);
         idx.upsert(50, 5, QStringLiteral("hello.txt"), 0, 12);
         QVERIFY(idx.save(idxDir + QStringLiteral("/@.idx"), QChar('@'), 1, 2, 3));
-        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
-                QStringLiteral("poptools_search_files"),
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_search_files"),
                 QJsonObject{{"query", QStringLiteral("hello")}}, &r));
         QVERIFY(!r.isError);
         QCOMPARE(r.payload.value(QStringLiteral("returned")).toDouble(), 1.0);

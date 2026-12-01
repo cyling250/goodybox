@@ -7,7 +7,7 @@
 
 #include <functional>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // 调整位置和大小覆盖层（照搬 rlqd CalendarClone/AdjustOverlayForm.cs，
@@ -70,4 +70,4 @@ private:
     QRect m_checkRect;
 };
 
-} // namespace poptools
+} // namespace goodybox

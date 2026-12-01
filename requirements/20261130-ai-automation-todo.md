@@ -10,8 +10,8 @@
 3. `ui/calendar`：CalendarRenderer 格子事件行 + CalendarTodoPanel 面板行三色渲染
 4. `app/modules/dsh/DshProvision`：
    - 日报任务 prompt v4（全天 `0 * * * *`、只做本日记录增量、本小时无数据一句话跳过、月报步骤撤除）——版本序列追加，旧版逐字保留
-   - 新增月报探查任务 `poptools-monthly-probe`（cron `0 4 * * *`：补收当月月报缺漏的本日之前日报，绝不写本日）
-   - 新增待办自动管理任务 `poptools-todo-automanage`（cron `0 * * * *`：从活动/记录推断代办线索，增删改查，宁少勿滥）
+   - 新增月报探查任务 `goodybox-monthly-probe`（cron `0 4 * * *`：补收当月月报缺漏的本日之前日报，绝不写本日）
+   - 新增待办自动管理任务 `goodybox-todo-automanage`（cron `0 * * * *`：从活动/记录推断代办线索，增删改查，宁少勿滥）
    - 同步纯函数：托管日报任务 v3→v4 升级（prompt+expression 同升）+ 追加月报/待办任务 + 按开关增删待办任务
    - AGENTS.md 基线更新：月报只记本日之前 + 每天首次被唤起自检月报缺漏
 5. `DshModule`/`AppServices`：`dshSyncTodoAutoManage` 槽（设置切换即时同步 schedule.json；桌面端运行中跳过，下次启动补）

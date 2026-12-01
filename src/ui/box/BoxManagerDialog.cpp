@@ -20,7 +20,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
-namespace poptools {
+namespace goodybox {
 
 BoxManagerDialog::BoxManagerDialog(BoxCatalog &catalog, QWidget *parent)
     : QDialog(parent, Qt::Dialog | Qt::WindowCloseButtonHint)
@@ -224,4 +224,4 @@ void BoxManagerDialog::adjustSelected()
     emit adjustRequested(m_catalog.boxes().at(row).id);
 }
 
-} // namespace poptools
+} // namespace goodybox

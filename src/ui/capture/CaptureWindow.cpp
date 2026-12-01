@@ -32,7 +32,7 @@
 
 #include "ui/ThemeColors.h"
 
-namespace poptools
+namespace goodybox
 {
 
     // 取色放大卡片几何常量：colorPickerCardRect（几何计算）与 paintColorPicker（绘制）
@@ -1271,4 +1271,4 @@ namespace poptools
         p.drawRoundedRect(QRectF(cardRect), 12, 12);
     }
 
-} // namespace poptools
+} // namespace goodybox

@@ -5,7 +5,7 @@
 #include <QString>
 #include <QThread>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // UIA 精确取文（T-047-UIA）：中文上屏后从焦点控件读"光标附近文本"，
@@ -63,7 +63,7 @@ public:
     static constexpr int kMaxChars = 2000; // 单次取文限长
 
 signals:
-    void readFinished(const poptools::UiaTextReader::Result &result);
+    void readFinished(const goodybox::UiaTextReader::Result &result);
 
 private:
     class Worker;
@@ -74,6 +74,6 @@ private:
                                  //（绝不 delete 运行中的 QThread）
 };
 
-} // namespace poptools
+} // namespace goodybox
 
-Q_DECLARE_METATYPE(poptools::UiaTextReader::Result)
+Q_DECLARE_METATYPE(goodybox::UiaTextReader::Result)

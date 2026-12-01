@@ -9,7 +9,7 @@ class QLabel;
 class QProgressBar;
 class QPushButton;
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // DshSetupWizard（T-083）：DeepSeek Harness 桌面端安装向导。
@@ -48,4 +48,4 @@ private:
     QString m_targetExe;
 };
 
-} // namespace poptools
+} // namespace goodybox

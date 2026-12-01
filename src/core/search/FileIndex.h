@@ -7,7 +7,7 @@
 #include <QVector>
 #include <QtGlobal>
 
-namespace poptools {
+namespace goodybox {
 
 // ============================================================
 // FileIndex：单个 NTFS 卷的内存文件索引（T-093 Everything 式全盘秒搜）。
@@ -105,6 +105,6 @@ private:
     QVector<char16_t> m_lowerPool;  // 小写文件名背靠背（匹配池）
 };
 
-} // namespace poptools
+} // namespace goodybox
 
-Q_DECLARE_METATYPE(poptools::FileSearchResult)
+Q_DECLARE_METATYPE(goodybox::FileSearchResult)

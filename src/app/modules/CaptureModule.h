@@ -2,7 +2,7 @@
 
 #include "../IFeatureModule.h"
 
-namespace poptools {
+namespace goodybox {
 
 class AppServices;
 class CaptureWindow;
@@ -30,4 +30,4 @@ private:
     CaptureWindow *m_window = nullptr;
 };
 
-} // namespace poptools
+} // namespace goodybox

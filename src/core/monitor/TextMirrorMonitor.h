@@ -10,7 +10,7 @@
 
 class QTimer;
 
-namespace poptools {
+namespace goodybox {
 
 // ------------------------------------------------------------
 // 纯逻辑：字段影子库 + 双向差分（无 QObject，单测直测）。
@@ -145,7 +145,7 @@ public slots:
 signals:
     // 字段文本变化（同线程直连；app/title 为当前前台上下文）
     void changeReady(const QString &app, const QString &title,
-                     const poptools::TextMirrorStore::MirrorEvent &ev);
+                     const goodybox::TextMirrorStore::MirrorEvent &ev);
 
 private slots:
     void readNow();
@@ -161,4 +161,4 @@ private:
     qint64 m_lastReadMs = 0;   // 限流：两次 UIA 读最小间隔
 };
 
-} // namespace poptools
+} // namespace goodybox

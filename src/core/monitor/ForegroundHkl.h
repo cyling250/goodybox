@@ -3,7 +3,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 
-namespace poptools {
+namespace goodybox {
 
 // 前台窗口线程的键盘布局（HKL）：ImeCommitDetector::imeGate（CJK 布局门）
 // 使用的小块探测（T-062 S-4：原两处 GetForegroundWindow →
@@ -19,5 +19,5 @@ inline HKL foregroundKeyboardLayout()
     return GetKeyboardLayout(tid);
 }
 
-} // namespace poptools
+} // namespace goodybox
 #endif // Q_OS_WIN

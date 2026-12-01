@@ -3,7 +3,7 @@
 #include <QDir>
 #include <QStandardPaths>
 
-namespace poptools {
+namespace goodybox {
 
 namespace {
 QString g_dataRootOverride; // 单测重定向（非线程安全；数据路径仅主线程访问）
@@ -40,14 +40,14 @@ QString Paths::searchIndexDir() { return dataRoot() + QStringLiteral("/search-in
 QString Paths::calendarDir()
 {
     // absolutePath() 归一正斜杠——与 CalendarSettings::dataDir() 历史
-    // absolutePath 结果逐字符一致（收口不改值）
-    return QDir(envDataBase() + QStringLiteral("/PopTools/calendar")).absolutePath();
+    // absolutePath 结果逐字符一致（T-101 起 GoodyBox 口径）
+    return QDir(envDataBase() + QStringLiteral("/GoodyBox/calendar")).absolutePath();
 }
 
 QString Paths::boxDir()
 {
-    // 与 BoxCatalog::dataDir() 历史拼法逐字符一致（收口不改值）
-    return QDir::fromNativeSeparators(envDataBase()) + QStringLiteral("/PopTools/box");
+    // 与 BoxCatalog::dataDir() 历史拼法逐字符一致（T-101 改 GoodyBox 口径）
+    return QDir::fromNativeSeparators(envDataBase()) + QStringLiteral("/GoodyBox/box");
 }
 
 QString Paths::dshHome()
@@ -60,4 +60,4 @@ void Paths::setDataRootOverride(const QString &dir)
     g_dataRootOverride = dir;
 }
 
-} // namespace poptools
+} // namespace goodybox

@@ -12,7 +12,7 @@
 #include <QTimer>
 #include <QUrl>
 
-namespace poptools {
+namespace goodybox {
 
 // 一盒一面板：挂目录 watcher + 200ms 防抖重列；构造即首列（值守未启时 render
 // 走空守卫，不会画到无效画布）
@@ -445,4 +445,4 @@ void BoxPanel::enterAdjustMode()
     overlay->activateWindow();
 }
 
-} // namespace poptools
+} // namespace goodybox
