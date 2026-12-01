@@ -89,6 +89,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->setObjectName("settingsNavList");
     m_nav->setFrameShape(QFrame::NoFrame);
     m_nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_nav->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // 7 个固定分类永不需滚
     m_nav->addItem(QStringLiteral("通用"));
     m_nav->addItem(QStringLiteral("快捷键"));
     m_nav->addItem(QStringLiteral("截图与贴图"));
@@ -119,8 +120,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
     m_nav->setCurrentRow(0);
 
-    navLayout->addWidget(m_nav);
-    navLayout->addStretch();
+    navLayout->addWidget(m_nav, 1); // 吃满纵向：sizeHint 矮于 QSS 条目实际高，短了会出滚动条
     content->addWidget(navPanel);
     content->addWidget(m_pages, 1);
     rootLayout->addLayout(content, 1);

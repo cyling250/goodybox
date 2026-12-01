@@ -967,10 +967,13 @@ bool DshProvision::upgradeManagedDigestTask(QJsonObject &doc, const QString &now
     }
     // T-099：target 同属托管字段——历史种子 new_once / 首跑后被桌面端钉死
     // 的 session 一律升到 new（每次投递新建会话）；prompt 认不出（用户改造）
-    // 时 target 一并跟随不动，托管身份以 prompt 逐字为准
+    // 时 target 一并跟随不动，托管身份以 prompt 逐字为准。T-100 追加：升级
+    // 时同步清空 involvedSessionIds（钉死旧会话的残留引用；new 语义下投递
+    // 会话不入册，桌面端随后自行维护）
     if (entry.value(QLatin1String("target")).toObject()
             .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
         entry.insert(QLatin1String("target"), managedTaskTarget());
+        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
         changed = true;
     }
     if (!changed)
@@ -1010,10 +1013,12 @@ bool DshProvision::upgradeManagedTodoTask(QJsonObject &doc, const QString &nowIs
         changed = true;
     }
     // T-099：target 同属托管字段（语义见 upgradeManagedDigestTask）——
-    // new_once / 被钉死的 session 一律升到 new；用户改造不动
+    // new_once / 被钉死的 session 一律升到 new；用户改造不动。T-100 追加：
+    // 升级时同步清空 involvedSessionIds（钉死旧会话残留引用）
     if (entry.value(QLatin1String("target")).toObject()
             .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
         entry.insert(QLatin1String("target"), managedTaskTarget());
+        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
         changed = true;
     }
     if (!changed)
@@ -1053,10 +1058,12 @@ bool DshProvision::upgradeManagedMonthlyProbe(QJsonObject &doc, const QString &n
         changed = true;
     }
     // T-099：target 同属托管字段（语义见 upgradeManagedDigestTask）——
-    // new_once / 被钉死的 session 一律升到 new；用户改造不动
+    // new_once / 被钉死的 session 一律升到 new；用户改造不动。T-100 追加：
+    // 升级时同步清空 involvedSessionIds（钉死旧会话残留引用）
     if (entry.value(QLatin1String("target")).toObject()
             .value(QLatin1String("kind")).toString() != QLatin1String("new")) {
         entry.insert(QLatin1String("target"), managedTaskTarget());
+        entry.insert(QLatin1String("involvedSessionIds"), QJsonArray{});
         changed = true;
     }
     if (!changed)

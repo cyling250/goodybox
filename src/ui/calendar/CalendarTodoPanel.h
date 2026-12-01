@@ -31,10 +31,14 @@ struct CalendarTaskItem;
 void openDigestInNotepad(const QString &path);
 
 // ============================================================
-// 当日代办面板（T-088 双击弹出；T-095 卡片化重绘，2026-12-01）：
-// 每条代办一张圆角卡片——左缘 :: 拖拽把手 + 复选框 + 标题行（时间/提醒胶囊
-// 与 ×）+ 展开态简介区（行内编辑，失焦落盘）。三效果参数照搬
-// donglang.linter.top 文档（requirements/20261201-todo-cards-effects.md）：
+// 当日代办面板（T-088 双击弹出；T-095 卡片化重绘；T-100 编辑下沉输入区）：
+// 每条代办一张圆角卡片——左缘 :: 拖拽把手 + 复选框 + 标题行（时间/提醒胶囊、
+// ✏ 编辑钮与 ×）。卡片只读不原地编辑（T-100 用户指示：编辑统一下沉到输入
+// 区，点 ✏ 回填标题/简介/时间 → 输入区改 → 回车保存替换原条目，Esc 取消）。
+// 底部输入区两行：第一行 = 标题（≤10 字硬限）+ 全天/定时 + 时分；第二行 =
+// 简介固定 4 行滚动块；标题行/简介行回车都是确认、Shift+Enter 换行（简介）。
+// 三效果参数照搬 donglang.linter.top 文档
+// （requirements/20261201-todo-cards-effects.md）：
 // - accordion：点标题 300ms ease-in-out 平滑展开/收起——先量收起/展开两个
 //   实测高度再插值，收起等高度收完才真摘展开键；动画中再点从当前高度掉头
 // - drag-reorder：把手拖拽——拖动只位移让位（200ms cubic-bezier(0.2,0,0,1)，
@@ -44,7 +48,7 @@ void openDigestInNotepad(const QString &path);
 //   0.4、共降最多 0.6）；松手过 40% 项宽或快甩（≥0.5px/ms 且 ≥40px）→
 //   飞出（项宽+40px、透明度 0）→ 高度收 0 → 才删数据；不过线弹回。点 ×
 //   同款飞出动画。卡片间距写行自身外距（收高删项后项不跳）
-// 减少动态（QStyleHints::showIsReducedMotion）→ 全部直达终态、功能不阉割。
+// 减少动态（Win32 SPI_GETCLIENTAREAANIMATION）→ 全部直达终态、功能不阉割。
 // 读屏提示经 QAccessible 事件尽力而为。动画只改绘制不改数据（脚本失效内
 // 容仍可见的 Qt 同构：动画中断/异常不影响数据与可见性）。
 // 数据沿用 CalendarTaskStore（text/done/time 兼容旧档；title/description
@@ -55,8 +59,9 @@ class CalendarTodoPanel : public QWidget
 {
     Q_OBJECT
 public:
-    // 逻辑尺寸（面板按 dpr 折算定位钳制，同原编辑器 S-07 约定）
-    static constexpr QSize kPanelSize{380, 420};
+    // 逻辑尺寸（面板按 dpr 折算定位钳制，同原编辑器 S-07 约定）；T-100 输入
+    // 区两行（标题+4 行简介）较单行加高 ~98px，面板随之拔高
+    static constexpr QSize kPanelSize{380, 520};
 
     // digestPath：当日 Goody 日报 md 路径（空 = 无日报，不画链接）
     // onChanged：任一条目变更后回调（宿主用于重绘桌面格子）；可空
@@ -87,9 +92,13 @@ private:
     // 单条目增量写入：每次都从 store 现读当日列表 → 变更 → set 落盘（缩小
     // 与 MCP 并发写的互踩窗口），再同步本地视图/重绘/通知宿主
     void mutateItems(const std::function<void(QVector<CalendarTaskItem> &)> &fn);
-    void addFromInput();
+    // 底部输入区唯一确认口（标题行/简介行回车共用）：编辑态=替换原条目
+    //（T-100），新增态=追加
+    void confirmInput();
     // 「全天/定时」切换：定时模式启用时分选择器并预填整点
     void setTimedMode(bool timed);
+    // 程序化设置时间控件（回填条目用；不发 toggled、不预填当前时刻）
+    void setTimeFields(const QString &time);
     void toggleDone(int row);
     void removeRow(int row);
     void setRowRemind(int row, int remindMinutes); // 变更即复位 notified
@@ -171,13 +180,11 @@ private:
     qreal m_collapseK = 1.0; // 收高系数 1→0（含外距一起收，删后无跳）
     bool m_flying = false;   // true=飞出中 false=弹回中
 
-    // ---- 行内简介编辑器（展开态；失焦落盘） ----
-    void openDescEditor(int row);
-    void commitDescEditor();
-    void closeDescEditor();
-    void positionDescEditor();
-    QPlainTextEdit *m_descEditor = nullptr;
-    int m_descEditRow = -1;
+    // ---- 编辑模式（T-100：卡片只留 ✏ 按钮，编辑统一下沉到输入区——
+    // 点击回填标题/简介/时间，回车保存替换原条目，Esc 取消） ----
+    void beginEdit(int row);
+    void cancelEdit();
+    int m_editingRow = -1; // 编辑中的行下标；-1 = 非编辑态（输入区=新增）
 
     // ---- 键盘与读屏 ----
     void announce(const QString &msg); // QAccessible 尽力而为
@@ -191,13 +198,15 @@ private:
     QString m_digestPath; // 当日日报 md 路径（空 = 不画链接）
     std::function<void()> m_onChanged;
 
-    QLineEdit *m_input = nullptr;        // 待办标题（可拖入文本/文件，T-090）
+    QLineEdit *m_input = nullptr;        // 标题输入（≤10 字硬限，可拖入文本/文件，T-090/100）
+    QPlainTextEdit *m_descInput = nullptr; // 简介输入：固定 4 行滚动块（T-100 输入区第二行）
     QToolButton *m_allDayBtn = nullptr;  // 全天/定时 切换（按下=全天默认态）
     QTimeEdit *m_timeEdit = nullptr;     // 定时模式的时分选择器（只选小时分钟）
     QVector<CalendarTaskItem> m_items; // 视图副本（写入权威在 store，见 mutateItems）
     QVector<int> m_rowTops;            // 行顶前缀和（content 坐标；变高行）
     QHash<int, QRect> m_remindChips;   // 行下标 → 提醒胶囊矩形（paintEvent 记表）
     QHash<int, QRect> m_xRects;        // 行下标 → × 命中矩形（paintEvent 记表）
+    QHash<int, QRect> m_editRects;     // 行下标 → ✏ 命中矩形（paintEvent 记表）
     int m_scrollY = 0;
     bool m_scrollDrag = false; // 滚动条滑块拖拽中（T-091）
     int m_scrollDragOff = 0;   // 按点相对滑块顶的偏移
