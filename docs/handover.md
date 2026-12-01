@@ -71,7 +71,7 @@
 
 ### T-105 /optimize 运行 #3：余量精读四批（回归修复+core 修复+测试补强+UI 重构）
 - **执行智能体**：Agent_20261202002700
-- **结果**：✅ 4 批全验收零回滚，提交（见 git log 2026-12-02）：6B 回归修复（空标题提示重入残留→单飞定时器+成员基线；Esc 透传语义；descLines 排版缓存；downloader 父挂 progress；搜索首行选中）｜ core 修复（日历 12/25「圣诞夜」→「圣诞节」含断言同步、IconService.retainOnly 缓存收口防膨胀+占位块、SnapshotOcrPipeline 注释失真）｜ +4 用例 116 全绿（OCR 响应解析/翻译响应提取/划词轮询决策/图标 alpha 归一四处抽纯）｜ UI 等价重构（editSheet 收编 FluentTheme 双模板逐字节、日历字体族 12 处收敛、热键三链 kHotkeySpecs 表驱动）；降级 16 项复审：可动手 4 条已做、维持 3 条、关闭 1 条
+- **结果**：✅ 4 批全验收零回滚，提交 `1555546`（28 文件 +726/−288，未推送）：6B 回归修复（空标题提示重入残留→单飞定时器+成员基线；Esc 透传语义；descLines 排版缓存；downloader 父挂 progress；搜索首行选中）｜ core 修复（日历 12/25「圣诞夜」→「圣诞节」含断言同步、IconService.retainOnly 缓存收口防膨胀+占位块、SnapshotOcrPipeline 注释失真）｜ +4 用例 116 全绿（OCR 响应解析/翻译响应提取/划词轮询决策/图标 alpha 归一四处抽纯）｜ UI 等价重构（editSheet 收编 FluentTheme 双模板逐字节、日历字体族 12 处收敛、热键三链 kHotkeySpecs 表驱动）；降级 16 项复审：可动手 4 条已做、维持 3 条、关闭 1 条
 - **相关坑**：P-098 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #3 节：逐批明细、过滤记录、续接入口）
 
 ### T-104 /optimize 运行 #2：全域优化八批（测试+引擎+存储+MCP+UI+文档）

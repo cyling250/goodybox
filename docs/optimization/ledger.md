@@ -117,7 +117,7 @@
 | R3-3 | 测试补强：OCR parseResponseLine/Translator extractContent/SelectionTranslator decidePoll/IconService normalizeIconAlpha 四处抽纯（可观察行为逐分支等价）+4 用例 | ✅ 116/0/1（T1 七分支等价对照表全绿） |
 | R3-4 | UI 等价重构：editSheet 收编 fluentTextEditSheet（双模板逐字节——两份原模板属性顺序不同无法单模板）、日历字体族 12 处收敛 calendarContentFont、热键三链 kHotkeySpecs 表驱动（buildHotkeysPage 184→~90 行） | ✅ 116/0/1（两条 QSS 模板串逐字符 EQUAL；行尾 100% CRLF 实证） |
 
-**全部 4 批 ✅，0 批回滚。已提交（本笔，见 git log 2026-12-02 第二笔）。**
+**全部 4 批 ✅，0 批回滚。已提交 `1555546`（2026-12-02，28 文件 +726/−288，未推送）。**
 
 - **重链记录**：T-104 产物 03:01 重链拉起（用户托盘退出触发）；**T-105 改动未编入**，待下次托盘退出重链
 
