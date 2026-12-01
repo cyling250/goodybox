@@ -69,6 +69,16 @@
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
 
+### T-095 代办卡片化 + 三效果（标题/简介 + accordion + drag-reorder + swipe-dismiss）
+- **执行智能体**：Agent_20261201111830
+- **结果**：✅ CalendarTaskItem 增 title/description（Title/Desc 键缺省不写出，旧档无损；displayTitle 空 title 回退 text 唯一口径）；CalendarTodoPanel 卡片化重绘——圆角卡+`::` 把手+标题行胶囊，点标题 300ms ease-in-out 实测高度展开/收起（收起播完才摘键、动画中再点掉头），把手拖拽让位 200ms cubic-bezier(0.2,0,0,1)/抬起 1.04/落手 reorderRows 一次性重排同帧清位移（键盘 ↑↓/空格等价），卡体横滑 40% 项宽或快甩（0.5px/ms+40px）飞出（项宽+40px、透明度 0）→ 高度收 0（260×0.8）→ 才删数据、点 × 与右键删除同款动画，简介展开后行内编辑失焦即落盘；减少动态（Win32 SPI_GETCLIENTAREAANIMATION）全直达、QAccessible 播报；间距写行自身外距（删项不跳）。格子渲染画 displayTitle；MCP todo_add/edit 增 title/desc（text 旧参兼容，新条目 title/text 同值）、todo_list 回显；AGENTS.md 基线与待办 prompt v1→v2（25 字→标题 ≤10 字+desc 简介，todoPromptVersions 版本化 + upgradeManagedTodoTask 原位升级，用户改造不动）。build-check 全新构建 0 编译警告，ctest 92 槽全绿（89+3：存储卡片字段往返/MCP 卡片字段/待办 prompt 升级）
+- **相关坑**：P-091 ｜ 需求单 requirements/20261201-todo-cards-effects.md（提问轮用户跳过，三项按推荐代决）｜ 动效三效果真机观感待用户验证（见当前任务）
+
+### T-096 大模型 API 全局唯一口径收口（用户裁定「全局用一个 API」）
+- **执行智能体**：Agent_20261201111830
+- **结果**：✅ 查证结论：翻译默认即 DeepSeek（api.deepseek.com/v1 + deepseek-v4-flash + OpenAI 兼容）且全仓活 Key 槽唯一（translate/apiKey，翻译/划词/截图翻译共用）；dsh 桌面端走自家账号登录（~/.dsh 平台 token）不消费 API Key，旧 [dsh] apiKey 槽 T-078 起零读取方。改动：设置页组名「翻译 API」→「大模型 API（全局唯一）」+ Key 卡共用文案；Settings.h 死槽注释清除断代。build-check 0 警告；build/Release 14:21 重链（0 错 0 警）并拉起 PID 7268
+- **相关坑**：— ｜ 用户待办：设置页粘贴一次 DeepSeek sk- Key（本机 ini 新建无 Key）
+
 ### T-093 全盘文件秒搜（Everything 式：$MFT 直读 + USN 增量 + 快照 + Alt+Q + MCP）
 - **执行智能体**：Agent_20261130222645
 - **结果**：✅ core/search 五件（FileIndex/SearchQuery/UsnJournal/SearchEngine/SnapshotSearcher）+
@@ -184,6 +194,10 @@
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 PopTools 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
+**T-095 代办卡片化真机验证（build-check 与 build/Release 双绿 ✅ 2026-12-01 14:21 重链并拉起 PID 7268（含 T-096 设置页口径文案）；仅剩交互验证待用户逐项）**
+- 重链已完成：0 错 0 警，ctest 100%（build/Release 92 槽）；新版首启会自动执行托管链（待办 prompt v2 原位升级 + AGENTS.md 基线刷新，无需操作）
+- ①卡片形态（圆角卡 + `::` 把手 + 标题行时间/提醒胶囊）与三色描边/文字；②点标题 300ms 平滑展开/收起简介，展开后点简介行内编辑、失焦即存；③把手拖拽换位（别的项让位、松手落位、顺序重启保持）；④卡体横滑删除（过 40% 项宽飞出收高）与点 ×/右键删除同款动画；⑤系统关「在 Windows 中显示动画」→ 全部直达终态；⑥键盘 ↑↓ 选行 / 空格拿起·移动·放下 / Esc 取消 / Delete 删除；⑦MCP `todo_add(title,desc)` 写入卡片展示、格子画标题（≤10 字纪律随托管 prompt v2 自动升级）；⑧旧档无损（title 空回退 text、无简介不展开箭头语义）
+
 **真机验证（旧机：T-088~T-091 全量已重链 ✅ 2026-11-30 22:2x 并拉起：dev 实例运行中、看门狗拉起桌面端 ✅、AGENTS.md 托管基线已刷新含 25 字纪律 ✅；剩余交互验证交用户日常使用）**
 - **已实机确认（旧机）**：三件套入表（记录 0 * * * * / 月报 0 4 * * * / 待办 0 * * * * 全 active）+ 保活看门狗拉起桌面端 + 设置页两开关在位
 - **待用户逐项**：①桌面端「自动化任务」页看到三条；②双击格子出代办列表——输入行三件套（拖文本进输入框 / 「全天」点成「定时」选时分 / 回车添加）；③代办三色（白等待/勾选绿/往日未完成红/往日已完成绿）；④带时间代办到点弹置顶提醒窗（完成/稍后/关闭）；⑤设置页「默认提前提醒」改 0 不再弹、「待办自动管理」关→桌面端任务消失、再开→回来；⑥下个整点后本日日报被增量更新；月报只含本日之前
@@ -271,6 +285,12 @@
 - 现象：`cmd //c 'start "" "<exe路径>"'` 超时 120s，GoodyBox 进程未起。
 - 原因：Git Bash 吞掉空串参数，start 把 exe 路径当窗口标题，开了空 cmd 等输入。
 - 解决：GUI 拉起改 `powershell Start-Process -FilePath … -WorkingDirectory …`；教训：P-088 同族——Git Bash 直调 cmd 引号必拆，复杂参数走 PowerShell 或 .bat。
+
+### P-091 Qt 6.8.3 QStyleHints 无 showIsReducedMotion 属性（原记账 P-087，二次撞号终编 P-091）
+- 关联任务：T-095 ｜ 记录智能体：Agent_20261201111830
+- 现象：减少动态探测写 `styleHints()->showIsReducedMotion()`，C2039 非成员。
+- 原因：该属性 Qt 6.8.3 尚未提供，编译期才暴露。
+- 解决：走 Win32 `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`（windows.h 须 NOMINMAX/WIN32_LEAN_AND_MEAN 防宏污染）；教训：动效类系统语义优先查 Win32 权威开关。
 
 ### P-082 安装向导 286MB 下载整包完成仍报「下载失败（HTTP %2）」
 - **关联任务**：T-083 ｜ 记录智能体：Agent_20261130172614
@@ -389,8 +409,10 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 14:35 | Agent_20261201111830 | 头部 / 历史任务(T-096) / 台账 / core(Settings.h 注释收口) / ui(SettingsDialog 组名+Key 卡文案) / 本机(重链 14:21 + 拉起 PID 7268) / git(分两笔提交推送 master) | T-096 大模型 API 全局唯一口径（用户裁定）；build/Release 重链（含 T-095 卡片化）并拉起；T-095+合并结算+T-096 三批入 git 推 cyling250/goodybox | 翻译默认即 DeepSeek，用户待设置页贴 Key；真机验证八项清单待用户 |
+| 2026-12-01 13:10 | Agent_20261201111830 | 头部 / 历史任务(T-095) / 当前任务(T-095 验证块) / 踩坑记录(P-091) / 台账 / core(CalendarTaskItem title/desc) / ui(TodoPanel 卡片化+三效果+键盘读屏 / Renderer displayTitle) / mcpserver(todo_add/edit/list 增参) / dsh(DshProvision 基线+todoPromptVersions+upgradeManagedTodoTask) / tests(+3 槽、25 字断言改版) / README / requirements(需求单) / build-check 全新构建 | T-095 代办卡片化 + 三效果（donglang.linter.top 三份效果文档参数照搬；提问轮用户跳过按推荐代决三项）；本机撞号合并结算（T-094/P-088~090 重编）同批入账 | build-check 0 编译警告 ctest 92 槽全绿（89+3）；本机 build/Release 未重链（运行中旧版）待用户退出；代码未提交 |
 | 2026-12-01 12:05 | Agent_20261130222645 | 头部 / 历史任务(T-093 入账) / 当前任务(在途三→真机验证块) / 踩坑记录(P-084) / 台账 / build/Release 双目标重链 + 本机拉起 + 推送 | T-093 收尾：终版接力收 dsh+mcp_server → 双目标重链上线（连退语义+MCP 搜索工具）→ 拉起，保活看门狗拉回桌面端，五卷快照全载；推送 40381ad..4579af8 | ctest 89 全绿；剩余交互验证交用户日常使用 |
-| 2026-12-01 12:05 | Agent_20261201111830 | 头部 / 快照(当前状态 build 句) / 历史任务(T-094 重编入列) / 当前任务(真机验证双块并档) / 踩坑记录(本机 P-083~085 重编 P-084~086) / 台账 | 拉取 origin/master（40381ad→4579af8，远程 T-088~T-093 日历代办+AI 自动化+排版修+全盘秒搜）与本机未提交结算合并；撞号结算：本机 T-088(E 盘重建)→T-094、本机坑→P-088~090（远程 P-083/P-084 两度抢占，二次让号） | 本机 build/Release 系 40381ad 产物不含代办/秒搜，待重链；handover 合并结果暂存未提交 |
+| 2026-12-01 12:05 | Agent_20261201111830 | 头部 / 快照(当前状态 build 句) / 历史任务(T-094 重编入列) / 当前任务(真机验证双块并档) / 踩坑记录(本机 P-083~085 重编 P-088~090) / 台账 | 拉取 origin/master（40381ad→4579af8，远程 T-088~T-093 日历代办+AI 自动化+排版修+全盘秒搜）与本机未提交结算合并；撞号结算：本机 T-088(E 盘重建)→T-094、本机坑→P-088~090（远程 P-083/P-084 两度抢占，二次让号） | 本机 build/Release 系 40381ad 产物不含代办/秒搜，待重链；handover 合并结果暂存未提交 |
 | 2026-12-01 11:55 | Agent_20261130222645 | 当前任务(在途三更新) / 台账 / dsh(DshProvision+ourDesktopRunning/shutdownOurDesktop、DshModule 保活严判+shutdown 连退) / DshModule.h 注释 / temp_scripts(relay_t093_final.sh) | T-093 批注落地：五卷索引真机全就绪（11:42~11:49 快照齐，PowerShell 拉起零弹窗）；保活看门狗改认安装位实例；GoodyBox 退出连带收口安装位桌面端+mcp-server（路径认亲防误杀自装副本）；连退语义在 build-check，终版接力挂起等用户退出 | ctest 全绿；术语正名：重链接力≠保活看门狗 |
 | 2026-12-01 11:18 | Agent_20261201111830 | 头部 / 当前任务(回归块) / 踩坑记录(P-090) / 台账 / 移交备忘① / 本机(拉起 GoodyBox.exe + 删悬空自启键 PopTools) | T-088 后启动核验：进程稳定、patch 自愈指新根 exe、无崩溃产物；悬空 Run 键（指 E:\poptools 旧根）删除；备忘①/回归块纠正 API Key 口径（本机无 ini 需重填） | 真机验证余项（Ctrl+G/四预置/日报升级）仍待用户 |
 | 2026-12-01 02:26 | Agent_20261201022600 | 头部 / 快照(当前状态 build 句/Python 环境行) / 历史任务(T-094) / 当前任务(回归块) / 踩坑记录(P-088/P-089) / 台账 / host(删 E:\poptools、新建 E:\goodybox 克隆+tools+build) / requirements(需求单) | T-094 E 盘全新重建：删旧根→fresh clone→install_qt/install_rapidocr→VS2026 Release 重建 | 0 编译警告，exe/MCP server/钩子 DLL/Qt 运行库全部署；ctest 未跑；真机验证待用户 |

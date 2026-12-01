@@ -91,8 +91,11 @@ public:
     // ---- dsh 常驻服务（T-074：dsh 原样移植，旧 Goody 对话界面的替代） ----
     // 呼出热键已随「删球留热键」裁决（用户 2026-11-30）固定为 Ctrl+G，
     // 常量在 DshModule（无自定义 UI，ini 遗留 dsh/hotkey* 键不再读）
-    // DeepSeek API Key：本机 ini [dsh] apiKey（DshRuntime 经启动环境注入
-    // DEEPSEEK_API_KEY——dsh 官方 sidecar 供 Key 路径）；不入仓库
+    // 大模型 Key 全局唯一（T-096，2026-12-01 用户裁定「全局用一个 API」）：
+    // 唯一活槽 = translate/apiKey（翻译/划词/截图翻译共用，默认 DeepSeek
+    // 官方端点），只存本机 ini 不入仓库。dsh 官方桌面端走自家账号登录
+    //（~/.dsh/.credentials.yaml 平台 token）不消费本 Key——旧 [dsh] apiKey
+    // 槽已随 T-078 sidecar 注入链退役，全仓无读取方
     // dsh 常驻窗几何（base64 序列化；空 = 未记忆，取默认尺寸）
     // 待办自动管理（T-089，默认开）：控制 dsh 每小时「待办自动管理」任务
     // 的存在性——开=注入 schedule、关=移除（切换经 dshSyncTodoAutoManage

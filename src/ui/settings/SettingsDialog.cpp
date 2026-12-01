@@ -351,8 +351,8 @@ QWidget *SettingsDialog::buildTranslatePage()
     auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
     Q_ASSERT(lay);
 
-    // ---- 翻译 API ----
-    auto *apiGroup = new SettingCardGroup(QStringLiteral("翻译 API"), page);
+    // ---- 大模型 API（全局唯一：翻译/划词/截图翻译共用一份，T-096） ----
+    auto *apiGroup = new SettingCardGroup(QStringLiteral("大模型 API（全局唯一）"), page);
     lay->addWidget(apiGroup);
 
     auto *formatCard = new SettingCard(
@@ -388,7 +388,7 @@ QWidget *SettingsDialog::buildTranslatePage()
     apiGroup->addCard(urlCard);
 
     auto *keyCard = new SettingCard(QStringLiteral("API Key"),
-                                    QStringLiteral("只保存在本机 PopTools.ini，不会随仓库提交"), page);
+                                    QStringLiteral("全局唯一：翻译 / 划词 / 截图翻译共用（默认 DeepSeek 官方端点）；只存本机 PopTools.ini，不入仓库"), page);
     m_keyEdit = new QLineEdit(Settings::instance().apiKey(), keyCard);
     m_keyEdit->setEchoMode(QLineEdit::Password);
     m_keyEdit->setPlaceholderText("sk-xxxxxxxxxxxxxxxx");
