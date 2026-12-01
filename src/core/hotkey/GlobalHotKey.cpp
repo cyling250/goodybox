@@ -18,22 +18,26 @@ namespace poptools {
 namespace {
 
 // ============================================================
-// 裸键热键的优先级钩子（WH_KEYBOARD_LL）
+// 全局热键的优先级钩子（WH_KEYBOARD_LL；T-097 批注起覆盖全部组合键，
+// 原先仅裸键——用户指示「非系统级热键一律顶到用户态最高优先级」）
 //
 // 机理：win32k 对一次物理击键的处理顺序是
 //   ① 低级键盘钩子链（后装者先被调用；钩子吃键则整键蒸发）
 //   ② RegisterHotKey 分发（命中 → WM_HOTKEY，键不进前台窗口）
 //   ③ 常规派发（前台窗口 WM_KEYDOWN）
 // RegisterHotKey 本就赢得过 ③ 的普通加速键（多数软件的"F1=帮助"即此类），
-// 但会被 ① 里其他软件的低级钩子提前吞掉。裸键热键（无修饰键，如 F1/F3）
-// 恰是与各软件内置触发键冲突的高发组合，故对裸键补装本进程的低级钩子：
-// 命中即吞键并排队触发，把优先级顶到用户态天花板（仅剩"装得更晚且吞键"
-// 的别家钩子能压过我们——那在用户态无解，重启本程序晚于它启动即可反压）。
+// 但会被 ① 里其他软件的低级钩子提前吞掉。故对本类注册的全部热键补装本
+// 进程的低级钩子：vk 命中且修饰键实时态与注册要求严格相等 → 吞键并排队
+// 触发，把优先级顶到用户态天花板（仅剩"装得更晚且吞键"的别家钩子能压过
+// 我们——那在用户态无解，重启本程序晚于它启动即可反压）。系统级保留键
+// （Win+L 等）在钩子之前由系统处置，天然维持系统优先，用户口径「系统级
+// 占用不抢」由此成立。
 // RegisterHotKey 保留作兜底：钩子被系统静默摘除（回调超时）或安装失败时
 // 退回原行为；钩子吞掉的键到不了热键分发，两条路径对同一次按键互斥，
-// 不会双触发。
+// 不会双触发。修饰键按下顺序无关的组合（先键后修饰）由 RegisterHotKey
+// 兜底命中——钩子只截获「修饰键已按下时的击键」。
 //
-// 红线2豁免（同活动监控 T-045 条款）：热键是常开功能，钩子随首个裸键
+// 红线2豁免（同活动监控 T-045 条款）：热键是常开功能，钩子随首个热键
 // 注册安装、最后一个注销卸载；回调零耗时——只做查表匹配与 Qt 队列入队，
 // 触发动作全部回到主线程事件循环执行；非命中键原样 CallNextHookEx 放行。
 // ============================================================
@@ -48,20 +52,11 @@ HHOOK g_hook = nullptr;
 struct PriorityRec {
     int id;            // GlobalHotKey 键 id（activated 信号按此回传）
     UINT vk;
-    quint32 modifiers; // 当前恒为 0（只挂裸键）；保留字段，日后挂组合在此比对
+    quint32 modifiers; // 注册要求的修饰键组合（T-097 起组合键同样入表）
     bool held;         // 本钩子已吞下对应 down——识别自动重复 + 配对吞掉 up
     DWORD lastDown;    // 最近一次吞下的 down 时刻（钩子自带 time），识别陈旧 held
 };
 QVector<PriorityRec> g_pri;
-
-PriorityRec *findRec(UINT vk)
-{
-    for (auto &rec : g_pri) {
-        if (rec.vk == vk)
-            return &rec;
-    }
-    return nullptr;
-}
 
 // 修饰键实时态与注册要求严格相等：要求的必须在场，没要求的必须不在场
 //（Shift+F1 不得命中裸 F1）。GetAsyncKeyState 读异步键表，µs 级，
@@ -79,6 +74,17 @@ bool modifiersMatch(quint32 required)
     const bool win = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0
                   || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
     return (required & MOD_WIN) ? win : !win;
+}
+
+// vk 命中且修饰键实时态与该条目注册要求相等的首个条目（同 vk 不同组合的
+// 多条目并存时，只有当前实时态匹配的那条会命中）
+PriorityRec *findRec(UINT vk)
+{
+    for (auto &rec : g_pri) {
+        if (rec.vk == vk && modifiersMatch(rec.modifiers))
+            return &rec;
+    }
+    return nullptr;
 }
 
 LRESULT CALLBACK priorityKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
@@ -209,20 +215,19 @@ bool GlobalHotKey::registerKey(quint32 vk, int id, quint32 modifiers)
     else
         registerError = QStringLiteral("注册失败（Win32 错误码 %1）").arg(GetLastError());
 
-    // 裸键（无修饰键）挂优先级钩子（机理见文件头注释块）。单消费者软防御：
-    // 已有其他实例持有钩子时拒绝再挂（该实例退回纯 RegisterHotKey 语义，
-    // 对照 GlobalKeyboardHook R6-C4 的写法）
+    // 全部组合（含裸键）挂优先级钩子（机理见文件头注释块；T-097 批注起
+    // 从「仅裸键」放开——用户指示非系统级热键一律顶到用户态最高优先级）。
+    // 单消费者软防御：已有其他实例持有钩子时拒绝再挂（该实例退回纯
+    // RegisterHotKey 语义，对照 GlobalKeyboardHook R6-C4 的写法）
     bool priorityOk = false;
-    if (modifiers == 0) {
-        if (g_owner && g_owner != this) {
-            qWarning("GlobalHotKey: 已有其他实例 %p 持有优先级钩子，裸键退回"
-                     " RegisterHotKey 优先级", static_cast<void *>(g_owner));
-        } else {
-            g_owner = this;
-            if (ensurePriorityHook()) {
-                g_pri.append({id, vk, modifiers, false, 0});
-                priorityOk = true;
-            }
+    if (g_owner && g_owner != this) {
+        qWarning("GlobalHotKey: 已有其他实例 %p 持有优先级钩子，退回"
+                 " RegisterHotKey 优先级", static_cast<void *>(g_owner));
+    } else {
+        g_owner = this;
+        if (ensurePriorityHook()) {
+            g_pri.append({id, vk, modifiers, false, 0});
+            priorityOk = true;
         }
     }
 
@@ -240,6 +245,21 @@ bool GlobalHotKey::registerKey(quint32 vk, int id, quint32 modifiers)
 #endif
     m_keys[id] = {vk, modifiers, ok};
     return ok;
+}
+
+// 重绑（T-097 设置页改键）：先注销旧绑定再注册新组合——两步间键位有瞬时
+// 空窗（毫秒级，注册失败随即回滚，语义无损）。回滚用注册前留档的旧 Entry
+// 尽力恢复：裸键回滚会重新入优先级钩子清单（registerKey 内部口径不变），
+// 恢复失败仅留下失败占位（与注册失败的 id 占位契约一致）
+bool GlobalHotKey::rebindKey(int id, quint32 vk, quint32 modifiers)
+{
+    const Entry old = m_keys.value(id);
+    unregisterKey(id);
+    if (registerKey(vk, id, modifiers))
+        return true;
+    if (old.vk != 0 || old.modifiers != 0)
+        registerKey(old.vk, id, old.modifiers);
+    return false;
 }
 
 void GlobalHotKey::unregisterKey(int id)

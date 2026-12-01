@@ -15,7 +15,8 @@ class SearchWindow;
 //   * 引擎：$MFT 直读建索引 + USN 日志实时增量 + 快照持久化
 //    （core/search/SearchEngine，worker 线程，GUI 线程零磁盘 IO）；
 //   * 界面：Spotlight 迷你搜索框（ui/search/SearchWindow）；
-//   * 热键：Alt+Q 全局唤起/隐藏（用户拍板；与 F1/F3/Ctrl+G 不冲突）；
+//   * 热键：唤起/隐藏（默认 Ctrl+Q，T-097 起设置页可配）——入口仅热键
+//    （2026-12-01 用户指示撤托盘项），设置页「全盘秒搜」组带状态/重建；
 //   * MCP：poptools_search_files 工具经快照免线程查询
 //    （core/search/SnapshotSearcher，注册见 McpToolsDomain）。
 // ============================================================

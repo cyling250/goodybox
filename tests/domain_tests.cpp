@@ -1277,11 +1277,11 @@ private slots:
         s.setCaptureHotKeyVk(0xFFFF);
         QCOMPARE(s.captureHotKeyVk(), quint32(0x70));
 
-        // 划词热键同规则
-        s.setSelectionTranslateHotKey(0x59 /* Y */, 0x0007);
+        // 划词热键同规则（默认 Ctrl+T，T-097 批注改版）
+        s.setSelectionTranslateHotKey(0x59 /* Y */, 0x0002);
         QCOMPARE(s.selectionTranslateHotKeyVk(), quint32(0x59));
-        s.setSelectionTranslateHotKey(0, 0x0007);
-        QCOMPARE(s.selectionTranslateHotKeyVk(), quint32(0x58));
+        s.setSelectionTranslateHotKey(0, 0x0002);
+        QCOMPARE(s.selectionTranslateHotKeyVk(), quint32(0x54));
 
         // 持久化：同路径重新打开读到已保存值
         s.setApiBaseUrl(QStringLiteral("https://example.com/v1"));
@@ -1291,19 +1291,19 @@ private slots:
 
     void settings_hotkey_modifiers_validated()
     {
-        // 修饰键合法性校验（R3 #13，热键只能手改 INI，无 UI 校验）：
+        // 修饰键合法性校验（R3 #13；T-097 起有设置 UI，ini 手改仍需读侧兜底）：
         // 只认 MOD_ALT|MOD_CONTROL|MOD_SHIFT|MOD_WIN 的非零组合，
         // 0（无修饰键全局吞键）与含未知位回退默认
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         Settings s(dir.filePath("test_mod.ini"));
 
-        s.setSelectionTranslateHotKey(0x58, 0x0007);
-        QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0007));
-        s.setSelectionTranslateHotKey(0x58, 0);
-        QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0007));
-        s.setSelectionTranslateHotKey(0x58, 0x10 /* 未知位 */);
-        QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0007));
+        s.setSelectionTranslateHotKey(0x54, 0x0002);
+        QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0002));
+        s.setSelectionTranslateHotKey(0x54, 0);
+        QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0002));
+        s.setSelectionTranslateHotKey(0x54, 0x10 /* 未知位 */);
+        QCOMPARE(s.selectionTranslateHotKeyModifiers(), quint32(0x0002));
 
     }
 
@@ -3222,6 +3222,44 @@ private slots:
                      .at(0).toObject().value(QStringLiteral("path")).toString(),
                  QStringLiteral("@:/hello.txt"));
         QVERIFY(!r.payload.value(QStringLiteral("notes")).toArray().isEmpty());
+    }
+
+    // ---- T-097：热键设置存取（默认值/往返/非法回退，注入式独立实例） ----
+    void hotkey_settings_roundtrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Settings s(dir.path() + QStringLiteral("/hotkey.ini"));
+        // 默认值五键齐（capture F1 / pin F3 / 划词 Ctrl+T /
+        // dsh Ctrl+G / search Ctrl+Q）
+        QCOMPARE(s.captureHotKeyVk(), 0x70u);
+        QCOMPARE(s.captureHotKeyModifiers(), 0u);
+        QCOMPARE(s.pinHotKeyVk(), 0x72u);
+        QCOMPARE(s.pinHotKeyModifiers(), 0u);
+        QCOMPARE(s.selectionTranslateHotKeyVk(), 0x54u);
+        QCOMPARE(s.selectionTranslateHotKeyModifiers(), 0x0002u);
+        QCOMPARE(s.dshHotKeyVk(), 0x47u);
+        QCOMPARE(s.dshHotKeyModifiers(), 0x0002u);
+        QCOMPARE(s.searchHotKeyVk(), 0x51u);
+        QCOMPARE(s.searchHotKeyModifiers(), 0x0002u);
+        // 往返
+        s.setPinHotKey(0x42, 0x0003);
+        QCOMPARE(s.pinHotKeyVk(), 0x42u);
+        QCOMPARE(s.pinHotKeyModifiers(), 0x0003u);
+        s.setSearchHotKey(0x52, 0x0002);
+        QCOMPARE(s.searchHotKeyVk(), 0x52u);
+        QCOMPARE(s.searchHotKeyModifiers(), 0x0002u);
+        s.setCaptureHotKeyModifiers(0x0001);
+        QCOMPARE(s.captureHotKeyModifiers(), 0x0001u);
+        // 修饰键合法性（validHotkeyModifiers：非 0 且低 4 位之外无未知位）：
+        // 0 与含未知位都回退默认——防手改 ini 写出全局吞键的裸字母
+        s.setSearchHotKey(0x52, 0);
+        QCOMPARE(s.searchHotKeyModifiers(), 0x0002u);
+        s.setDshHotKey(0x48, 0x00FF);
+        QCOMPARE(s.dshHotKeyModifiers(), 0x0002u);
+        // vk 越界回退默认
+        s.setPinHotKey(0x00FF, 0);
+        QCOMPARE(s.pinHotKeyVk(), 0x72u);
     }
 };
 

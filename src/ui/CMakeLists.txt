@@ -213,6 +213,8 @@ add_library(poptools_ui_settings STATIC
     settings/SettingsDialog.h
     settings/SettingCard.cpp
     settings/SettingCard.h
+    settings/HotkeyButton.cpp
+    settings/HotkeyButton.h
     settings/ToggleSwitch.cpp
     settings/ToggleSwitch.h
 )

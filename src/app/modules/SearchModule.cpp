@@ -6,6 +6,7 @@
 #include "../AppServices.h"
 #include "core/paths/Paths.h"
 #include "core/search/SearchEngine.h"
+#include "core/settings/Settings.h"
 #include "ui/search/SearchWindow.h"
 
 namespace poptools {
@@ -19,18 +20,24 @@ void SearchModule::init(AppServices &services)
 {
     m_services = &services;
 
-    // 唤起热键：Alt+Q（用户拍板；MOD_ALT=0x0001, VK_Q=0x51）。回调在热键
-    // 原生事件过滤器栈中直发——GUI 操作延迟到事件循环（DshModule 同款）
-    constexpr quint32 kSearchHotKeyVk = 0x51;     // Q
-    constexpr quint32 kSearchHotKeyMods = 0x0001; // MOD_ALT
-    services.registerHotKey(kSearchHotKeyVk, kSearchHotKeyMods, [this] {
+    // 唤起热键：默认 Ctrl+Q（T-097 批注用户拍板，原 Alt+Q 退役；设置页可配
+    // hotkey/searchVk|searchMod）。回调在热键原生事件过滤器栈中直发——
+    // GUI 操作延迟到事件循环（DshModule 同款）
+    services.registerHotKey(Settings::instance().searchHotKeyVk(),
+                            Settings::instance().searchHotKeyModifiers(), [this] {
         QTimer::singleShot(0, QCoreApplication::instance(),
                            [this] { toggleWindow(); });
-    });
+    }, QStringLiteral("search"));
 
-    // 托盘入口（可发现性；托盘菜单顺序 = 模块注册顺序）
-    services.addTrayAction(QStringLiteral("全局文件搜索 (Alt+Q)"),
-                           [this] { toggleWindow(); });
+    // 托盘入口已撤（2026-12-01 用户指示：全局搜索仅由热键给出，设置收口在
+    // 设置页「快捷键/全盘秒搜」组）——searchEngineStatus/Rebuild 槽供其消费
+    services.searchEngineStatus = [this] {
+        return m_engine ? m_engine->currentStatus() : QString();
+    };
+    services.searchEngineRebuild = [this] {
+        if (m_engine)
+            m_engine->requestRebuildAll();
+    };
 
     // 引擎：快照目录主线程取好传入（Paths 仅主线程安全的口径）；索引在
     // worker 线程后台建立，不阻塞启动（首建十几秒，其后快照秒加载）
@@ -51,6 +58,10 @@ void SearchModule::shutdown()
     if (m_window) {
         m_window->deleteLater();
         m_window = nullptr;
+    }
+    if (m_services) {
+        m_services->searchEngineStatus = nullptr;  // T-097
+        m_services->searchEngineRebuild = nullptr; // T-097
     }
     m_services = nullptr; // 热键随 GlobalHotKey 析构注销；托盘项随应用退出
 }

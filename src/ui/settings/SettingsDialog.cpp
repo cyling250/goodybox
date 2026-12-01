@@ -1,8 +1,10 @@
 #include "SettingsDialog.h"
+#include "HotkeyButton.h"
 #include "SettingCard.h"
 #include "ToggleSwitch.h"
 #include "app/AppServices.h"
 #include "core/calendar/CalendarSettings.h"
+#include "core/hotkey/HotKeyNames.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 #include "core/translation/ApiTester.h"
@@ -14,6 +16,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QFrame>
 #include <QGuiApplication>
@@ -28,6 +31,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyleHints>
+#include <QUrl>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -80,6 +84,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->setFrameShape(QFrame::NoFrame);
     m_nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_nav->addItem(QStringLiteral("通用"));
+    m_nav->addItem(QStringLiteral("快捷键"));
     m_nav->addItem(QStringLiteral("截图与贴图"));
     m_nav->addItem(QStringLiteral("翻译"));
     m_nav->addItem(QStringLiteral("活动监控"));
@@ -98,6 +103,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
         return scroll;
     };
     m_pages->addWidget(wrapInScroll(buildGeneralPage()));
+    m_pages->addWidget(wrapInScroll(buildHotkeysPage()));
     m_pages->addWidget(wrapInScroll(buildCapturePage()));
     m_pages->addWidget(wrapInScroll(buildTranslatePage()));
     m_pages->addWidget(wrapInScroll(buildMonitorPage()));
@@ -256,8 +262,8 @@ QWidget *SettingsDialog::buildGeneralPage()
 
     group->addCard(new SettingCard(
         QStringLiteral("GoodyBox"),
-        QStringLiteral("Windows 全局智能管家工具箱——区域截图（F1）· 贴图（F3）· "
-                       "划词翻译（Ctrl+Alt+Shift+X）"),
+        QStringLiteral("Windows 全局智能管家工具箱——区域截图 · 贴图 · 划词翻译 · "
+                       "全盘秒搜（键位见「快捷键」页）"),
         page));
 
     auto *autoCard = new SettingCard(
@@ -302,6 +308,195 @@ QWidget *SettingsDialog::buildGeneralPage()
     boxVisCard->setTrailingWidget(m_boxVisibleSwitch);
     boxGroup->addCard(boxVisCard);
 
+    lay->addStretch();
+    return page;
+}
+
+// ---- 快捷键页（T-097）：五个全局热键的录入卡片 + 恢复默认。点击右侧按钮
+// 进入录入，按下新组合经 AppServices::rebindHotKey 即时重绑（注册失败自动
+// 回滚旧键位）并持久化到 Settings；占用/冲突原因就地红字显示。路由回调按
+// id 映射与键位无关，重绑后无需通知模块 ———
+
+// 改键持久化分发（名字 = 模块登记名；Settings 键见热键段注释）
+void SettingsDialog::saveHotkeySetting(const QString &name, quint32 vk, quint32 mods)
+{
+    Settings &s = Settings::instance();
+    if (name == QStringLiteral("capture")) {
+        s.setCaptureHotKeyVk(vk);
+        s.setCaptureHotKeyModifiers(mods);
+    } else if (name == QStringLiteral("pin")) {
+        s.setPinHotKey(vk, mods);
+    } else if (name == QStringLiteral("selectionTranslate")) {
+        s.setSelectionTranslateHotKey(vk, mods);
+    } else if (name == QStringLiteral("dsh")) {
+        s.setDshHotKey(vk, mods);
+    } else if (name == QStringLiteral("search")) {
+        s.setSearchHotKey(vk, mods);
+    }
+}
+
+QWidget *SettingsDialog::buildHotkeysPage()
+{
+    auto *page = newPage(QStringLiteral("快捷键"));
+    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
+    Q_ASSERT(lay);
+
+    auto *group = new SettingCardGroup(QStringLiteral("全局快捷键"), page);
+    lay->addWidget(group);
+
+    struct HotkeyDef
+    {
+        const char *name;
+        const char *title;
+        const char *desc;
+    };
+    const HotkeyDef defs[] = {
+        {"capture", "全局截图", "截取屏幕选区"},
+        {"pin", "贴图", "把剪贴板最新图片贴到屏幕"},
+        {"selectionTranslate", "划词翻译", "选中文本后弹翻译卡片"},
+        {"dsh", "唤起 DeepSeek 桌面端", "启动或前置 DeepSeek Harness"},
+        {"search", "全盘文件秒搜", "唤起全盘文件名搜索迷你框"},
+    };
+    Settings &s = Settings::instance();
+    for (const HotkeyDef &def : defs) {
+        const QString name = QString::fromLatin1(def.name);
+        quint32 vk = 0, mods = 0;
+        if (name == QStringLiteral("capture")) {
+            vk = s.captureHotKeyVk();
+            mods = s.captureHotKeyModifiers();
+        } else if (name == QStringLiteral("pin")) {
+            vk = s.pinHotKeyVk();
+            mods = s.pinHotKeyModifiers();
+        } else if (name == QStringLiteral("selectionTranslate")) {
+            vk = s.selectionTranslateHotKeyVk();
+            mods = s.selectionTranslateHotKeyModifiers();
+        } else if (name == QStringLiteral("dsh")) {
+            vk = s.dshHotKeyVk();
+            mods = s.dshHotKeyModifiers();
+        } else if (name == QStringLiteral("search")) {
+            vk = s.searchHotKeyVk();
+            mods = s.searchHotKeyModifiers();
+        }
+        auto *card = new SettingCard(QString::fromLatin1(def.title),
+                                     QString::fromLatin1(def.desc), page);
+        auto *btn = new HotkeyButton(card);
+        btn->setMinimumWidth(190);
+        btn->setKey(vk, mods);
+        connect(btn, &QPushButton::clicked, page, [this, name, btn] {
+            m_hotkeyBefore.insert(name, {btn->vk(), btn->modifiers()}); // 录入前留档
+        });
+        connect(btn, &HotkeyButton::keyChanged, page,
+                [this, name, btn](quint32 vk, quint32 mods) {
+                    QString err;
+                    if (m_services && m_services->rebindHotKey(name, vk, mods, &err)) {
+                        saveHotkeySetting(name, vk, mods); // 失败不落盘，绑定居旧键位
+                        m_hotkeyStatus->setText(
+                            QStringLiteral("已生效：%1").arg(btn->text()));
+                    } else {
+                        const auto before = m_hotkeyBefore.value(name);
+                        btn->setKey(before.first, before.second); // 回显旧键位
+                        m_hotkeyStatus->setText(
+                            QStringLiteral("改键失败：%1").arg(err));
+                    }
+                });
+        card->setTrailingWidget(btn);
+        m_hotkeyButtons.insert(name, btn);
+        group->addCard(card);
+    }
+
+    // 恢复默认：五键回出厂组合（个别被占用失败者就地报错并保留现值）
+    auto *resetCard = new SettingCard(
+        QStringLiteral("恢复默认键位"),
+        QStringLiteral("F1 截图 · F3 贴图 · Ctrl+T 划词 · Ctrl+G 桌面端 · Ctrl+Q 秒搜"),
+        page);
+    auto *resetBtn = new QPushButton(QStringLiteral("恢复默认"), resetCard);
+    connect(resetBtn, &QPushButton::clicked, page, [this] {
+        const struct
+        {
+            const char *name;
+            quint32 vk;
+            quint32 mods;
+        } defaults[] = {
+            {"capture", 0x70, 0x0000},
+            {"pin", 0x72, 0x0000},
+            {"selectionTranslate", 0x54, 0x0002},
+            {"dsh", 0x47, 0x0002},
+            {"search", 0x51, 0x0002},
+        };
+        QStringList failed;
+        for (const auto &d : defaults) {
+            const QString name = QString::fromLatin1(d.name);
+            QString err;
+            if (m_services && m_services->rebindHotKey(name, d.vk, d.mods, &err)) {
+                saveHotkeySetting(name, d.vk, d.mods);
+                if (auto *btn = m_hotkeyButtons.value(name))
+                    btn->setKey(d.vk, d.mods);
+            } else {
+                failed << err;
+            }
+        }
+        m_hotkeyStatus->setText(failed.isEmpty()
+                                    ? QStringLiteral("已恢复默认键位")
+                                    : QStringLiteral("部分失败：%1").arg(failed.join(QStringLiteral("；"))));
+    });
+    resetCard->setTrailingWidget(resetBtn);
+    group->addCard(resetCard);
+
+    // ---- 全盘秒搜（T-097：入口仅 Ctrl+Q 热键——托盘项已撤，设置收口在此） ----
+    auto *searchGroup = new SettingCardGroup(QStringLiteral("全盘秒搜"), page);
+    lay->addWidget(searchGroup);
+
+    auto *statusCard = new SettingCard(
+        QStringLiteral("索引状态"),
+        QStringLiteral("索引进度与各卷文件数（同一状态行也显示在搜索框底部）"), page);
+    auto *statusRow = new QWidget(statusCard);
+    auto *statusLay = new QHBoxLayout(statusRow);
+    statusLay->setContentsMargins(0, 0, 0, 0);
+    statusLay->setSpacing(8);
+    auto *engineStatusLabel = new QLabel(statusRow);
+    engineStatusLabel->setObjectName("settingsHint");
+    auto refreshEngineStatus = [this, engineStatusLabel] {
+        if (m_services && m_services->searchEngineStatus)
+            engineStatusLabel->setText(m_services->searchEngineStatus());
+    };
+    refreshEngineStatus();
+    statusLay->addWidget(engineStatusLabel);
+    auto *statusRefreshBtn = new QPushButton(QStringLiteral("刷新"), statusRow);
+    connect(statusRefreshBtn, &QPushButton::clicked, statusRow, refreshEngineStatus);
+    statusLay->addWidget(statusRefreshBtn);
+    statusCard->setTrailingWidget(statusRow);
+    searchGroup->addCard(statusCard);
+
+    auto *rebuildCard = new SettingCard(
+        QStringLiteral("重建索引"),
+        QStringLiteral("清空全部快照并按当前盘位重新建立索引（兼容模式卷约 1~3 分钟，"
+                       "后台进行不卡界面，期间搜索用部分就绪的索引）"),
+        page);
+    auto *rebuildBtn = new QPushButton(QStringLiteral("重建索引"), rebuildCard);
+    connect(rebuildBtn, &QPushButton::clicked, page,
+            [this, refreshEngineStatus] {
+                if (m_services && m_services->searchEngineRebuild)
+                    m_services->searchEngineRebuild();
+                refreshEngineStatus();
+            });
+    rebuildCard->setTrailingWidget(rebuildBtn);
+    searchGroup->addCard(rebuildCard);
+
+    auto *dirCard = new SettingCard(
+        QStringLiteral("索引快照目录"),
+        QStringLiteral("快照文件（每卷一个 .idx）的落盘位置；磁盘紧张时可手动清理，"
+                       "下次启动自动重建"),
+        page);
+    auto *dirBtn = new QPushButton(QStringLiteral("打开文件夹"), dirCard);
+    connect(dirBtn, &QPushButton::clicked, page, [] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::searchIndexDir()));
+    });
+    dirCard->setTrailingWidget(dirBtn);
+    searchGroup->addCard(dirCard);
+
+    m_hotkeyStatus = makeHint(QStringLiteral(
+        "点击键位按钮后按下新组合即生效；Esc 取消录入；冲突会被拒绝并回滚原键位。"));
+    lay->addWidget(m_hotkeyStatus);
     lay->addStretch();
     return page;
 }

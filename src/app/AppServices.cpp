@@ -28,8 +28,8 @@ QAction *AppServices::addTrayAction(const QString &text, std::function<void()> t
     return action;
 }
 
-bool AppServices::registerHotKey(quint32 vk, quint32 modifiers,
-                                 std::function<void()> triggered)
+int AppServices::registerHotKey(quint32 vk, quint32 modifiers,
+                                std::function<void()> triggered, const QString &name)
 {
     if (hotkey && !m_hotkeyWired) {
         connect(hotkey, &GlobalHotKey::activated, this, &AppServices::onHotKeyActivated);
@@ -54,7 +54,28 @@ bool AppServices::registerHotKey(quint32 vk, quint32 modifiers,
     // 失败注册同样占位 id：保证 id 分配与回调映射一一对应；失败的 id 永不
     // 触发，无需清理
     m_hotkeyCallbacks.insert(id, std::move(triggered));
-    return ok;
+    if (!name.isEmpty())
+        m_hotkeyIdsByName.insert(name, id); // T-097：登记供 rebindHotKey 按名重绑
+    return id;
+}
+
+// 按名重绑（T-097 设置页热键卡片）：rebindKey 内部先注销再注册，失败自动
+// 回滚旧键位——本函数只做查表与错误透出，路由回调按 id 映射不受影响
+bool AppServices::rebindHotKey(const QString &name, quint32 vk, quint32 modifiers,
+                               QString *error)
+{
+    const int id = m_hotkeyIdsByName.value(name, -1);
+    if (id < 0 || !hotkey) {
+        if (error)
+            *error = QStringLiteral("热键「%1」未登记或注册器不可用").arg(name);
+        return false;
+    }
+    if (hotkey->rebindKey(id, vk, modifiers))
+        return true;
+    if (error)
+        *error = hotKeyDisplayName(vk, modifiers) + QStringLiteral("：")
+                 + hotkey->lastError();
+    return false;
 }
 
 QStringList AppServices::takeFailedHotKeyNames()

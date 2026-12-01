@@ -40,10 +40,11 @@ void CaptureModule::init(AppServices &services)
         return m_window->isVisible() ? m_window->copyToClipboardAndClose() : QRect{};
     };
 
-    // 先注册截图全局热键（vk 可在设置中修改）。注册失败由气泡告知
-    //（takeFailedHotKeyNames，T-065 起托盘不再重复文案）
+    // 先注册截图全局热键（vk/修饰键可在设置页改，T-097；ini 亦手改可配）。
+    // 注册失败由气泡告知（takeFailedHotKeyNames，T-065 起托盘不再重复文案）
     const quint32 captureVk = Settings::instance().captureHotKeyVk();
-    services.registerHotKey(captureVk, 0, [this] {
+    services.registerHotKey(captureVk, Settings::instance().captureHotKeyModifiers(),
+                            [this] {
         // T-062 修复: 热键回调在 GlobalHotKey 的原生事件过滤器栈中直发，
         // 直接建窗/激活违反 AppServices 契约（"GUI 操作请自行延迟到事件
         // 循环"）——对齐 PinModule/划词翻译的
@@ -58,7 +59,7 @@ void CaptureModule::init(AppServices &services)
             if (!m_window->isVisible())
                 m_window->startCapture();
         });
-    });
+    }, QStringLiteral("capture"));
 
     // T-069b 托盘菜单精简：「截图」托盘入口撤除（F1 热键即入口），菜单只留
     // 设置/关于/退出（需求单 requirements/20261119-tray-menu-f1-probe.md）

@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QLocale>
 #include <QtGlobal>
@@ -90,6 +91,12 @@ quint64 SearchEngine::asyncSearch(const QString &queryText, int limit)
     return id;
 }
 
+void SearchEngine::requestRebuildAll()
+{
+    m_rebuildReq = true;
+    m_cv.notify_all();
+}
+
 QString SearchEngine::snapshotPath(QChar drive) const
 {
     return m_snapshotDir + QStringLiteral("/%1.idx").arg(drive);
@@ -108,6 +115,23 @@ void SearchEngine::workerLoop()
         drainSearches(); // 建索引期间也响应查询（部分索引可查）
         if (m_stopFlag)
             return;
+        if (m_rebuildReq.exchange(false)) {
+            // 设置页「重建索引」（T-097）：清快照文件 + 全卷重置，走常规
+            // 构建路径（USN 卷重枚举、兼容模式卷重游走）
+            const QStringList idxFiles =
+                QDir(m_snapshotDir).entryList({QStringLiteral("*.idx")}, QDir::Files);
+            for (const QString &f : idxFiles)
+                QFile::remove(m_snapshotDir + QLatin1Char('/') + f);
+            for (VolumeState &vol : m_volumes) {
+                vol.ready = false;
+                vol.index.clear();
+            }
+            {
+                std::lock_guard<std::mutex> lk(m_mutex);
+                m_status = QStringLiteral("索引重建中…（已清快照，重扫全部卷）");
+                emit statusChanged(m_status);
+            }
+        }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         bool busy = false;
         bool anyMutated = false;

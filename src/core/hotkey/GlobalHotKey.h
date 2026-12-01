@@ -16,11 +16,13 @@ namespace poptools {
 //
 // 基于 RegisterHotKey / UnregisterHotKey（user32.lib）。
 //
-// 优先级：裸键热键（modifiers == 0，如 F1/F3）额外挂一层本进程
-// WH_KEYBOARD_LL 低级钩子——命中即吞键并排队触发，压过其他软件的
-// 低级钩子/加速键（如把 F1 绑成"帮助"的软件），达到用户态最高优先级；
-// 钩子被系统摘除或安装失败时自动退回纯 RegisterHotKey 语义。注册成功
-// 判定以"任一机制可用"为准。机理与红线2豁免说明见 GlobalHotKey.cpp
+// 优先级：本类注册的全部热键（含组合键，T-097 批注起从仅裸键放开——用户
+// 指示非系统级热键一律顶到用户态最高优先级）额外挂一层本进程
+// WH_KEYBOARD_LL 低级钩子——vk 命中且修饰键实时态与注册要求严格相等即吞键
+// 并排队触发，压过其他软件的低级钩子/加速键（如把 F1 绑成"帮助"的软件），
+// 达到用户态最高优先级；系统级保留键（Win+L 等）在钩子之前由系统处置，
+// 天然不抢。钩子被系统摘除或安装失败时自动退回纯 RegisterHotKey 语义。
+// 注册成功判定以"任一机制可用"为准。机理与红线2豁免说明见 GlobalHotKey.cpp
 // 文件头注释块。
 // ============================================================
 class GlobalHotKey : public QObject, public QAbstractNativeEventFilter
@@ -33,6 +35,10 @@ public:
     // 注册全局热键（vk 为虚拟键码，modifiers 为 MOD_ALT/MOD_CONTROL 等组合，默认 0 无修饰键）
     // 成功返回 true；重复注册返回 false
     bool registerKey(quint32 vk, int id, quint32 modifiers = 0);
+    // 重绑热键（T-097 设置页改键）：注销旧绑定 → 注册新组合；新组合注册失败
+    // （含与 GoodyBox 内其他快捷键/其他程序冲突）时自动回滚旧键位并返回 false，
+    // 失败原因经 lastError() 取得
+    bool rebindKey(int id, quint32 vk, quint32 modifiers = 0);
     // 注销指定 id 的热键
     void unregisterKey(int id);
     // 指定 id 是否已注册

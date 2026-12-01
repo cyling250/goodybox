@@ -64,14 +64,15 @@ void SelectionTranslateModule::init(AppServices &services)
 #endif
     });
 
-    // Ctrl+Alt+Shift+X 划词翻译：截图进行中不触发；热键在原生事件过滤器中触发，
-    // UI 操作延迟到事件循环
+    // Ctrl+Alt+Shift+X（默认）划词翻译：截图进行中不触发；热键在原生事件
+    // 过滤器中触发，UI 操作延迟到事件循环。T-097 起设置页可配（登记名
+    // selectionTranslate 供即时重绑）
     services.registerHotKey(
         Settings::instance().selectionTranslateHotKeyVk(),
         Settings::instance().selectionTranslateHotKeyModifiers(), [this] {
             QTimer::singleShot(0, QCoreApplication::instance(),
                                [this] { triggerTranslate(); });
-        });
+        }, QStringLiteral("selectionTranslate"));
 
     // 应用级事件过滤器：卡片显示时点击本应用内卡片外部 → 隐藏卡片
     qApp->installEventFilter(this);

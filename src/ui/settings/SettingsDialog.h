@@ -1,6 +1,10 @@
 #pragma once
 
+#include "HotkeyButton.h"
+
 #include <QDialog>
+#include <QHash>
+#include <QPair>
 #include <QTimer>
 
 class QComboBox;
@@ -48,6 +52,7 @@ private slots:
 
 private:
     QWidget *buildGeneralPage();
+    QWidget *buildHotkeysPage(); // 全局快捷键（T-097：录入式改键，即时重绑）
     QWidget *buildCapturePage();
     QWidget *buildTranslatePage();
     QWidget *buildMonitorPage();
@@ -60,6 +65,7 @@ private:
     void connectInstant(QWidget *w); // 按控件类型连接变更信号 → commitSettings
     QStringList parseDomains() const;                  // 逗号/顿号分隔的领域输入 → 列表
     QList<QPair<QString, QString>> parseTerms() const; // "原文=译文" 逐行 → 翻译对
+    void saveHotkeySetting(const QString &name, quint32 vk, quint32 mods); // T-097 改键持久化
 
     AppServices *m_services = nullptr; // 即时广播/日历功能按钮（可为空，单测场景）
     QTimer m_textCommitTimer;          // 文本编辑提交防抖（400ms 单发）
@@ -71,6 +77,11 @@ private:
     // 通用
     QPushButton *m_autoStart = nullptr; // 开机启动开关（加入/取消）
     ToggleSwitch *m_boxVisibleSwitch = nullptr; // 收纳盒显示开关（T-069b，即时槽不走 commit）
+
+    // 快捷键（T-097）
+    QHash<QString, HotkeyButton *> m_hotkeyButtons; // 名字 → 录入按钮
+    QHash<QString, QPair<quint32, quint32>> m_hotkeyBefore; // 录入前键位（失败回显）
+    QLabel *m_hotkeyStatus = nullptr;               // 改键结果行（错误就地显示）
 
     // 翻译
     QComboBox *m_formatCombo = nullptr; // API 接口格式（OpenAI 兼容 / Anthropic）

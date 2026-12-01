@@ -35,13 +35,14 @@ void PinModule::init(AppServices &services)
     connect(m_translator, &Translator::translateFinished, this,
             &PinModule::onTranslateFinished);
 
-    // F3：贴剪贴板最新图片。热键在原生事件过滤器中触发：UI 操作（窗口创建/激活）
-    // 延迟到事件循环，避免时序问题。
-    // vk 硬编码 VK_F3 为有意固定（贴图热键未开放设置项；其余功能热键均可配）
-    services.registerHotKey(0x72 /* VK_F3 */, 0, [this] {
+    // 贴剪贴板最新图片（默认 F3，T-097 起设置页可配 hotkey/pinVk|pinMod）。
+    // 热键在原生事件过滤器中触发：UI 操作（窗口创建/激活）延迟到事件循环，
+    // 避免时序问题。
+    services.registerHotKey(Settings::instance().pinHotKeyVk(),
+                            Settings::instance().pinHotKeyModifiers(), [this] {
         QTimer::singleShot(0, QCoreApplication::instance(),
                            [this] { pinFromClipboard(); });
-    });
+    }, QStringLiteral("pin"));
 }
 
 void PinModule::pinFromClipboard()

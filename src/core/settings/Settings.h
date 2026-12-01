@@ -23,9 +23,17 @@ public:
     {
     }
 
-    // 截图热键（默认 F1，注册为 VK_F1）
+    // ---- 全局热键（T-097 设置页热键卡片：五个功能全可配，改键即时重绑；
+    //      修饰键取 MOD_ALT=0x1/MOD_CONTROL=0x2/MOD_SHIFT=0x4/MOD_WIN=0x8 组合）----
+    // 截图热键（默认 F1 无修饰键；修饰键 T-097 起也可配）
     quint32 captureHotKeyVk() const;
     void setCaptureHotKeyVk(quint32 vk);
+    quint32 captureHotKeyModifiers() const; // 默认 0（无修饰键，历史口径）
+    void setCaptureHotKeyModifiers(quint32 mod);
+    // 贴图热键（默认 F3；原为硬编码常量，T-097 起可配）
+    quint32 pinHotKeyVk() const;
+    quint32 pinHotKeyModifiers() const;
+    void setPinHotKey(quint32 vk, quint32 mod);
 
     // 大模型 API 配置（支持 OpenAI 兼容与 Anthropic 两种接口格式，默认 DeepSeek）
     QString apiBaseUrl() const;
@@ -68,10 +76,20 @@ public:
     bool autoStartEnabled() const;
     void setAutoStartEnabled(bool on);
 
-    // 划词翻译热键（默认 Ctrl+Alt+Shift+X，VK_X = 0x58, MOD_CONTROL = 0x0002, MOD_ALT = 0x0001, MOD_SHIFT = 0x0004）
+    // 划词翻译热键（默认 Ctrl+T，VK_T = 0x54 + MOD_CONTROL；T-097 批注用户
+    // 拍板，原 Ctrl+Alt+Shift+X 退役）
     quint32 selectionTranslateHotKeyVk() const;
     quint32 selectionTranslateHotKeyModifiers() const;
     void setSelectionTranslateHotKey(quint32 vk, quint32 modifiers);
+    // 唤起 DeepSeek 桌面端热键（默认 Ctrl+G；T-087 曾定死常量，T-097 起可配，
+    // 旧 dsh/hotkey* 遗留键仍不读，新键 hotkey/dshVk|dshMod）
+    quint32 dshHotKeyVk() const;
+    quint32 dshHotKeyModifiers() const;
+    void setDshHotKey(quint32 vk, quint32 mod);
+    // 全盘文件秒搜热键（默认 Ctrl+Q；T-097 批注用户拍板，原 Alt+Q 退役）
+    quint32 searchHotKeyVk() const;
+    quint32 searchHotKeyModifiers() const;
+    void setSearchHotKey(quint32 vk, quint32 mod);
 
     // ---- 活动监控 ----
     // 总开关（默认关闭；开启即授权文本镜像 + 窗口时间线 + OCR 快照，
@@ -89,8 +107,8 @@ public:
     void setMonitorOcrSnapshot(bool on);
 
     // ---- dsh 常驻服务（T-074：dsh 原样移植，旧 Goody 对话界面的替代） ----
-    // 呼出热键已随「删球留热键」裁决（用户 2026-11-30）固定为 Ctrl+G，
-    // 常量在 DshModule（无自定义 UI，ini 遗留 dsh/hotkey* 键不再读）
+    // 呼出热键 T-087 曾定死 Ctrl+G，T-097 起走全局热键配置（hotkey/dshVk，
+    // 见上方热键段；旧 dsh/hotkey* 遗留键仍不读）
     // 大模型 Key 全局唯一（T-096，2026-12-01 用户裁定「全局用一个 API」）：
     // 唯一活槽 = translate/apiKey（翻译/划词/截图翻译共用，默认 DeepSeek
     // 官方端点），只存本机 ini 不入仓库。dsh 官方桌面端走自家账号登录

@@ -80,6 +80,75 @@ void Settings::setCaptureHotKeyVk(quint32 vk)
     syncChecked(); // 立即落盘，异常退出也不丢配置
 }
 
+quint32 Settings::captureHotKeyModifiers() const
+{
+    const quint32 mod = m_s.value("hotkey/captureMod", 0).toUInt();
+    return validHotkeyModifiers(mod) ? mod : 0;
+}
+
+void Settings::setCaptureHotKeyModifiers(quint32 mod)
+{
+    m_s.setValue("hotkey/captureMod", mod);
+    syncChecked();
+}
+
+quint32 Settings::pinHotKeyVk() const
+{
+    const quint32 vk = m_s.value("hotkey/pinVk", 0x72 /* F3 */).toUInt();
+    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x72;
+}
+
+quint32 Settings::pinHotKeyModifiers() const
+{
+    const quint32 mod = m_s.value("hotkey/pinMod", 0).toUInt();
+    return validHotkeyModifiers(mod) ? mod : 0;
+}
+
+void Settings::setPinHotKey(quint32 vk, quint32 mod)
+{
+    m_s.setValue("hotkey/pinVk", vk);
+    m_s.setValue("hotkey/pinMod", mod);
+    syncChecked();
+}
+
+quint32 Settings::dshHotKeyVk() const
+{
+    const quint32 vk = m_s.value("hotkey/dshVk", 0x47 /* G */).toUInt();
+    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x47;
+}
+
+quint32 Settings::dshHotKeyModifiers() const
+{
+    const quint32 mod = m_s.value("hotkey/dshMod", 0x0002 /* MOD_CONTROL */).toUInt();
+    return validHotkeyModifiers(mod) ? mod : 0x0002;
+}
+
+void Settings::setDshHotKey(quint32 vk, quint32 mod)
+{
+    m_s.setValue("hotkey/dshVk", vk);
+    m_s.setValue("hotkey/dshMod", mod);
+    syncChecked();
+}
+
+quint32 Settings::searchHotKeyVk() const
+{
+    const quint32 vk = m_s.value("hotkey/searchVk", 0x51 /* Q */).toUInt();
+    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x51;
+}
+
+quint32 Settings::searchHotKeyModifiers() const
+{
+    const quint32 mod = m_s.value("hotkey/searchMod", 0x0002 /* MOD_CONTROL */).toUInt();
+    return validHotkeyModifiers(mod) ? mod : 0x0002;
+}
+
+void Settings::setSearchHotKey(quint32 vk, quint32 mod)
+{
+    m_s.setValue("hotkey/searchVk", vk);
+    m_s.setValue("hotkey/searchMod", mod);
+    syncChecked();
+}
+
 QString Settings::apiBaseUrl() const
 {
     return m_s.value("translate/apiBaseUrl", "https://api.deepseek.com/v1").toString();
@@ -228,21 +297,22 @@ void Settings::setAutoStartEnabled(bool on)
     reg.sync();
 }
 
-// 划词翻译热键：默认 Ctrl+Alt+Shift+X（VK_X = 0x58, MOD_CONTROL = 0x0002, MOD_ALT = 0x0001, MOD_SHIFT = 0x0004）
+// 划词翻译热键：默认 Ctrl+T（VK_T = 0x54, MOD_CONTROL = 0x0002；T-097 批注
+// 用户拍板，原 Ctrl+Alt+Shift+X 退役）
 quint32 Settings::selectionTranslateHotKeyVk() const
 {
-    const quint32 vk = m_s.value("hotkey/selectionTranslateVk", 0x58 /* X */).toUInt();
-    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x58; // 非法值回退默认（同 captureVk）
+    const quint32 vk = m_s.value("hotkey/selectionTranslateVk", 0x54 /* T */).toUInt();
+    return (vk >= 0x01 && vk <= 0xFE) ? vk : 0x54; // 非法值回退默认（同 captureVk）
 }
 
 quint32 Settings::selectionTranslateHotKeyModifiers() const
 {
     const quint32 mod =
-        m_s.value("hotkey/selectionTranslateMod", 0x0007 /* MOD_CONTROL|MOD_ALT|MOD_SHIFT */).toUInt();
+        m_s.value("hotkey/selectionTranslateMod", 0x0002 /* MOD_CONTROL */).toUInt();
     if (!validHotkeyModifiers(mod)) {
         qWarning("Settings: 非法热键修饰键 hotkey/selectionTranslateMod=0x%x，回退默认",
                  mod);
-        return 0x0007;
+        return 0x0002;
     }
     return mod;
 }

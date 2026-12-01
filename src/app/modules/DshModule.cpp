@@ -48,15 +48,14 @@ void DshModule::init(AppServices &services)
 {
     m_services = &services;
 
-    // 呼出热键：Ctrl+G（用户 2026-11-30「删球留热键」裁决定死，无自定义 UI；
-    // ini 遗留 dsh/hotkey* 键不再读。MOD_CONTROL=0x0002, VK_G=0x47）
-    constexpr quint32 kDshHotKeyVk = 0x47;     // G
-    constexpr quint32 kDshHotKeyMods = 0x0002; // MOD_CONTROL
-    services.registerHotKey(kDshHotKeyVk, kDshHotKeyMods, [this] {
+    // 呼出热键：默认 Ctrl+G（「删球留热键」裁决；T-097 起设置页可配
+    // hotkey/dshVk|dshMod，旧 ini dsh/hotkey* 遗留键仍不读）
+    services.registerHotKey(Settings::instance().dshHotKeyVk(),
+                            Settings::instance().dshHotKeyModifiers(), [this] {
         // 热键回调在 GlobalHotKey 原生事件过滤器栈中直发——GUI 操作延迟到
         // 事件循环（PinModule/CaptureModule singleShot 先例）
         QTimer::singleShot(0, QCoreApplication::instance(), [this] { openChat(); });
-    });
+    }, QStringLiteral("dsh"));
 
     services.dshOpenChat = [this] { openChat(); };
 

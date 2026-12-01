@@ -81,6 +81,10 @@ public:
     std::function<bool()> boxAnyVisible;         // 当前是否有任一可见收纳盒
     std::function<void(bool)> boxSetVisible;     // 全部显示 / 全部隐藏
 
+    // ---- 贡献点：全盘秒搜（SearchModule 发布；设置页消费，T-097） ----
+    std::function<QString()> searchEngineStatus; // 引擎状态行（索引进度/各卷计数）
+    std::function<void()> searchEngineRebuild;   // 清快照并全量重建索引
+
     // ---- 贡献点 ----
     // 向托盘菜单追加动作（模块在 init 中调用；组合根的系统项在其后追加，
     // 故菜单顺序 = 模块注册顺序）
@@ -92,10 +96,21 @@ public:
 
     // 注册全局热键并绑定回调（热键 id 由本类内部分配并自动路由；
     // 回调在主线程经 activated 信号触发，GUI 操作请自行延迟到事件循环）。
-    // 返回注册是否成功；失败（通常是热键已被其他程序占用）时记录键名与原因，
-    // 供组合根在托盘可见后经 takeFailedHotKeyNames() 弹气泡告知用户。
-    // 注意：热键随 GlobalHotKey 析构统一注销，仅支持编译期拔插（无运行期注销 API）
-    bool registerHotKey(quint32 vk, quint32 modifiers, std::function<void()> triggered);
+    // name 非空时登记「名字→id」，供 rebindHotKey 按名重绑（T-097 设置页
+    // 热键卡片）。返回本类内部分配的注册序 id（>=1，失败同样占位分配）；
+    // 失败（通常是热键已被其他程序占用）时记录键名与原因，供组合根在托盘
+    // 可见后经 takeFailedHotKeyNames() 弹气泡告知用户。
+    // 注意：热键随 GlobalHotKey 析构统一注销；改键走 rebindHotKey（运行期
+    // 重绑），无需注销回调
+    int registerHotKey(quint32 vk, quint32 modifiers, std::function<void()> triggered,
+                       const QString &name = {});
+
+    // 按名重绑热键（T-097 设置页热键卡片）：注销旧绑定 → 注册新组合，
+    // 回调路由不变（回调按 id 映射，与键位无关）。新组合注册失败时自动
+    // 回滚旧键位并返回 false，失败原因（占用方/冲突）写入 *error；
+    // name 未登记返回 false
+    bool rebindHotKey(const QString &name, quint32 vk, quint32 modifiers,
+                      QString *error = nullptr);
 
     // 注册失败的热键显示名列表（如 "F1"），取走即清空
     QStringList takeFailedHotKeyNames();
@@ -114,6 +129,7 @@ private slots:
 
 private:
     QHash<int, std::function<void()>> m_hotkeyCallbacks;
+    QHash<QString, int> m_hotkeyIdsByName; // 名字 → 注册序 id（rebindHotKey 查表）
     QStringList m_failedHotKeyNames;
     int m_nextHotKeyId = 1;
     bool m_hotkeyWired = false;

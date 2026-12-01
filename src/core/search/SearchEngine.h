@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QVector>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -40,6 +41,11 @@ public:
     // 异步搜索：返回任务 id（searchFinished 按 id 对账，过期结果由 UI 丢弃）。
     // 新任务入队即清空旧队列（连打场景只跑最新一条）
     quint64 asyncSearch(const QString &queryText, int limit);
+
+    // 请求全量重建（T-097 设置页「重建索引」）：置原子旗并唤醒 worker——
+    // 下一拍删除全部快照文件并重置各卷，走常规构建路径（USN 卷重枚举、
+    // 兼容模式卷重游走）。线程安全，重复请求幂等
+    void requestRebuildAll();
 
     // 最近一条状态行文本（窗口创建晚于引擎首条状态时不丢帧）
     QString currentStatus() const;
@@ -96,6 +102,7 @@ private:
     std::deque<PendingSearch> m_queue;
     quint64 m_nextJobId = 1;
     bool m_stopFlag = false;
+    std::atomic_bool m_rebuildReq{false}; // 重建请求旗（requestRebuildAll 置位）
 
     std::thread m_thread;
     bool m_started = false;
