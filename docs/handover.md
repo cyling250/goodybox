@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-01 21:25（T-100 追加：提醒设置下沉输入区 + 卡片胶囊纯展示 ✅ 21:20 重链——底部第一行新增提醒钮（与右键菜单同源，新增/编辑均可设提前量），卡片「全天/提醒」胶囊改纯展示、行右键菜单保留；ctest 全绿） · Agent_20261201201000
+> 最后更新：2026-12-01 22:10（T-102 新 Logo「开盒惊喜」上线 ✅ + make_ico.py resvg 回退（Edge headless 本机静默失效，P-096）——app_icon.svg/ico/exe 图标全链换新，22:10 重链；ctest 全绿） · Agent_20261201201000
 
 ## 项目快照
 
@@ -69,6 +69,16 @@
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
 > 维护智能体：Agent_20261117004800
 
+### T-102 新 Logo「开盒惊喜」上线 + 图标管线 resvg 回退
+- **执行智能体**：Agent_20261201201000
+- **结果**：✅ 用户要求换 logo（旧图还是截图时代蓝色取景框语言，与暗色玻璃 UI 脱节）。设计两向
+  征集后用户未选，按推荐代决 A「开盒惊喜」：暗色玻璃方砖 + 琥珀开盒 + 掀盖 + 盒口四芒星
+  （Goody=好物惊喜的意象；配色与界面强调色同源；512 主图缩 16px 剪影验证过）。B「G 字弹盖」
+  SVG 留档 temp_scripts/logo_preview/ 可随时切换。工程：src/resources/app_icon.svg 替换 →
+  make_ico.py 重出 7 帧 ico（app.rc 嵌 exe 图标 + 安装器/快捷键引用 + qrc 托盘/窗口图标全链
+  生效）→ 重链 22:10 拉起。**管线修复**：Edge headless 在本机静默失效（退出码 0 无产物，连
+  仓库原管线都挂），make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境 resvg 兜底）
+- **相关坑**：P-096 ｜ 需求：对话委托（无独立需求单）｜ 本条自足
 ### T-100 追加：提醒设置下沉输入区 + 卡片胶囊改纯展示
 - **执行智能体**：Agent_20261201201000
 - **结果**：✅ 用户批注：卡片上的「全天/提醒」胶囊也改成在底部操作，行右键提醒菜单保留
@@ -128,36 +138,9 @@
   断言）；双目标重链 19:41 拉起，schedule.json 三任务 19:40 验证已同步为 new
 - **相关坑**：P-093 ｜ 需求：对话查证（无独立需求单）｜ 本条自足
 
-### T-098 简介编辑改版 + 三托管任务会话语义 + 更新能力盘点（用户三项）
-- **执行智能体**：Agent_20261130222645
-- **结果**：✅ 代办简介编辑改版——固定 4 行滚动文本块（不再随内容长高撑卡片），回车=保存、
-  Shift+Enter=换行、自动换行常开，提示语「请输入任务简介，按下Shift+Enter换行」；三条托管
-  prompt 版本化升级：日报 v5 / 待办 v3 / 月报 v2——任务开始**新建空白会话并关联 GoodyBox
-  默认工作区**，完成后**删除会话**（压常驻上下文）；月报任务补上版本化升级机制
-  upgradeManagedMonthlyProbe（原无升级链路）。更新能力盘点：本体自动更新 ✅（T-077/080，
-  Releases 检索+安装器直链静默装）；DSH 首装 ✅（T-083 feed+校验+静默装）、已装更新由官方
-  桌面端自更新负责（我们不强更防与其自更新打架）。GoodyBox.exe 重链 16:49 上线拉起
-  （mcp_server 源码未动无需重链）；ctest 93 全绿；追加：设置窗口尺寸随主屏自适应
-  （固定 920×660 → 按可用区域放宽至 ~1120×880，150% DPI 长页面不再频繁出滚动条，
-  小屏维持设计尺寸），17:14 重链拉起
-- **相关坑**：P-092 ｜ 需求：对话三项（无独立需求单）｜ 细档：[handover/t093_全盘秒搜.md](handover/t093_全盘秒搜.md)（秒搜相关）/本条自足
 
-### T-097 设置页热键卡片 + 全组合最高优先级 + 秒搜入口收编（用户批注链）
-- **执行智能体**：Agent_20261130222645
-- **结果**：✅ 设置页新增「快捷键」页——五键（截图/贴图/划词/桌面端/秒搜）录入式改键：
-  点按钮按新组合即时重绑（GlobalHotKey::rebindKey 注销→注册，失败自动回滚旧键位），
-  冲突/占用就地红字，持久化 hotkey/* 键 + 「恢复默认」一键还原；AppServices::registerHotKey
-  带 name 返 id + rebindHotKey 按名重绑（回调按 id 路由不受影响），五模块改读 Settings；
-  **优先级钩子从仅裸键放开到全组合键**（用户指示非系统级热键顶满用户态——vk 命中且修饰键
-  实时态严格相等即吞键，Win+L 等系统保留键由系统先处置天然不抢，RegisterHotKey 兜底）；
-  默认键位改版：划词 Ctrl+T、秒搜 Ctrl+Q（探测全局未占用；原 Ctrl+Alt+Shift+X/Alt+Q 退役）；
-  秒搜托盘项撤除（入口仅热键）+ 设置页「全盘秒搜」组（索引状态/重建索引/快照目录，
-  SearchEngine::requestRebuildAll 清快照重扫）。双目标重链 15:43 上线拉起；ctest 93 全绿（92+1）
-- **相关坑**：P-084（交付前 git log 复核，编号对齐远程终定 T-097——远程已用至 T-096）｜
-  需求：批注对话（无独立需求单）｜ 细档：[handover/t093_全盘秒搜.md](handover/t093_全盘秒搜.md)
-
-
-> 更早：T-095~T-096 → [handover/archive/tasks-095-096.md](handover/archive/tasks-095-096.md)
+> 更早：T-097~T-098 → [handover/archive/tasks-097-098.md](handover/archive/tasks-097-098.md)
+> ｜ T-095~T-096 → [handover/archive/tasks-095-096.md](handover/archive/tasks-095-096.md)
 > ｜ T-093~T-094 → [handover/archive/tasks-093-094.md](handover/archive/tasks-093-094.md)
 > ｜ T-087~T-091 → [handover/archive/tasks-087-091.md](handover/archive/tasks-087-091.md)
 > ｜ T-083~T-086 → [handover/archive/tasks-083-086.md](handover/archive/tasks-083-086.md)
@@ -300,6 +283,14 @@
 - 现象：`uv run … > temp_scripts/x.log 2>&1; echo EXIT=$?` 秒退且报 0，无日志无产物。
 - 原因：新克隆仓库无 temp_scripts/ 目录，重定向即失败；尾部 `; echo` 掩盖了真实退出码。
 - 解决：后台任务先 `mkdir -p` 落盘目录，退出码经 `ec=$?` 显式捕获，且以产物存在为准验收；教训：exit 0 ≠ 成功。
+
+### P-096 Edge headless 静默失效：退出码 0 无产物，连仓库原管线都挂
+- **关联任务**：T-102 ｜ 记录智能体：Agent_20261201201000
+- **现象**：msedge --headless=new --screenshot 退出码 0、零 stderr、无截图文件；
+  make_ico.py 与临时脚本全部无产物，dump-dom 也空
+- **原因**：Edge 自动更新/策略/启动加速驻留后，headless 调用被驻留实例拦截（本机当前状态）
+- **解决**：make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境兜底）。教训：**外部工具链
+  依赖必须带产物校验与备用后端，否则静默失效卡死整条管线**
 
 ### P-095 混合行尾下 node 字符串手术把源文件改损坏
 - **关联任务**：T-101 ｜ 记录智能体：Agent_20261201201000
@@ -447,6 +438,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-01 22:10 | Agent_20261201201000 | 头部 / 历史任务(T-102) / 踩坑记录(P-096) / 台账 / resources(app_icon.svg 新 logo) / packaging(GoodyBox.ico 7 帧重出) / scripts(make_ico.py resvg 回退) / 本机(22:10 重链拉起) / git(本笔提交推送) | T-102 新 Logo「开盒惊喜」+ 图标管线 resvg 回退（Edge headless 本机静默失效） | ctest 全绿；7 帧 ico 校验过；B 方案 SVG 留档可切换 |
 | 2026-12-01 21:05 | Agent_20261201201000 | 头部 / 历史任务(T-101) / 踩坑记录(P-094/P-095) / 台账 / docs(全库洗名 45 文件 348 处+病句修复) / 全仓代码(命名空间/CMake 目标/工具前缀/窗口类/SHM/hook DLL 名/prompt/任务 id/基线/路径/ini/自启/单测名/QR 夹具) / 本机(数据根 656MB 改名+调度+工作区+patch+会话目录人工迁移+桌面端重启) / git(本笔提交推送) | T-101 全库洗名 + 数据身份统一：零旧名口径（含注释与交接文档），迁移代码不保留（本机一次性人工落地） | ctest 92 全绿；用户数据无损验证；全库文本 grep 零命中 |
 | 2026-12-01 20:10 | Agent_20261201201000 | 头部 / 历史任务(T-100) / 当前任务(验证块补 T-100) / 台账 / ui(CalendarTodoPanel 输入区两行+✏ 编辑+浮层编辑器摘除+面板 520 / SettingsDialog 导航滚动条根修) / dsh(DshProvision target 升级清 involvedSessionIds) / 本机(20:05 双目标重链拉起+三旧会话清理) / git(本笔提交推送) | T-100：代办编辑下沉输入区（卡片只读 + ✏ 回填，回车原位替换保序保勾选）+ 输入区两行（标题 ≤10 字/简介 4 行/回车确认 Shift+Enter 换行）+ 设置页导航滚动条根修（nav 吃满纵向+滚动条常关）+ 三钉死旧会话文件层清理 | ctest 全绿；活档 involved 全空验证 |
 | 2026-12-01 19:45 | Agent_20261201194000 | 头部 / 历史任务(T-099) / 踩坑记录(P-093) / 当前任务(验证块并入 T-099) / 台账 / dsh(DshProvision target=new+managedTaskTarget/managedTargetCwd+三 upgrade target 托管升级+日报 v6/月报 v3/待办 v4+待办补 v0 真种子+DshProvision.h 注释) / tests(domain_tests 注入/升级/待办三处 target 断言) / 本机(19:41 双目标重链拉起) | T-099 托管任务投递目标修正：new_once→new（每次投递新建会话+create.cwd 默认工作区）+ prompt 新版撤 step-0 + P-093 断链修复（待办真种子补录）；DeepSeek-flash 查证已在 patch 钉死无需改 | ctest 全绿；schedule.json 三任务 19:40 验证已同步 new |

@@ -55,7 +55,27 @@ def render_transparent_master(svg: Path, work: Path) -> Path:
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
     if not out.exists():
-        raise RuntimeError(f"Edge 渲染失败：{result.stderr[-500:]}")
+        # Edge headless 在部分机器状态（自动更新/策略/启动加速驻留）下会静默
+        # 失效：退出码 0 但不产出截图（2026-12-01 本机实测）。回退 resvg
+        # （uv 临时环境即用即弃，pip 库非工具安装），主渲染仍以 Edge 为先
+        print("Edge 渲染无产物，回退 resvg 渲染…")
+        svg_text = svg.read_text(encoding="utf-8")
+        code = (
+            "import resvg_py, sys\n"
+            f"data = resvg_py.svg_to_bytes(svg_string=open(r'{svg}', encoding='utf-8').read(),"
+            f" width={MASTER_SIZE}, height={MASTER_SIZE})\n"
+            f"open(r'{out}', 'wb').write(bytes(data))\n"
+        )
+        fallback = subprocess.run(
+            ["uv", "run", "--with", "resvg-py", "python", "-c", code],
+            capture_output=True, text=True, timeout=120,
+        )
+        if not out.exists():
+            raise RuntimeError(
+                "Edge 与 resvg 均渲染失败："
+                f"Edge={result.stderr[-300:]} resvg={fallback.stderr[-300:]}"
+            )
+        print("resvg 回退渲染成功")
     return out
 
 
