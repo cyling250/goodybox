@@ -50,8 +50,9 @@ constexpr int kInputBlockH = kInputH + 6 + kDescInputH + 8; // 底部输入区�
 constexpr int kChipH = 18;  // 时间/提醒小胶囊高
 constexpr int kXBtnW = 20;  // 行尾 × 命中区宽
 constexpr int kEditBtnW = 20;   // ✏ 编辑钮命中区宽（T-100）
-constexpr int kAllDayBtnW = 56; // 全天/定时切换钮宽（T-090）
-constexpr int kTimeEditW = 84;  // 时分选择器宽（T-090）
+constexpr int kAllDayBtnW = 48; // 全天/定时切换钮宽（T-090；T-101 挤位收窄）
+constexpr int kTimeEditW = 70;  // 时分选择器宽（T-090；T-101 挤位收窄）
+constexpr int kRemindBtnW = 68; // 提醒钮宽（T-101：提醒设置下沉输入区）
 constexpr int kScrollW = 6;     // 滚动条宽（T-091）
 constexpr int kTitleMax = 10;   // 标题字数硬限（与 AI 托管口径一致，T-100）
 
@@ -181,6 +182,16 @@ protected:
         QPlainTextEdit::keyPressEvent(event);
     }
 };
+// 提醒钮文案（T-101：底部输入区提醒钮与卡片胶囊同一口径）
+static QString remindLabel(int minutes)
+{
+    if (minutes < 0)
+        return QStringLiteral("全局");
+    if (minutes == 0)
+        return QStringLiteral("不提醒");
+    return QStringLiteral("提前%1分").arg(minutes);
+}
+
 } // namespace
 
 void openDigestInNotepad(const QString &path)
@@ -268,17 +279,31 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
                        " QTimeEdit:disabled { color: rgba(160,160,160,160); }")
             .arg(darkQss));
 
+    // 提醒钮（T-101：提醒设置下沉输入区——点击弹选项菜单，选项与行右键
+    // 菜单同源；新增态作下一条的提前量，编辑态随回车落盘）
+    m_remindBtn = new QToolButton(this);
+    m_remindBtn->setText(remindLabel(m_inputRemind));
+    m_remindBtn->setToolTip(QStringLiteral("提前提醒：选提前量，回车保存生效"));
+    m_remindBtn->setStyleSheet(
+        QStringLiteral("QToolButton { %1 border: 1px solid rgba(255,255,255,40);"
+                       " border-radius: 4px; padding: 4px 4px; }")
+            .arg(darkQss));
+
     const int descTop = height() - 8 - kDescInputH;
     const int rowH = kInputH - 14;
     const int rowTop = descTop - 6 - rowH;
-    const int clusterW = kAllDayBtnW + 6 + kTimeEditW;
+    const int clusterW = kRemindBtnW + 6 + kAllDayBtnW + 6 + kTimeEditW;
     m_input->setGeometry(8, rowTop, width() - 16 - clusterW - 6, rowH);
     m_timeEdit->setGeometry(width() - 8 - kTimeEditW, rowTop, kTimeEditW, rowH);
     m_allDayBtn->setGeometry(width() - 8 - kTimeEditW - 6 - kAllDayBtnW, rowTop,
                              kAllDayBtnW, rowH);
+    m_remindBtn->setGeometry(width() - 8 - kTimeEditW - 6 - kAllDayBtnW - 6 - kRemindBtnW,
+                             rowTop, kRemindBtnW, rowH);
     m_descInput->setGeometry(8, descTop, width() - 16, kDescInputH);
     connect(m_allDayBtn, &QToolButton::toggled, this,
             [this](bool allDay) { setTimedMode(!allDay); });
+    connect(m_remindBtn, &QToolButton::clicked, this,
+            [this] { showInputRemindMenu(); });
     connect(m_input, &QLineEdit::returnPressed, this, &CalendarTodoPanel::confirmInput);
     // 子类回调挂接（成员声明为基类指针——子类在本文件匿名命名空间内）
     static_cast<DropLineEdit *>(m_input)->onEsc = [this] { cancelEdit(); };
@@ -374,7 +399,6 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
     m_store->set(m_date, items); // 空表 = 删键 + 落盘（store 内部语义）
     m_items = items;
     clampScroll();
-    m_remindChips.clear(); // 胶囊命中表随重绘重建
     m_xRects.clear();
     m_editRects.clear();
     update();              // 只重绘本窗（无边框小窗自绘，不涉桌面画布）
@@ -383,8 +407,8 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
 }
 
 // 底部输入区唯一确认口（标题行/简介行回车共用）。新增态：追加一条；编辑态
-//（T-100）：替换原条目——同 id 原位更新保序（完成态/提醒参数不动，时间变更
-// 才复位 notified），等效"删旧写新"但条目位置与勾选态不丢
+//（T-100）：替换原条目——同 id 原位更新保序（完成态不动；时间/提前量变更才
+// 复位 notified），等效"删旧写新"但条目位置与勾选态不丢。提醒走提醒钮（T-101）
 void CalendarTodoPanel::confirmInput()
 {
     // 时间来自右侧定时器（T-090）：全天态 = 无时间；定时态 = 选择器 HH:mm。
@@ -394,6 +418,7 @@ void CalendarTodoPanel::confirmInput()
     const QString time = m_timeEdit->isEnabled()
                              ? m_timeEdit->time().toString(QStringLiteral("HH:mm"))
                              : QString();
+    const int remind = m_inputRemind;
     if (m_editingRow >= 0) {
         if (s.isEmpty()) {
             announce(QStringLiteral("标题不能为空，按 Esc 取消编辑"));
@@ -401,13 +426,14 @@ void CalendarTodoPanel::confirmInput()
             return;
         }
         const int row = m_editingRow;
-        mutateItems([&s, &desc, &time, row](QVector<CalendarTaskItem> &items) {
+        mutateItems([&s, &desc, &time, row, remind](QVector<CalendarTaskItem> &items) {
             CalendarTaskItem &it = items[row];
             it.text = s;
             it.title = s;
             it.description = desc; // 空串 = 清除简介
-            if (it.time != time) {
-                it.time = time; // 时间变了允许按新参数再提醒
+            if (it.time != time || it.remindMinutes != remind) {
+                it.time = time; // 时间/提前量变了允许按新参数再提醒
+                it.remindMinutes = remind;
                 it.notified = false;
             }
         });
@@ -422,16 +448,18 @@ void CalendarTodoPanel::confirmInput()
             announce(QStringLiteral("标题不能为空"));
         return;
     }
-    mutateItems([&s, &desc, &time](QVector<CalendarTaskItem> &items) {
+    mutateItems([&s, &desc, &time, remind](QVector<CalendarTaskItem> &items) {
         CalendarTaskItem item;
         item.text = s;
         item.title = s;
         item.time = time;
         item.description = desc;
+        item.remindMinutes = remind; // T-101：新增也可在底部定提前量
         items.append(item);
     });
     m_input->clear();
     m_descInput->clear();
+    setInputRemind(-1); // 提醒钮回默认（跟随全局）
     m_input->setFocus();
 }
 
@@ -450,6 +478,7 @@ void CalendarTodoPanel::beginEdit(int row)
     m_input->setText(it.displayTitle());
     m_descInput->setPlainText(it.description);
     setTimeFields(it.time);
+    setInputRemind(it.remindMinutes);
     m_input->setPlaceholderText(
         QStringLiteral("正在编辑（回车保存，Esc 取消）"));
     m_cursorRow = row;
@@ -467,6 +496,7 @@ void CalendarTodoPanel::cancelEdit()
     m_input->clear();
     m_descInput->clear();
     setTimeFields(QString());
+    setInputRemind(-1);
     m_input->setPlaceholderText(QStringLiteral("标题（≤10 字，可拖入文本/文件）"));
     update();
     m_input->setFocus();
@@ -558,6 +588,37 @@ void CalendarTodoPanel::showRemindMenu(int row, const QPoint &globalPos)
             [this, row] { startDismiss(row, 0); }); // × 同款滑走动画（T-095）
     menu.exec(globalPos);
     m_menuOpen = false;
+}
+
+
+// 底部输入区提醒钮（T-101：提醒设置下沉，与右键菜单同一份选项；应用目标
+// 是输入区挂的条目——编辑态=编辑行（回车随确认落盘），新增态=下一条新增）
+void CalendarTodoPanel::showInputRemindMenu()
+{
+    m_menuOpen = true;
+    QMenu menu(this);
+    const auto addLead = [&](const QString &label, int value) {
+        QAction *a = menu.addAction(label);
+        a->setCheckable(true);
+        a->setChecked(m_inputRemind == value);
+        connect(a, &QAction::triggered, this,
+                [this, value] { setInputRemind(value); });
+    };
+    menu.addAction(QStringLiteral("提前提醒"))->setEnabled(false);
+    addLead(QStringLiteral("跟随全局默认"), -1);
+    addLead(QStringLiteral("不提醒"), 0);
+    menu.addSeparator();
+    for (int m : {5, 10, 15, 30, 60})
+        addLead(QStringLiteral("提前 %1 分钟").arg(m), m);
+    menu.exec(QCursor::pos());
+    m_menuOpen = false;
+}
+
+void CalendarTodoPanel::setInputRemind(int minutes)
+{
+    m_inputRemind = minutes;
+    m_remindBtn->setText(remindLabel(minutes));
+    announce(remindLabel(minutes));
 }
 
 // ---- 卡片几何（行 = 卡片 + 上下外距；动画行高走插值表） ----
@@ -1080,7 +1141,6 @@ void CalendarTodoPanel::startFlyBack()
 void CalendarTodoPanel::paintEvent(QPaintEvent *)
 {
     // 胶囊/×/✏ 命中表归本函数全权：每次重绘整体重建（滚动/条目增删后旧矩形成孤儿）
-    m_remindChips.clear();
     m_xRects.clear();
     m_editRects.clear();
     // 常暗玻璃家族语境：底/描边取 Fluent token 深色套（浮在贴桌面玻璃日历
@@ -1243,8 +1303,6 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         const QRect timeRect(remindRect.left() - 4 - timeW, cy - kChipH / 2, timeW, kChipH);
         // 命中表只记稳定行（位移中的行 press 已锁，记了也是孤儿）
         const bool stable = delta.isNull() && alpha >= 1.0 && !dragging;
-        if (stable && !it.done)
-            m_remindChips.insert(row, remindRect);
         if (stable)
             m_xRects.insert(row, xRect);
         if (stable)
@@ -1411,19 +1469,15 @@ void CalendarTodoPanel::mousePressEvent(QMouseEvent *event)
         beginDrag(row, p.y() - rowRect(row).top(), false);
         return;
     }
-    // 右键行体 → 提前量菜单（含删除入口）
+    // 右键行体 → 提前量菜单（含删除入口；T-101 保留不变——胶囊点击已下沉
+    // 到底部输入区提醒钮）
     if (event->button() == Qt::RightButton) {
         showRemindMenu(row, event->globalPosition().toPoint());
         return;
     }
-    // 左键行体：点在提醒胶囊上 → 同款菜单（可发现性）
+    // 左键行体：横滑意图 / 未滑动即点击（卡片胶囊为纯展示，T-101 起不点击）
     if (event->button() == Qt::LeftButton) {
-        const QRect chip = m_remindChips.value(row);
-        if (chip.isValid() && chip.adjusted(-3, -3, 3, 3).contains(p)) {
-            showRemindMenu(row, event->globalPosition().toPoint());
-            return;
-        }
-        beginSwipe(row, p); // 其余卡体：横滑意图 / 未滑动即点击
+        beginSwipe(row, p);
         m_pressPos = p;
     }
 }
@@ -1438,7 +1492,6 @@ void CalendarTodoPanel::mouseMoveEvent(QMouseEvent *event)
         const qreal ratio = qreal(m_listHeight) / content;
         const int y = p.y() - m_scrollDragOff;
         m_scrollY = qBound(0, qRound((y - m_listTop) / ratio), content - m_listHeight);
-        m_remindChips.clear(); // 行矩形整体平移，命中表随重绘重建
         m_xRects.clear();
         m_editRects.clear();
         update();
@@ -1491,7 +1544,6 @@ void CalendarTodoPanel::wheelEvent(QWheelEvent *event)
         return; // 不满一屏不滚动
     const int step = (event->angleDelta().y() < 0 ? 1 : -1) * kRowStep * 2;
     m_scrollY = qBound(0, m_scrollY + step, maxScroll);
-    m_remindChips.clear(); // 行矩形整体平移，命中表随重绘重建
     m_xRects.clear();
     m_editRects.clear();
     update();

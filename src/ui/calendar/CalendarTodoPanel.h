@@ -103,8 +103,12 @@ private:
     void removeRow(int row);
     void setRowRemind(int row, int remindMinutes); // 变更即复位 notified
     void reorderRows(int from, int to); // 拖拽落手一次性重排（顺序落盘）
-    // 提前量子菜单（右键行 / 点击行内提醒标记共用；m_menuOpen 护栏）
+    // 提前量子菜单（右键行调用；m_menuOpen 护栏）
     void showRemindMenu(int row, const QPoint &globalPos);
+    // 底部输入区提醒钮（T-101：提醒设置下沉输入区；选项与右键菜单同源，
+    // 应用到输入区挂的条目——编辑态随回车落盘，新增态作下一条的提前量）
+    void showInputRemindMenu();
+    void setInputRemind(int minutes);
 
     // ---- 卡片几何（行 = 卡片 + 上下外距；动画中的行高走插值表） ----
     int cardHeight(int row) const;        // 当前高（accordion 动画中取插值）
@@ -202,9 +206,10 @@ private:
     QPlainTextEdit *m_descInput = nullptr; // 简介输入：固定 4 行滚动块（T-100 输入区第二行）
     QToolButton *m_allDayBtn = nullptr;  // 全天/定时 切换（按下=全天默认态）
     QTimeEdit *m_timeEdit = nullptr;     // 定时模式的时分选择器（只选小时分钟）
+    QToolButton *m_remindBtn = nullptr;  // 提醒钮：显示当前提前量，点开选项菜单（T-101）
+    int m_inputRemind = -1;              // 输入区挂的提前量（-1=跟随全局；回车随确认落盘）
     QVector<CalendarTaskItem> m_items; // 视图副本（写入权威在 store，见 mutateItems）
     QVector<int> m_rowTops;            // 行顶前缀和（content 坐标；变高行）
-    QHash<int, QRect> m_remindChips;   // 行下标 → 提醒胶囊矩形（paintEvent 记表）
     QHash<int, QRect> m_xRects;        // 行下标 → × 命中矩形（paintEvent 记表）
     QHash<int, QRect> m_editRects;     // 行下标 → ✏ 命中矩形（paintEvent 记表）
     int m_scrollY = 0;
