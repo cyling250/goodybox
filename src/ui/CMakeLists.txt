@@ -192,6 +192,20 @@ target_include_directories(poptools_ui_box PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/.
 # DshUpdateService 嵌入壳）随主界面切换 dsh 官方 Electron 桌面端退役；
 # goody 悬浮球库改名 poptools_ui_dsh 承接（见上方 Goody→dsh 重命名）。
 
+# ---- 全盘文件秒搜（T-093）：Spotlight 迷你搜索框（引擎在 poptools_core） ----
+add_library(poptools_ui_search STATIC
+    search/SearchWindow.cpp
+    search/SearchWindow.h
+)
+target_link_libraries(poptools_ui_search PUBLIC
+    poptools_core
+    poptools_ui_theming
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+)
+target_include_directories(poptools_ui_search PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
 # ---- 设置界面（跨功能配置 UI，由外壳使用） ----
 # 2026-11-19 Fluent 改版 M1：SettingCard/ToggleSwitch 为 Win11 设置卡片组件
 add_library(poptools_ui_settings STATIC
@@ -223,6 +237,7 @@ target_link_libraries(poptools_ui INTERFACE
     poptools_ui_box
     poptools_ui_dsh
     poptools_ui_dsh
+    poptools_ui_search
     poptools_ui_settings
     poptools_ui_shared
 )

@@ -102,6 +102,16 @@ target_link_libraries(poptools_module_dsh PUBLIC
     
 )
 
+# ---- 功能模块：全盘文件秒搜（T-093：$MFT 直读索引 + Alt+Q 搜索框） ----
+add_library(poptools_module_search STATIC
+    modules/SearchModule.cpp
+    modules/SearchModule.h
+)
+target_link_libraries(poptools_module_search PUBLIC
+    poptools_app_infra
+    poptools_ui_search
+)
+
 # ---- 聚合目标：可执行只链接 poptools_modules ----
 add_library(poptools_modules INTERFACE)
 target_link_libraries(poptools_modules INTERFACE
@@ -112,4 +122,5 @@ target_link_libraries(poptools_modules INTERFACE
     poptools_module_calendar
     poptools_module_box
     poptools_module_dsh
+    poptools_module_search
 )

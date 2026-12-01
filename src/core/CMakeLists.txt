@@ -73,6 +73,16 @@ add_library(poptools_core STATIC
     ocr/RapidOcrService.h
     paths/Paths.cpp
     paths/Paths.h
+    search/FileIndex.cpp
+    search/FileIndex.h
+    search/SearchEngine.cpp
+    search/SearchEngine.h
+    search/SearchQuery.cpp
+    search/SearchQuery.h
+    search/SnapshotSearcher.cpp
+    search/SnapshotSearcher.h
+    search/UsnJournal.cpp
+    search/UsnJournal.h
     settings/Settings.cpp
     settings/Settings.h
     update/UpdateChecker.cpp

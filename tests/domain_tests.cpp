@@ -47,6 +47,13 @@
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
 #include "ui/capture/OutputController.h" // 保存默认文件名纯逻辑用例
+#include "core/search/FileIndex.h"       // T-093 全盘秒搜域逻辑
+#include "core/search/SearchQuery.h"
+#include "core/search/SnapshotSearcher.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 
 #include <QCoreApplication>
 #include <QDate>
@@ -2810,6 +2817,202 @@ private slots:
         QVERIFY(now.startsWith(QStringLiteral("GoodyBox_")));
         QVERIFY(now.endsWith(QStringLiteral(".png")));
         QCOMPARE(now.length(), 28);
+    }
+
+    // ---- T-093 全盘秒搜：查询解析 ----
+    void search_query_parse()
+    {
+        // 空查询合法且为空
+        SearchQuery q = parseSearchQuery(QString());
+        QVERIFY(q.ok);
+        QVERIFY(q.isEmpty());
+        // 名词 + 三个过滤域各就各位
+        q = parseSearchQuery(QStringLiteral("报告 path:文档 ext:docx;pdf size:>1mb"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.nameTerms, QStringList{QStringLiteral("报告")});
+        QCOMPARE(q.pathTerms, QStringList{QStringLiteral("文档")});
+        QCOMPARE(q.exts.size(), 2);
+        QCOMPARE(q.size.minBytes, 1024 * 1024LL + 1); // 严格大于
+        QVERIFY(q.hasSizeFilter());
+        // 大小写不敏感的前缀 + 逗号分组 + 点号剥离
+        q = parseSearchQuery(QStringLiteral("EXT:.PNG,Jpg"));
+        QVERIFY(q.ok);
+        QVERIFY(q.nameTerms.isEmpty());
+        QCOMPARE(q.exts.size(), 2);
+        QVERIFY(q.exts.contains(QStringLiteral("png")));
+        QVERIFY(q.exts.contains(QStringLiteral("jpg")));
+        // 引号包空格（path:"program files"）
+        q = parseSearchQuery(QStringLiteral("path:\"program files\""));
+        QVERIFY(q.ok);
+        QCOMPARE(q.pathTerms, QStringList{QStringLiteral("program files")});
+        // 区间与单位变体
+        q = parseSearchQuery(QStringLiteral("size:1mb..10mb"));
+        QCOMPARE(q.size.minBytes, 1024 * 1024LL);
+        QCOMPARE(q.size.maxBytes, 10 * 1024 * 1024LL);
+        q = parseSearchQuery(QStringLiteral("size:<=2k"));
+        QCOMPARE(q.size.maxBytes, 2048LL);
+        QCOMPARE(q.size.minBytes, -1LL);
+        // 语法错：ok=false + 中文原因
+        q = parseSearchQuery(QStringLiteral("size:abc"));
+        QVERIFY(!q.ok);
+        QVERIFY(!q.error.isEmpty());
+        // 通配符词标记不特殊——通配与否在匹配阶段判（含 * ? 才走通配）
+        q = parseSearchQuery(QStringLiteral("*.jp?"));
+        QVERIFY(q.ok);
+        QCOMPARE(q.nameTerms.size(), 1);
+    }
+
+    // ---- T-093：索引增删/路径回溯/快照往返 ----
+    void search_index_persistence_roundtrip()
+    {
+        FileIndex idx;
+        // 根（frn5, parent 自身）+ 层级：5 → docs(100) → 报告.docx(101)/notes.txt(102)
+        idx.upsert(5, 5, QStringLiteral("."), FileIndexEntry::kAttrDirectory);
+        idx.upsert(100, 5, QStringLiteral("docs"), FileIndexEntry::kAttrDirectory);
+        idx.upsert(101, 100, QStringLiteral("报告.docx"), 0, 0);
+        idx.upsert(102, 100, QStringLiteral("notes.txt"), 0, 500);
+        idx.upsert(103, 5, QStringLiteral("Pic.JPG"), 0, 2048);
+        QCOMPARE(idx.count(), 5);
+
+        // 路径回溯：中文/大小写原样，卷前缀拼接
+        QCOMPARE(idx.pathFor(idx.indexOfFrn(101), QStringLiteral("Q:/")),
+                 QStringLiteral("Q:/docs/报告.docx"));
+        QCOMPARE(idx.pathFor(idx.indexOfFrn(103), QStringLiteral("Q:/")),
+                 QStringLiteral("Q:/Pic.JPG"));
+
+        // 折叠口径：查询用 foldLowerName，匹配走小写池
+        QCOMPARE(foldLowerName(QStringLiteral("Pic.JPG")), QStringLiteral("pic.jpg"));
+
+        // 覆盖插入（改名语义）：新名覆盖旧名，条目数不变
+        idx.upsert(102, 100, QStringLiteral("notes2.txt"), 0, 500);
+        QCOMPARE(idx.count(), 5);
+        QCOMPARE(idx.pathFor(idx.indexOfFrn(102), QStringLiteral("Q:/")),
+                 QStringLiteral("Q:/docs/notes2.txt"));
+        // 摘除：swap-with-last 不留悬垂
+        idx.removeByFrn(102);
+        QCOMPARE(idx.count(), 4);
+        QCOMPARE(idx.indexOfFrn(102), -1);
+
+        // 快照往返：卷签名 + 条目数 + 路径重建逐项一致
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString snap = dir.path() + QStringLiteral("/Q.idx");
+        QString err;
+        QVERIFY(idx.save(snap, QChar('Q'), 12345, 777, 999, &err));
+        FileIndex loaded;
+        QChar dl;
+        quint64 serial = 0, jid = 0, us = 0;
+        QVERIFY(loaded.load(snap, &dl, &serial, &jid, &us));
+        QCOMPARE(dl, QChar('Q'));
+        QCOMPARE(serial, quint64(12345));
+        QCOMPARE(jid, quint64(777));
+        QCOMPARE(us, quint64(999));
+        QCOMPARE(loaded.count(), idx.count());
+        QCOMPARE(loaded.pathFor(loaded.indexOfFrn(101), QStringLiteral("Q:/")),
+                 QStringLiteral("Q:/docs/报告.docx"));
+        // 校验失败路径：坏 magic / 尾部截断
+        QFile bad(snap + QStringLiteral(".bad"));
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write("XXXXXXXX", 8);
+        bad.close();
+        FileIndex badIdx;
+        QVERIFY(!badIdx.load(snap + QStringLiteral(".bad"), &dl, &serial, &jid, &us));
+        QFile trunc(snap + QStringLiteral(".trunc"));
+        QVERIFY(trunc.open(QIODevice::WriteOnly));
+        QFile src(snap);
+        QVERIFY(src.open(QIODevice::ReadOnly));
+        trunc.write(src.readAll().left(64)); // 只留头，条目缺失
+        src.close();
+        trunc.close();
+        QVERIFY(!badIdx.load(snap + QStringLiteral(".trunc"), &dl, &serial, &jid, &us));
+    }
+
+    // ---- T-093：纯查询执行（子串/通配/ext/path/size 双来源） ----
+    void search_file_index_matching()
+    {
+        FileIndex idx;
+        idx.upsert(5, 5, QStringLiteral("."), FileIndexEntry::kAttrDirectory);
+        idx.upsert(100, 5, QStringLiteral("docs"), FileIndexEntry::kAttrDirectory);
+        idx.upsert(101, 100, QStringLiteral("报告.docx"), 0, 0); // 尺寸未知 → 懒 stat
+        idx.upsert(102, 100, QStringLiteral("notes.txt"), 0, 500);
+        idx.upsert(103, 5, QStringLiteral("Pic.JPG"), 0, 2048);
+
+        // 名词子串（大小写不敏感）
+        SearchOutcome o = searchFileIndex(idx, QStringLiteral("Q:/"),
+                                          parseSearchQuery(QStringLiteral("报告")), 50, 100);
+        QCOMPARE(o.totalMatches, 1);
+        QCOMPARE(o.results.at(0).path, QStringLiteral("Q:/docs/报告.docx"));
+        QCOMPARE(o.results.at(0).name, QStringLiteral("报告.docx"));
+        // 英文大小写
+        o = searchFileIndex(idx, QStringLiteral("Q:/"), parseSearchQuery(QStringLiteral("PIC")), 50, 100);
+        QCOMPARE(o.totalMatches, 1);
+        // 通配符
+        o = searchFileIndex(idx, QStringLiteral("Q:/"), parseSearchQuery(QStringLiteral("*.jp?")), 50, 100);
+        QCOMPARE(o.totalMatches, 1);
+        // ext 过滤（含点与大小写变体已在 parse 层归一）
+        o = searchFileIndex(idx, QStringLiteral("Q:/"), parseSearchQuery(QStringLiteral("ext:jpg")), 50, 100);
+        QCOMPARE(o.totalMatches, 1);
+        QCOMPARE(o.results.at(0).name, QStringLiteral("Pic.JPG"));
+        // path + 名词 AND
+        o = searchFileIndex(idx, QStringLiteral("Q:/"),
+                            parseSearchQuery(QStringLiteral("path:docs txt")), 50, 100);
+        QCOMPARE(o.totalMatches, 1);
+        QCOMPARE(o.results.at(0).name, QStringLiteral("notes.txt"));
+        // size 过滤：自带尺寸直判（2048 > 1kb 入，500 不入）；未知尺寸 stat
+        // 兜底但盘上无此文件 → 0 不入。totalMatches 为 size 过滤前口径
+        //（SearchQuery.h 注释：避免对全量未知尺寸条目 stat），results 为过滤后
+        o = searchFileIndex(idx, QStringLiteral("Q:/"), parseSearchQuery(QStringLiteral("size:>1kb")), 50, 100);
+        QCOMPARE(o.totalMatches, 5);
+        QCOMPARE(o.results.size(), 1);
+        QCOMPARE(o.results.at(0).name, QStringLiteral("Pic.JPG"));
+        // 多词 AND：都不沾 → 0 命中
+        o = searchFileIndex(idx, QStringLiteral("Q:/"),
+                            parseSearchQuery(QStringLiteral("foo bar")), 50, 100);
+        QCOMPARE(o.totalMatches, 0);
+        QVERIFY(o.results.isEmpty());
+        // limit 截断：totalMatches 仍为全量命中数
+        o = searchFileIndex(idx, QStringLiteral("Q:/"), parseSearchQuery(QStringLiteral("o")), 1, 100);
+        QCOMPARE(o.totalMatches, 3); // docs/notes.txt/Pic.JPG 名内含 'o'
+        QCOMPARE(o.results.size(), 1);
+    }
+
+    // ---- T-093：MCP search_files 工具（校验 + 空快照 + 伪造快照） ----
+    void mcp_search_files_tool()
+    {
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        McpToolResult r;
+        // 入参校验：缺 query / query 全是过滤域外的空词 / size 语法错
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_search_files"), QJsonObject{}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_search_files"),
+                QJsonObject{{"query", QStringLiteral("size:abc")}}, &r));
+        QVERIFY(r.isError);
+        // 无快照：明确报错（提示先开主程序建索引），不静默空成功
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_search_files"),
+                QJsonObject{{"query", QStringLiteral("hello")}}, &r));
+        QVERIFY(r.isError);
+        QVERIFY(r.payload.value(QStringLiteral("error")).toString()
+                    .contains(QStringLiteral("索引")));
+        // 伪造『不存在卷 @』的快照：卷不可访问走 stale 返回 + notes 提示
+        const QString idxDir = dataDir.path() + QStringLiteral("/search-index");
+        QVERIFY(QDir().mkpath(idxDir));
+        FileIndex idx;
+        idx.upsert(5, 5, QStringLiteral("."), FileIndexEntry::kAttrDirectory);
+        idx.upsert(50, 5, QStringLiteral("hello.txt"), 0, 12);
+        QVERIFY(idx.save(idxDir + QStringLiteral("/@.idx"), QChar('@'), 1, 2, 3));
+        QVERIFY(poptools::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("poptools_search_files"),
+                QJsonObject{{"query", QStringLiteral("hello")}}, &r));
+        QVERIFY(!r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("returned")).toDouble(), 1.0);
+        QCOMPARE(r.payload.value(QStringLiteral("results")).toArray()
+                     .at(0).toObject().value(QStringLiteral("path")).toString(),
+                 QStringLiteral("@:/hello.txt"));
+        QVERIFY(!r.payload.value(QStringLiteral("notes")).toArray().isEmpty());
     }
 };
 

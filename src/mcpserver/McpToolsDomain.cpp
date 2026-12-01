@@ -4,18 +4,23 @@
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/TodoScheduler.h" // kMaxLeadMinutes 口径（clampRemindMinutes 注释）
-#include "core/translation/Translator.h"
+#include "core/search/SearchQuery.h"
+#include "core/search/SnapshotSearcher.h"
 #include "core/settings/Settings.h"
+#include "core/translation/Translator.h"
 
 #include <QDate>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QTime>
 #include <QTimer>
 
 #include <functional>
+#include <map>
+#include <memory>
 
 namespace poptools {
 
@@ -181,7 +186,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         };
 
         QVector<DomainToolEntry> reg;
-        reg.reserve(23); // 18（T-082 域工具）+ 5（T-088 代办域）
+        reg.reserve(24); // 18（T-082 域工具）+ 5（T-088 代办域）+ 1（T-093 全盘秒搜）
 
         // ---- 日历域 ----
         QJsonObject tasksGetProps;
@@ -932,6 +937,75 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                                                  {"scanned_labels", double(scanned)},
                                                  {"hits", hits}},
                                      false};
+                return true;
+            }));
+
+        // ---- 全盘秒搜域（T-093：主进程维护索引并落盘快照，本进程经
+        //      SnapshotSearcher 惰性加载快照 + 沿 USN 游标追增量后纯内存查询；
+        //      两进程各读各的 USN 日志互不干扰，主线程事件循环零阻塞遍历） ----
+        QJsonObject fileSearchProps;
+        fileSearchProps.insert(QStringLiteral("query"), strProp(QStringLiteral(
+            "搜索词。语法：关键词（文件名子串，多词 AND，支持 * ? 通配符，大小写"
+            "不敏感） [path:目录词] [ext:后缀1;后缀2] [size:>10mb|<1gb|1mb..10mb]")));
+        fileSearchProps.insert(QStringLiteral("limit"),
+                               intProp(QStringLiteral("可选 返回上限，默认 50，最大 200")));
+        reg.append(makeTool(
+            QStringLiteral("poptools_search_files"),
+            QStringLiteral("全盘文件秒搜（NTFS USN 索引）：按文件名找任意文件。"
+                           "「XX 文件在哪/找一下我那个 PPT」类请求用它，命中后拿"
+                           "返回的 path 直接打开/读取。仅覆盖 NTFS 本地固定盘。"),
+            objectSchema(fileSearchProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                const QString query = args.value(QStringLiteral("query")).toString().trimmed();
+                if (query.isEmpty()) {
+                    *out = McpToolResult{err(QStringLiteral("query 必填")), true};
+                    return true;
+                }
+                // QJsonValue::toInt 非数字返 0：借 0 值回退默认 50（上限 200）
+                int limit = args.value(QStringLiteral("limit")).toInt();
+                if (limit <= 0)
+                    limit = 50;
+                limit = qMin(limit, 200);
+                const SearchQuery q = parseSearchQuery(query);
+                if (!q.ok) {
+                    *out = McpToolResult{err(q.error), true};
+                    return true;
+                }
+                if (q.isEmpty()) {
+                    *out = McpToolResult{err(QStringLiteral("query 无有效搜索词")), true};
+                    return true;
+                }
+                // dataRoot → 查询器进程内复用（快照缓存惰性加载；不同 dataRoot
+                // 各建各的实例，单测互不串扰）。std::map 非 QHash：unique_ptr
+                // move-only，QHash 节点要求值可拷贝
+                static std::map<QString, std::unique_ptr<SnapshotSearcher>> s_searchers;
+                auto &searcher = s_searchers[dataRoot];
+                if (!searcher)
+                    searcher = std::make_unique<SnapshotSearcher>(
+                        dataRoot + QStringLiteral("/search-index"));
+                const SnapshotSearchOutcome res = searcher->search(q, limit);
+                if (!res.ok) {
+                    *out = McpToolResult{err(res.error), true};
+                    return true;
+                }
+                QJsonArray results;
+                for (const FileSearchResult &r : res.results) {
+                    results.append(QJsonObject{{"name", r.name},
+                                               {"path", r.path},
+                                               {"is_dir", r.isDir}});
+                }
+                QJsonArray notes;
+                for (const QString &n : res.notes)
+                    notes.append(n);
+                QJsonObject payload{{"ok", true},
+                                    {"query", query},
+                                    {"total_matches", double(res.totalMatches)},
+                                    {"returned", double(results.size())},
+                                    {"elapsed_ms", double(res.elapsedMs)},
+                                    {"results", results}};
+                if (!notes.isEmpty())
+                    payload.insert(QStringLiteral("notes"), notes);
+                *out = McpToolResult{payload, false};
                 return true;
             }));
 

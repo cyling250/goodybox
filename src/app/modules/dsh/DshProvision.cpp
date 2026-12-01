@@ -3,6 +3,7 @@
 #include "core/calendar/CalendarSettings.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
+#include "core/update/DshDesktopSetupService.h" // dshDesktopExePath（安装位口径共用）
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -11,8 +12,10 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QThread>
 #include <QTime>
 #include <QStringList>
 #include <QUuid>
@@ -485,6 +488,154 @@ bool DshProvision::dshDesktopRunning()
     return running;
 #else
     return false;
+#endif
+}
+
+// ---- T-093 批注：安装位严判检测与退出连带收口（实现见 DshProvision.h 注释）----
+
+#ifdef Q_OS_WIN
+namespace {
+
+// 同名映像的全部 PID（tlhelp32 一次性）
+QVector<quint32> pidsOfImage(const QString &imageName)
+{
+    QVector<quint32> pids;
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return pids;
+    PROCESSENTRY32W entry;
+    entry.dwSize = sizeof(entry);
+    if (Process32FirstW(snap, &entry)) {
+        do {
+            if (QString::fromWCharArray(entry.szExeFile).compare(imageName,
+                                                                 Qt::CaseInsensitive)
+                == 0)
+                pids.append(entry.th32ProcessID);
+        } while (Process32NextW(snap, &entry));
+    }
+    CloseHandle(snap);
+    return pids;
+}
+
+// 进程可执行文件完整路径（读不到 = 空串；宁漏勿错杀的调用方自行跳过）
+QString processImagePath(quint32 pid)
+{
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h || h == INVALID_HANDLE_VALUE)
+        return QString();
+    WCHAR path[MAX_PATH] = {};
+    DWORD len = MAX_PATH;
+    QString out;
+    if (QueryFullProcessImageNameW(h, 0, path, &len))
+        out = QString::fromWCharArray(path);
+    CloseHandle(h);
+    return out;
+}
+
+// 安装位严判 PID：映像名匹配且完整路径 == expectedPath（正反斜杠归一后比对）
+QVector<quint32> pidsOfImageAtPath(const QString &imageName, const QString &expectedPath)
+{
+    const QString expect = QDir::fromNativeSeparators(expectedPath);
+    QVector<quint32> hit;
+    const QVector<quint32> all = pidsOfImage(imageName);
+    for (quint32 pid : all) {
+        const QString path = processImagePath(pid);
+        if (!path.isEmpty()
+            && QDir::fromNativeSeparators(path).compare(expect, Qt::CaseInsensitive) == 0)
+            hit.append(pid);
+    }
+    return hit;
+}
+
+// 命令行含指定子串的 PID（node 无窗口无路径可比对，按命令行认亲——P-075
+// 「杀不死子进程=有母体在 respawn」的镜像应用：先认出母体）。WMI 经
+// PowerShell 一次性查询，退出路径调用秒级可接受
+QVector<quint32> pidsOfImageWithCmdline(const QString &imageName, const QString &cmdSubstr)
+{
+    QVector<quint32> pids;
+    QProcess proc;
+    proc.start(QStringLiteral("powershell.exe"),
+               {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                QStringLiteral("Get-CimInstance Win32_Process | "
+                               "Where-Object { $_.Name -eq 'node.exe' } | "
+                               "ForEach-Object { \"$($_.ProcessId)|$($_.Name)|"
+                               "$($_.CommandLine)\" }")});
+    if (!proc.waitForFinished(8000))
+        return pids;
+    const QString expect = QDir::fromNativeSeparators(cmdSubstr);
+    const QStringList lines =
+        QString::fromUtf8(proc.readAllStandardOutput())
+            .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString &lineRaw : lines) {
+        const QStringList seg = lineRaw.trimmed().split(QLatin1Char('|'));
+        if (seg.size() < 3)
+            continue;
+        bool numOk = false;
+        const quint32 pid = seg.at(0).toUInt(&numOk);
+        if (!numOk || seg.at(1).compare(imageName, Qt::CaseInsensitive) != 0)
+            continue;
+        if (QDir::fromNativeSeparators(seg.mid(2).join(QLatin1Char('|')))
+                .contains(expect, Qt::CaseInsensitive))
+            pids.append(pid);
+    }
+    return pids;
+}
+
+} // namespace
+#endif
+
+// 我们安装位的桌面端是否在跑（路径严判；任意同名实例不算——口径见头文件）
+bool DshProvision::ourDesktopRunning()
+{
+#ifdef Q_OS_WIN
+    const QString exe = dshDesktopExePath(
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+    return !pidsOfImageAtPath(QStringLiteral("DeepSeek Harness.exe"), exe).isEmpty();
+#else
+    return false;
+#endif
+}
+
+// 退出我们安装位的桌面端 + 连带收口（taskkill 优雅 → 宽限轮询 → /F；
+// node/mcp-server 按引用关系认亲，只杀自家的——口径见头文件注释）
+void DshProvision::shutdownOurDesktop(const QString &mcpServerPath)
+{
+#ifdef Q_OS_WIN
+    const QString harness = QStringLiteral("DeepSeek Harness.exe");
+    auto killPids = [](const QVector<quint32> &pids, bool force) {
+        for (quint32 pid : pids) {
+            QStringList args { QStringLiteral("/PID"), QString::number(pid) };
+            if (force)
+                args << QStringLiteral("/F");
+            QProcess::startDetached(QStringLiteral("taskkill"), args);
+        }
+    };
+
+    // 1) 桌面端：优雅（WM_CLOSE，Electron 收窗即退则体面收场）→ 宽限轮询 →
+    //    残存者 /F。总时长钳在 ~2.5s（应用退出路径不宜拖沓）
+    QVector<quint32> pids = pidsOfImageAtPath(harness, dshDesktopExePath(
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)));
+    if (!pids.isEmpty()) {
+        killPids(pids, false);
+        for (int waited = 0; waited < 2000; waited += 200) {
+            QThread::msleep(200);
+            if (pidsOfImageAtPath(harness, dshDesktopExePath(
+                    QStandardPaths::writableLocation(
+                        QStandardPaths::GenericDataLocation))).isEmpty()) {
+                pids.clear();
+                break;
+            }
+        }
+        if (!pids.isEmpty())
+            killPids(pids, true);
+    }
+    // 2) node 残留（命令行引用我们 mcp-server 的才是自家复活母体，P-075）
+    killPids(pidsOfImageWithCmdline(QStringLiteral("node.exe"), mcpServerPath), true);
+    // 3) 我们的 mcp-server 本体收口
+    killPids(pidsOfImageAtPath(QStringLiteral("goodybox_mcp_server.exe"), mcpServerPath),
+             true);
+#else
+    Q_UNUSED(mcpServerPath);
 #endif
 }
 

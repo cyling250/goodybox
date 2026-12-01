@@ -21,7 +21,10 @@ namespace poptools {
 //     60s 看门狗断活补拉（三条托管定时任务的执行宿主是桌面端，不在则
 //     任务全部停摆；开关 dsh/desktopKeepAlive 默认开）。注意与预置链的
 //     配合：init 先 ensureDesktopIntegration（桌面端不在跑时同步 schedule）
-//     再延迟拉起，首启顺序天然正确
+//     再延迟拉起，首启顺序天然正确。T-093 批注（2026-12-01）：看门狗只认
+//     我们安装位的实例（用户自装的同名 Harness 不算在跑）；GoodyBox 退出
+//     时连带退出我们安装位的桌面端与 mcp-server（shutdown 连带收口，
+//     用户自装的另一份不碰）
 //
 // 「删球留热键」裁决（用户 2026-11-30）：DshFloatingBall/呼吸光效/MCP
 // 心跳消费整体退役（热键由 Ctrl+Alt+G 收简为 Ctrl+G）；mcp.heartbeat

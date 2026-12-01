@@ -33,6 +33,7 @@ public:
     static QString digestDir();   // dataRoot()/dsh（日报/月报与 dsh 预置标记）
     static QString dshSetupDir(); // dataRoot()/dsh-setup（桌面端安装下载缓存）
     static QString probeDir();    // dataRoot()/probe（主线程探针日志）
+    static QString searchIndexDir(); // dataRoot()/search-index（T-093 全盘秒搜索引快照）
 
     // 单层 env 口径（历史原值，收口不改值）：LOCALAPPDATA 缺失回退家目录
     static QString calendarDir(); // %LOCALAPPDATA%/PopTools/calendar

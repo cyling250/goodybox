@@ -35,6 +35,8 @@ QString Paths::dshSetupDir() { return dataRoot() + QStringLiteral("/dsh-setup");
 
 QString Paths::probeDir() { return dataRoot() + QStringLiteral("/probe"); }
 
+QString Paths::searchIndexDir() { return dataRoot() + QStringLiteral("/search-index"); }
+
 QString Paths::calendarDir()
 {
     // absolutePath() 归一正斜杠——与 CalendarSettings::dataDir() 历史

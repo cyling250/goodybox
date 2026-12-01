@@ -120,7 +120,9 @@ void DshModule::init(AppServices &services)
     ensureDigestWatcher();
 }
 
-// 退出前收口：能力槽撤销防悬垂
+// 退出前收口：能力槽撤销防悬垂；连带退出我们安装位的桌面端（T-093 批注，
+// 2026-12-01 用户指示）。保活看门狗已停表且随本进程消亡——退出后不会有任何
+// 机制复活桌面端；用户自装/另开的同名 Harness 不动（按安装位路径认亲）
 void DshModule::shutdown()
 {
     if (m_keepAliveTimer) {
@@ -132,6 +134,8 @@ void DshModule::shutdown()
         m_services->dshSyncTodoAutoManage = nullptr; // T-089
         m_services->dshSetDesktopKeepAlive = nullptr; // T-089 批注
     }
+    DshProvision::shutdownOurDesktop(QCoreApplication::applicationDirPath()
+                                     + QStringLiteral("/goodybox_mcp_server.exe"));
 }
 
 // ---- 桌面端保活看门狗（T-089 批注，2026-11-30 用户拍板「随启动拉起+看门狗」）----
@@ -140,8 +144,10 @@ void DshModule::keepDesktopAlive()
 {
     if (!Settings::instance().dshDesktopKeepAlive())
         return;
-    if (DshProvision::dshDesktopRunning())
-        return; // 在跑：无事（进程检测 tlhelp32 快照，毫秒级）
+    // 只认我们安装位的实例（T-093 批注）：用户自装/另开的同名 Harness 不算
+    // 在跑——否则看门狗误判已启动而跳过拉起，托管任务全停摆
+    if (DshProvision::ourDesktopRunning())
+        return; // 在跑：无事（进程快照 + 安装位路径比对，毫秒级）
     const QString exe = dshDesktopExe();
     if (exe.isEmpty() || !QFileInfo::exists(exe))
         return; // 未安装：静默跳过——绝不弹安装向导（防开机骚扰）

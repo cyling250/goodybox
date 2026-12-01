@@ -78,8 +78,25 @@ public:
     //（dsh-schedule.seeded / dsh-schedule.monthly.seeded）落 digestDir
     static void ensureScheduledTasksOnDisk(bool todoAutoManage);
     // 桌面端进程快照检测（tlhelp32 毫秒级一次性；T-089 批注保活看门狗复用，
-    // 原匿名实现公开化）。进程名固定 "DeepSeek Harness.exe"
+    // 原匿名实现公开化）。进程名固定 "DeepSeek Harness.exe"。
+    // 口径 = 任意同名实例（预置写入的运行中跳过语义：别人的桌面端共享同一
+    // ~/.dsh，同样不该被外部改写）
     static bool dshDesktopRunning();
+
+    // ---- T-093 批注（2026-12-01 用户指示）：GoodyBox 退出时连带退出我们
+    //      安装位的桌面端；保活看门狗只认自家安装位实例 ----
+
+    // 我们安装位的桌面端是否在跑：dshDesktopRunning 的安装位严判版（保活看
+    // 门狗专用——用户自装/另开的同名 Harness 不算数，防「误判已启动而跳过
+    // 拉起」致托管任务停摆）
+    static bool ourDesktopRunning();
+    // 退出我们安装位的桌面端（taskkill 优雅 → 宽限轮询 → /F 只认安装位
+    // 路径），连带收口引用我们 mcp-server 的 node 残留与 mcp-server 本体
+    //（P-075 教训镜像版：不杀复活母体，杀 server 也是白杀）。
+    // mcpServerPath：与 GoodyBox 同目录的 goodybox_mcp_server.exe 完整路径。
+    // 供 DshModule::shutdown 在应用退出路径调用（保活定时器已停，退出后
+    // 不会有任何机制复活桌面端）
+    static void shutdownOurDesktop(const QString &mcpServerPath);
 
     // ---- 模板常量出口（D4：全部模板收进本类，禁再散布）----
 
