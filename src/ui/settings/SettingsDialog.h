@@ -105,8 +105,9 @@ private:
     QSpinBox *m_monIdleSpin = nullptr;
     QSpinBox *m_monRetentionSpin = nullptr;
 
-    // DeepSeek Harness：模型/API/权限/总结时刻等已随 dsh 常驻服务交由
-    // dsh 自身设置页管理，此处只留打开入口（悬浮球开关随球退役）
+    // 智能体页（T-108 整页重写）：GAH 管家为主键区（开关+状态行，模型/key
+    // 统一跟随翻译页配置——用户决议）；传统 DSH 管线收纳为过渡子区块
+    ToggleSwitch *m_gahKeepAliveSwitch = nullptr; // GAH 管家随 GoodyBox 常驻（gah/keepAlive，自有持久化不经 commit）
     ToggleSwitch *m_dshTodoSwitch = nullptr;    // 待办自动管理（T-089，自有持久化不经 commit）
     ToggleSwitch *m_dshKeepAliveSwitch = nullptr; // 桌面端随 GoodyBox 常驻（T-089 批注，同上）
 

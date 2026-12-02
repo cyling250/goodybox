@@ -101,7 +101,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->addItem(QStringLiteral("截图与贴图"));
     m_nav->addItem(QStringLiteral("翻译"));
     m_nav->addItem(QStringLiteral("活动监控"));
-    m_nav->addItem(QStringLiteral("DeepSeek Harness"));
+    m_nav->addItem(QStringLiteral("智能体"));
     m_nav->addItem(QStringLiteral("桌面日历"));
 
     m_pages = new QStackedWidget(this);
@@ -616,7 +616,7 @@ QWidget *SettingsDialog::buildTranslatePage()
     apiGroup->addCard(urlCard);
 
     auto *keyCard = new SettingCard(QStringLiteral("API Key"),
-                                    QStringLiteral("全局唯一：翻译 / 划词 / 截图翻译共用（默认 DeepSeek 官方端点）；只存本机 GoodyBox.ini，不入仓库"), page);
+                                    QStringLiteral("全局唯一：翻译 / 划词 / 截图翻译 / GAH 智能体管家共用（默认 DeepSeek 官方端点）；只存本机 GoodyBox.ini，不入仓库"), page);
     m_keyEdit = new QLineEdit(Settings::instance().apiKey(), keyCard);
     m_keyEdit->setEchoMode(QLineEdit::Password);
     m_keyEdit->setPlaceholderText("sk-xxxxxxxxxxxxxxxx");
@@ -782,16 +782,63 @@ QWidget *SettingsDialog::buildMonitorPage()
     return page;
 }
 
-// DeepSeek Harness页（T-074 改造）：对话/模型/权限/总结已整体交由 dsh 常驻服务
-//（其设置在 dsh 界面自身的管理页），此处只留打开入口（悬浮球开关随球退役）
+// 智能体页（T-108 整页重写）：GAH 管家为主键区（自研侧车 gah/——总开关与
+// 运行状态行；模型与 API Key 统一跟随「翻译」页配置，用户决议「翻译=GAH
+// 同源」，故本页无凭据项）；传统 DSH 管线（三件套还在役）收纳为过渡子区
+// 块，M3 退役决策后整组摘除
 QWidget *SettingsDialog::buildGoodyPage()
 {
-    auto *page = newPage(QStringLiteral("DeepSeek Harness"));
+    auto *page = newPage(QStringLiteral("智能体"));
     auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
     Q_ASSERT(lay);
 
-    // ---- 对话窗（T-069b 菜单精简：托盘「DeepSeek Harness」的等价入口） ----
-    auto *openGroup = new SettingCardGroup(QStringLiteral("对话窗"), page);
+    // ---- GAH 管家（主）----
+    auto *gahGroup = new SettingCardGroup(QStringLiteral("GAH 管家（自研侧车）"), page);
+    lay->addWidget(gahGroup);
+
+    // 总开关（自有持久化路径不经 commitSettings，与 DSH 常驻开关同款）：
+    // 开=启看门狗并立即保活一拍；关=停看门狗并收口侧车
+    auto *gahKeepCard = new SettingCard(
+        QStringLiteral("GAH 管家随 GoodyBox 常驻"),
+        QStringLiteral("自研 always-on 智能体：事件唤醒工作，启动即后台拉起、"
+                       "每分钟检查自动拉回；模型与 API Key 统一跟随「翻译」页"
+                       "配置。关闭即停看门狗并收口侧车"), page);
+    m_gahKeepAliveSwitch = new ToggleSwitch(gahKeepCard);
+    m_gahKeepAliveSwitch->setChecked(Settings::instance().gahKeepAlive());
+    connect(m_gahKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
+        Settings::instance().setGahKeepAlive(on);
+        if (m_services && m_services->gahSetKeepAlive)
+            m_services->gahSetKeepAlive(on);
+    });
+    gahKeepCard->setTrailingWidget(m_gahKeepAliveSwitch);
+    gahGroup->addCard(gahKeepCard);
+
+    // 运行状态行（搜索页索引状态同型：进程内枚举拼装字符串，1s 轮询代价可忽略）
+    auto *gahStatusCard = new SettingCard(
+        QStringLiteral("运行状态"),
+        QStringLiteral("侧车进程与网关握手状态"), page);
+    auto *gahStatusLabel = new QLabel(gahStatusCard);
+    gahStatusLabel->setObjectName("settingsHint");
+    auto refreshGahStatus = [this, gahStatusLabel] {
+        if (m_services && m_services->gahEngineStatus)
+            gahStatusLabel->setText(m_services->gahEngineStatus());
+    };
+    refreshGahStatus();
+    auto *gahStatusTimer = new QTimer(gahStatusCard);
+    connect(gahStatusTimer, &QTimer::timeout, gahStatusCard, refreshGahStatus);
+    gahStatusTimer->start(1000);
+    gahStatusCard->setTrailingWidget(gahStatusLabel);
+    gahGroup->addCard(gahStatusCard);
+
+    // 对话入口占位（M2 三视图 UI 就绪后开放，届时唤起入口一并切换）
+    auto *gahEntryCard = new SettingCard(
+        QStringLiteral("对话入口"),
+        QStringLiteral("GAH 三视图 UI（对话 / 动态 / 任务）随 M2 交互闭环开放，"
+                       "届时唤起入口一并切换"), page);
+    gahGroup->addCard(gahEntryCard);
+
+    // ---- 传统 DSH 管线（过渡期）：打开入口 + 自动化任务两开关，原样收纳 ----
+    auto *openGroup = new SettingCardGroup(QStringLiteral("传统 DSH 管线（退役前过渡）"), page);
     lay->addWidget(openGroup);
     auto *openCard = new SettingCard(
         QStringLiteral("打开 DeepSeek Harness（网页版）"),
@@ -805,11 +852,9 @@ QWidget *SettingsDialog::buildGoodyPage()
     openCard->setTrailingWidget(openBtn);
     openGroup->addCard(openCard);
 
-    // ---- 自动化任务（T-089）：待办自动管理。自有持久化路径不经
-    // commitSettings（与开机启动按钮同款）——切换即写 ini 并同步 dsh
-    // 托管 schedule（开=注入每小时任务、关=移除；桌面端在跑时推迟下次启动）
-    auto *autoGroup = new SettingCardGroup(QStringLiteral("自动化任务"), page);
-    lay->addWidget(autoGroup);
+    // 待办自动管理（T-089）：自有持久化路径不经 commitSettings（与开机启动
+    // 按钮同款）——切换即写 ini 并同步 dsh 托管 schedule（开=注入每小时任务、
+    // 关=移除；桌面端在跑时推迟下次启动）
     auto *todoCard = new SettingCard(
         QStringLiteral("待办自动管理"),
         QStringLiteral("AI 每小时从活动与记录中推断待办线索，自动增删改查桌面日历代办"
@@ -823,7 +868,7 @@ QWidget *SettingsDialog::buildGoodyPage()
             m_services->dshSyncTodoAutoManage();
     });
     todoCard->setTrailingWidget(m_dshTodoSwitch);
-    autoGroup->addCard(todoCard);
+    openGroup->addCard(todoCard);
 
     // DSH 保活（T-089 批注，用户拍板"随启动拉起+看门狗"；T-104 宿主换网页版）：
     // 三条托管定时任务的执行宿主是 DSH 进程——保活是它们的可靠性前提。
@@ -842,11 +887,12 @@ QWidget *SettingsDialog::buildGoodyPage()
             m_services->dshSetDesktopKeepAlive(on);
     });
     keepCard->setTrailingWidget(m_dshKeepAliveSwitch);
-    autoGroup->addCard(keepCard);
+    openGroup->addCard(keepCard);
 
     lay->addWidget(makeHint(QStringLiteral(
-        "后台服务随 GoodyBox 常驻运行：关闭管家窗口只是回到托盘，"
-        "定时任务与在途回答不会中断。")));
+        "GAH 管家与 DSH 并存运行、互不触碰（独立家目录）；关闭管家窗口只是"
+        "回到托盘，定时任务与在途回答不会中断。DSH 传统管线随 GAH 验收"
+        "（A1~A6）后退役。")));
     lay->addStretch();
     return page;
 }

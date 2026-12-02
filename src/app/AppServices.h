@@ -73,6 +73,13 @@ public:
     std::function<void()> dshSyncTodoAutoManage;
     // T-089 批注：设置页「桌面端随 GoodyBox 常驻」开关切换后启停保活看门狗
     //（开=启动周期检测并立即保活一拍，关=停止）
+
+    // ---- 贡献点：GAH 智能体（GahModule 发布；设置页消费，T-108） ----
+    // 「GAH 管家随 GoodyBox 常驻」开关切换：开=启看门狗并立即保活一拍；
+    // 关=停看门狗并收口侧车（自研 agent 不在跑即完全停摆，无手动唤起面）
+    std::function<void(bool)> gahSetKeepAlive;
+    // 运行状态行（设置页 1s 轮询读取；进程内枚举/字符串拼装，代价可忽略）
+    std::function<QString()> gahEngineStatus;
     std::function<void(bool)> dshSetDesktopKeepAlive;
 
     // ---- 贡献点：收纳盒（BoxModule 发布；设置页消费，T-069b 菜单精简） ----

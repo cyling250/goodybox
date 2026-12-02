@@ -429,6 +429,18 @@ void Settings::setDshDesktopKeepAlive(bool on)
     syncChecked();
 }
 
+bool Settings::gahKeepAlive() const
+{
+    // 默认开（T-108：GAH 管家随 GoodyBox 常驻，看门狗自动补拉）
+    return m_s.value("gah/keepAlive", true).toBool();
+}
+
+void Settings::setGahKeepAlive(bool on)
+{
+    m_s.setValue("gah/keepAlive", on);
+    syncChecked();
+}
+
 // T-074 M2.5：MCP 服务器进程改写 ini 后触发（ExternalSyncWatcher → dirty 文件）。
 // QSettings 的 sync 会把磁盘上的外部变更合并进本实例，随后各 getter 读到新值
 void Settings::syncExternal()

@@ -125,6 +125,11 @@ public:
     // 桌面端不在则任务全部停摆，保活是它们的可靠性前提
     bool dshDesktopKeepAlive() const;
     void setDshDesktopKeepAlive(bool on);
+    // GAH 管家保活（T-108，默认开）：自研智能体侧车 gah/ 的看门狗总开关
+    //（拉起/stdout 捕获/60s 断活补拉）；关=停看门狗并收口侧车。模型与
+    // key 不设独立页——统一跟随 translate/ 系配置（翻译=GAH 同源，用户决议）
+    bool gahKeepAlive() const;
+    void setGahKeepAlive(bool on);
 
     // ---- 更新自查 ----
     // 用户选择"跳过此版本"的 Release 版本号（如 "v0.5.0"）；启动自动检查时

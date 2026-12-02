@@ -103,6 +103,31 @@ void GahModule::init(AppServices &services)
     m_probeWakePending =
         qEnvironmentVariable("GOODYBOX_PROBE") == QStringLiteral("1");
 
+    // 设置页双槽（T-108 整页重写）：总开关（开=启看门狗并立即保活一拍；
+    // 关=停看门狗并收口侧车——GAH 无手动唤起面，关停即完全停摆）与
+    // 状态行（1s 轮询读，进程内枚举拼装毫秒级）
+    services.gahSetKeepAlive = [this](bool on) {
+        if (!m_keepAliveTimer)
+            return;
+        if (on) {
+            m_keepAliveTimer->start();
+            keepAlive();
+        } else {
+            m_keepAliveTimer->stop();
+            shutdownSidecar();
+        }
+    };
+    services.gahEngineStatus = [this]() -> QString {
+        if (m_gah && m_gah->state() != QProcess::NotRunning) {
+            return m_gatewayUrl.isEmpty()
+                       ? QStringLiteral("启动中 · 等待网关握手")
+                       : QStringLiteral("运行中 · 网关已就绪");
+        }
+        return Settings::instance().gahKeepAlive()
+                   ? QStringLiteral("未运行 · 看门狗待拉起")
+                   : QStringLiteral("已停用");
+    };
+
     // 保活看门狗（照 DshModule T-089 批注沿袭）：init 只装配（红线 6），
     // 3s 后首拍拉起，60s 周期断活补拉。回调=进程快照毫秒级
     if (!m_keepAliveTimer) {
@@ -110,8 +135,10 @@ void GahModule::init(AppServices &services)
         m_keepAliveTimer->setInterval(60000);
         connect(m_keepAliveTimer, &QTimer::timeout, this, [this] { keepAlive(); });
     }
-    m_keepAliveTimer->start();
-    QTimer::singleShot(3000, this, [this] { keepAlive(); });
+    if (Settings::instance().gahKeepAlive()) {
+        m_keepAliveTimer->start();
+        QTimer::singleShot(3000, this, [this] { keepAlive(); });
+    }
 }
 
 void GahModule::shutdown()
@@ -120,12 +147,23 @@ void GahModule::shutdown()
         m_keepAliveTimer->stop(); // parent=this，本体随模块析构
         m_keepAliveTimer = nullptr;
     }
-    // 连带收口自家 sidecar：JSONL 追加式存储强杀安全（对齐 DSH 口径）；
-    // 退出后无看门狗，不会有机制复活 GAH
+    shutdownSidecar();
+}
+
+// 连带收口自家 sidecar：JSONL 追加式存储强杀安全（对齐 DSH 口径）；撤销
+// 设置页双槽防悬垂。退出路径与总开关关停共用；退出后无看门狗，不会有
+// 机制复活 GAH
+void GahModule::shutdownSidecar()
+{
+    if (m_services) {
+        m_services->gahSetKeepAlive = nullptr;
+        m_services->gahEngineStatus = nullptr;
+    }
     if (m_gah && m_gah->state() != QProcess::NotRunning) {
         m_gah->kill();
         m_gah->waitForFinished(3000);
     }
+    m_gatewayUrl.clear();
 }
 
 // ---- sidecar 拉起与保活看门狗 ----
@@ -214,6 +252,8 @@ void GahModule::ensureGah()
 
 void GahModule::keepAlive()
 {
+    if (!Settings::instance().gahKeepAlive())
+        return; // 总开关关停：看门狗已停表，此处双保险（DshModule 同口径）
     ensureGah();
 }
 
