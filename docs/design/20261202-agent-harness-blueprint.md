@@ -1,6 +1,6 @@
 # GoodyBox 自研智能体蓝图（GAH：GoodyBox Agent Harness）
 
-> 状态：v1 待用户批准动工 · 2026-12-02 16:0x · Agent_20261202122000
+> 状态：**已批准动工 · M0 行走骨架完成（2026-12-02，T-108，commit a6e7575+3b7b260，M0 验收演示通过；进度与待办见 handover 当前任务块）** · 2026-12-02 16:0x · Agent_20261202122000
 > 路线裁决（用户批注+三问三答）：**A 自研 harness**；甩掉 DSH 的插件/工作区/自动任务，保留其内核语义为参照；DSH 过渡期原样保留可回退，验收达标再切换。
 > 交互模型（用户核心之问「Always-on Agent 该如何与用户对话」的答案）：**一个智能体、一条事件流、三个视图**——见 §2。
 > 前序文档：[20261202-always-on-refactor-plan.md](20261202-always-on-refactor-plan.md)（整装 DSH 路线，被本蓝图取代，其 GoodyBox 侧骨架设计与验收 A1~A6 继续有效）；[requirements/20261202-personal-agent.md](../../requirements/20261202-personal-agent.md)（六决议 D1~D6 全部存活）。
