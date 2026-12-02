@@ -11,6 +11,9 @@ cmake-build-*/
 __pycache__/
 *.pyc
 
+# ===== Node 依赖（gah 包等） =====
+node_modules/
+
 # ===== 实验/一次性脚本与中间产物（不推送） =====
 temp_scripts/
 

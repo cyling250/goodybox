@@ -1,0 +1,336 @@
+#include "GahModule.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h> // 孤儿判定：OpenProcess / GetExitCodeProcess
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+
+#include "../AppServices.h"
+#include "core/paths/Paths.h"
+#include "core/settings/Settings.h"
+
+namespace goodybox {
+
+namespace {
+
+// pid 存活判定（孤儿收口用）：OpenProcess + 退出码探查，毫秒级
+bool pidAlive(qint64 pid)
+{
+#ifdef Q_OS_WIN
+    const HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                   static_cast<DWORD>(pid));
+    if (!h)
+        return false;
+    DWORD code = 0;
+    const bool alive =
+        !::GetExitCodeProcess(h, &code) || code == STILL_ACTIVE;
+    ::CloseHandle(h);
+    return alive;
+#else
+    Q_UNUSED(pid);
+    return false;
+#endif
+}
+
+// sidecar stdout 里的网关地址行（src/main.ts：gah gateway: http://127.0.0.1:
+// <port>/?token=<token>）；token 每次启动随机，裸路径 401，必须整串捕获
+const QRegularExpression kGatewayUrlRegex(
+    QStringLiteral("gah gateway: (https?://127\\.0\\.0\\.1:\\d+/\\?token=\\S+)"));
+
+// GAH 源根（src/main.ts 所在包）：①GOODYBOX_GAH_ROOT 覆盖 ②开发树
+//（exe 在 build/Release，上三级=仓库根 /gah）③同目录 /gah（打包位预留）
+QString gahSourceRoot()
+{
+    const QString overrideRoot = qEnvironmentVariable("GOODYBOX_GAH_ROOT");
+    if (!overrideRoot.isEmpty())
+        return overrideRoot;
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates{
+        QDir::cleanPath(appDir + QStringLiteral("/../../..") + QStringLiteral("/gah")),
+        appDir + QStringLiteral("/gah"),
+    };
+    for (const QString &candidate : candidates) {
+        if (QFileInfo::exists(candidate + QStringLiteral("/src/main.ts")))
+            return candidate;
+    }
+    return {};
+}
+
+// node 解析：M0 用系统 PATH 的 node（须 Node ≥24 原生跑 TS）。**刻意不用
+// tools/node**——DshProvision::dshWebRunning 以 tools node 全路径快照判 DSH
+// 在跑，GAH 若共用同一 node 会被误判成「DSH 在跑」而跳过补拉（跨模块污染）。
+// GOODYBOX_GAH_NODE 可覆盖；独立 node 副本随 M3 打包分发落地
+QString gahNodeExe()
+{
+    const QString overrideNode = qEnvironmentVariable("GOODYBOX_GAH_NODE");
+    if (!overrideNode.isEmpty())
+        return overrideNode;
+    return QStringLiteral("node");
+}
+
+} // namespace
+
+GahModule::GahModule(QObject *parent)
+    : QObject(parent)
+{
+}
+
+void GahModule::init(AppServices &services)
+{
+    m_services = &services;
+
+    // 探针自检（诊断探针门控口径同 MainWindow）：仅 GOODYBOX_PROBE=1 时，
+    // 网关就绪后自动 wake 一声并轮询回复——M0 验收演示路径，常态零打扰
+    m_probeWakePending =
+        qEnvironmentVariable("GOODYBOX_PROBE") == QStringLiteral("1");
+
+    // 保活看门狗（照 DshModule T-089 批注沿袭）：init 只装配（红线 6），
+    // 3s 后首拍拉起，60s 周期断活补拉。回调=进程快照毫秒级
+    if (!m_keepAliveTimer) {
+        m_keepAliveTimer = new QTimer(this);
+        m_keepAliveTimer->setInterval(60000);
+        connect(m_keepAliveTimer, &QTimer::timeout, this, [this] { keepAlive(); });
+    }
+    m_keepAliveTimer->start();
+    QTimer::singleShot(3000, this, [this] { keepAlive(); });
+}
+
+void GahModule::shutdown()
+{
+    if (m_keepAliveTimer) {
+        m_keepAliveTimer->stop(); // parent=this，本体随模块析构
+        m_keepAliveTimer = nullptr;
+    }
+    // 连带收口自家 sidecar：JSONL 追加式存储强杀安全（对齐 DSH 口径）；
+    // 退出后无看门狗，不会有机制复活 GAH
+    if (m_gah && m_gah->state() != QProcess::NotRunning) {
+        m_gah->kill();
+        m_gah->waitForFinished(3000);
+    }
+}
+
+// ---- sidecar 拉起与保活看门狗 ----
+
+// 在跑（自家子进程）则无事；不在则：孤儿（上一代 GoodyBox 崩溃遗留，pidfile
+// 认领）收掉 → 下一拍重建；否则静默拉起（GAH_HOME 注入家目录，凭据经环境
+// 变量注入、不落 GAH 盘——蓝图 §4）。父死子活同 DSH，退出路径才显式收口
+void GahModule::ensureGah()
+{
+    const QString root = gahSourceRoot();
+    if (root.isEmpty()) {
+        static bool warned = false; // 看门狗 60s 一拍，缺失告警只发一次
+        if (!warned) {
+            warned = true;
+            qWarning("GahModule: GAH 源未找到（src/main.ts）——开发仓库检查 gah/ "
+                     "或设 GOODYBOX_GAH_ROOT");
+        }
+        return;
+    }
+
+    if (m_gah && m_gah->state() != QProcess::NotRunning) {
+        if (!m_gatewayUrl.isEmpty() && m_probeWakePending)
+            sendProbeWake(); // 子进程活着但 URL 后到（理论少见）：补发探针
+        return;
+    }
+
+    // 孤儿收口：GAH 家的 pidfile 指向存活进程而我们拿不到它的 stdout/token
+    //（唤起链残缺）→ 精确收掉，下一拍重建（收口不净则下拍再试）。pidfile
+    // 只由 GAH 自己写在本家目录，指错进程的风险仅限 pid 重用窗口
+    const QString pidFile = Paths::gahHome() + QStringLiteral("/gah.pid");
+    {
+        QFile f(pidFile);
+        if (f.open(QIODevice::ReadOnly)) {
+            bool ok = false;
+            const qint64 pid = f.readAll().trimmed().toLongLong(&ok);
+            f.close();
+            if (ok && pid > 0 && pid != QCoreApplication::applicationPid()
+                && pidAlive(pid)) {
+                qInfo("GahModule: 收掉孤儿 GAH（pid %lld），下拍重建", pid);
+                QProcess::execute(QStringLiteral("taskkill"),
+                                  {QStringLiteral("/PID"), QString::number(pid),
+                                   QStringLiteral("/F")});
+                return;
+            }
+        }
+    }
+
+    // 拉起（照 DshModule：CREATE_NO_WINDOW 防 node 黑窗；cwd=GAH 包根）
+    if (!m_gah) {
+        m_gah = new QProcess(this);
+        m_gah->setProgram(gahNodeExe());
+        connect(m_gah, &QProcess::readyReadStandardOutput, this, [this] {
+            const QRegularExpressionMatch m = kGatewayUrlRegex.match(
+                QString::fromUtf8(m_gah->readAllStandardOutput()));
+            if (!m.hasMatch())
+                return;
+            m_gatewayUrl = m.captured(1);
+            qInfo("GahModule: GAH 网关就绪 %s", qUtf8Printable(m_gatewayUrl));
+            if (m_probeWakePending) {
+                m_probeWakePending = false;
+                sendProbeWake();
+            }
+        });
+        connect(m_gah, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+            qWarning("GahModule: GAH sidecar 退出（code=%d）——看门狗下拍补拉", code);
+            m_gatewayUrl.clear();
+        });
+    }
+    m_gah->setArguments({ root + QStringLiteral("/src/main.ts") });
+    m_gah->setWorkingDirectory(root);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("GAH_HOME"), Paths::gahHome());
+    // 凭据注入（蓝图 §4：经环境变量，不落 GAH 盘）：M0 复用翻译 key，
+    // 按预设环境名双注入（DEEPSEEK/GLM），provider 按 config.json 的
+    // apiKeyEnv 取用；独立 key 设置随 M3 落地
+    const QString apiKey = Settings::instance().apiKey(); // translate/apiKey
+    if (!apiKey.isEmpty()) {
+        env.insert(QStringLiteral("DEEPSEEK_API_KEY"), apiKey);
+        env.insert(QStringLiteral("GLM_API_KEY"), apiKey);
+    }
+    m_gah->setProcessEnvironment(env);
+    m_gatewayUrl.clear();
+    m_gah->start();
+    qInfo("GahModule: GAH 不在，侧车已后台拉起");
+}
+
+void GahModule::keepAlive()
+{
+    ensureGah();
+}
+
+// ---- 探针自检（M0 验收演示路径）----
+
+// wake 一声：GAH durable 收件箱入队 → 排空循环消费（蓝图 M0 验收演示：
+// 收件表塞事件 → GAH 醒来 → 调工具 → 回复可见）
+void GahModule::sendProbeWake()
+{
+    const QUrl url(m_gatewayUrl);
+    const QString token = QUrlQuery(url).queryItemValue(QStringLiteral("token"));
+    if (url.port() <= 0 || token.isEmpty())
+        return;
+    if (!m_nam)
+        m_nam = new QNetworkAccessManager(this);
+
+    const QJsonObject body{
+        {QStringLiteral("source"), QStringLiteral("probe")},
+        {QStringLiteral("text"),
+         QStringLiteral("探针自检：请用 fs 工具在工作区 notes/ 目录写 hello.md"
+                        "（内容一句话：GAH M0 就绪），完成后用一句话向我确认。")},
+    };
+    QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:%1/wake").arg(url.port())));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader(QByteArrayLiteral("Authorization"),
+                     "Bearer " + token.toUtf8());
+    QNetworkReply *rep = m_nam->post(
+        req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(rep, &QNetworkReply::finished, this, [this, rep] {
+        rep->deleteLater();
+        const QByteArray raw = rep->readAll();
+        if (rep->error() != QNetworkReply::NoError) {
+            qWarning("GahModule: 探针 wake 失败：%s", qUtf8Printable(rep->errorString()));
+            return;
+        }
+        const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+        m_probeRunId = obj[QStringLiteral("id")].toString();
+        if (m_probeRunId.isEmpty()) {
+            qWarning("GahModule: 探针 wake 响应无 id：%s", qUtf8Printable(raw));
+            return;
+        }
+        qInfo("GahModule: 探针事件已入箱 run=%s，开始轮询 feed",
+              qUtf8Printable(m_probeRunId));
+        startProbePolling();
+    });
+}
+
+// 5s 一拍轮询 /feed（异步 QNAM，主线程零阻塞），找到本轮 run 的终结事件
+// 即托盘气泡呈现（notify 槽现成）并停拍；约 90s 上限防悬挂
+void GahModule::startProbePolling()
+{
+    m_probePollsLeft = 18;
+    auto *pollTimer = new QTimer(this);
+    pollTimer->setInterval(5000);
+    connect(pollTimer, &QTimer::timeout, this, [this, pollTimer] {
+        if (m_probePollsLeft <= 0) {
+            qWarning("GahModule: 探针轮询超时（90s 无终结事件）");
+            pollTimer->stop();
+            pollTimer->deleteLater();
+            return;
+        }
+        pollFeed();
+        if (m_probePollsLeft <= 0) {
+            pollTimer->stop();
+            pollTimer->deleteLater();
+        }
+    });
+    pollFeed(); // 首拍立即查（模型快则 2~3 拍内出结果）
+    pollTimer->start();
+}
+
+void GahModule::pollFeed()
+{
+    if (m_probeRunId.isEmpty() || m_gatewayUrl.isEmpty() || !m_nam)
+        return;
+    const QUrl url(m_gatewayUrl);
+    const QString token = QUrlQuery(url).queryItemValue(QStringLiteral("token"));
+    QNetworkRequest req(QUrl(QStringLiteral("http://127.0.0.1:%1/feed?limit=50")
+                                 .arg(url.port())));
+    req.setRawHeader(QByteArrayLiteral("Authorization"), "Bearer " + token.toUtf8());
+    QNetworkReply *rep = m_nam->get(req);
+    connect(rep, &QNetworkReply::finished, this, [this, rep] {
+        rep->deleteLater();
+        if (rep->error() != QNetworkReply::NoError || m_probePollsLeft <= 0)
+            return;
+        m_probePollsLeft--;
+        const QJsonArray events = QJsonDocument::fromJson(rep->readAll())
+                                      .object()[QStringLiteral("events")]
+                                      .toArray();
+        QString finalReply;
+        for (const auto &v : events) {
+            const QJsonObject e = v.toObject();
+            if (e[QStringLiteral("runId")].toString() != m_probeRunId)
+                continue;
+            const QString type = e[QStringLiteral("type")].toString();
+            if (type == QStringLiteral("run-finished")) {
+                finalReply = e[QStringLiteral("data")]
+                                 .toObject()[QStringLiteral("reply")]
+                                 .toString();
+                break;
+            }
+            if (type == QStringLiteral("run-error")) {
+                finalReply = QStringLiteral("（出错）")
+                             + e[QStringLiteral("data")]
+                                   .toObject()[QStringLiteral("error")]
+                                   .toString();
+                break;
+            }
+        }
+        if (finalReply.isEmpty())
+            return; // 本轮还没终结，等下一拍
+        qInfo("GahModule: 探针 run 出结果：%s", qUtf8Printable(finalReply));
+        if (m_services)
+            m_services->notify(QStringLiteral("GAH 管家"), finalReply);
+        m_probeRunId.clear();
+        m_probePollsLeft = 0; // 停拍
+    });
+}
+
+} // namespace goodybox

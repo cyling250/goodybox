@@ -1,0 +1,54 @@
+#pragma once
+
+#include "../IFeatureModule.h"
+
+#include <QObject>
+
+class QNetworkAccessManager; // 全局前向声明（命名空间内声明会变成 goodybox:: 前缀）
+class QProcess;              // 同上
+class QTimer;                // 同上
+
+namespace goodybox {
+
+// ============================================================
+// GAH 宿主模块（T-108 M0 行走骨架；蓝图 docs/design/20261202-agent-harness-
+// blueprint.md）：拉起/保活我们的自研智能体侧车 gah/（Node/TS，代码大量照抄
+// DshModule 现成实现）——
+//   * GoodyBox 启动 3s 后台拉起 + 60s 看门狗断活补拉/孤儿收口（pidfile 认领，
+//     对齐 DshModule 快照认亲思路；开关暂无设置键，M0 常开）；
+//   * stdout 捕获「gah gateway: <url>?token=<t>」行得网关地址（DSH web 先例）；
+//   * 探针自检（GOODYBOX_PROBE=1）：网关就绪后 wake 一声（M0 验收演示——
+//     收件表语义的 GAH 侧是 durable wake 队列，这里塞一条事件），5s 轮询
+//     feed 等回复，托盘气泡呈现（notify 槽现成）；
+//   * 退出连带收口自家 sidecar（JSONL 追加式存储，强杀安全）。
+// 与 DSH 并存纪律（蓝图 §7.6）：GAH 家目录 %LOCALAPPDATA%/GoodyBox/gah 独立；
+// node 用系统 PATH（≥24）——刻意避开 tools/node，防 dshWebRunning 的全路径
+// 快照把 GAH 进程误判成 DSH 在跑、跳过补拉。打包分发随 M3。
+// ============================================================
+class GahModule : public QObject, public IFeatureModule
+{
+    Q_OBJECT
+public:
+    explicit GahModule(QObject *parent = nullptr);
+    QString id() const override { return QStringLiteral("gah"); }
+    void init(AppServices &services) override;
+    void shutdown() override;
+
+private:
+    void ensureGah();          // sidecar 在跑则无事，孤儿收口，否则静默拉起
+    void keepAlive();          // 60s 看门狗一拍 = ensureGah
+    void sendProbeWake();      // 探针：网关就绪后塞一条事件（M0 验收演示）
+    void startProbePolling();  // 5s 轮询 feed 等本轮 run 出结果
+    void pollFeed();           // 拉一次 /feed，找本轮 run-finished/run-error
+
+    AppServices *m_services = nullptr;
+    QTimer *m_keepAliveTimer = nullptr;  // 60s 周期断活补拉（parent=this）
+    QProcess *m_gah = nullptr;           // GAH sidecar（parent=this）
+    QString m_gatewayUrl;                // 带 token 的网关地址（stdout 捕获）
+    bool m_probeWakePending = false;     // 探针模式：URL 就绪后补发 wake
+    QNetworkAccessManager *m_nam = nullptr;
+    QString m_probeRunId;                // 探针 wake 对应的 run（feed 轮询匹配用）
+    int m_probePollsLeft = 0;            // 剩余轮询次数（5s 一拍，约 90s 上限）
+};
+
+} // namespace goodybox

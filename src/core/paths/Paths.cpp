@@ -58,6 +58,13 @@ QString Paths::dshHome()
     return QDir(envDataBase() + QStringLiteral("/GoodyBox/dsh")).absolutePath();
 }
 
+QString Paths::gahHome()
+{
+    // T-108 GAH 家目录（蓝图 §7.6：GAH 用独立家目录，与 DSH 互不触碰）：
+    // sidecar 以 GAH_HOME 注入，fs 围栏根=它，会话/收件箱/pidfile 全在管
+    return QDir(envDataBase() + QStringLiteral("/GoodyBox/gah")).absolutePath();
+}
+
 void Paths::setDataRootOverride(const QString &dir)
 {
     g_dataRootOverride = dir;

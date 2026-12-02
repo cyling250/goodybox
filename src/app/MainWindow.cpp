@@ -23,6 +23,7 @@
 #include "modules/CalendarModule.h"
 #include "modules/CaptureModule.h"
 #include "modules/DshModule.h"
+#include "modules/GahModule.h"
 #include "modules/PinModule.h"
 #include "modules/SearchModule.h"
 #include "modules/SelectionTranslateModule.h"
@@ -74,6 +75,7 @@ MainWindow::MainWindow(QObject *parent)
     m_registry.add(std::make_unique<SelectionTranslateModule>());
     m_registry.add(std::make_unique<ActivityMonitorModule>());
     m_registry.add(std::make_unique<DshModule>());
+    m_registry.add(std::make_unique<GahModule>()); // T-108 GAH 智能体宿主（拉起/保活自研侧车）
     m_registry.add(std::make_unique<CalendarModule>());
     m_registry.add(std::make_unique<BoxModule>());
     m_registry.add(std::make_unique<SearchModule>()); // T-093 全盘文件秒搜

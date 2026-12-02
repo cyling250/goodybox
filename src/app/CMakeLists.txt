@@ -112,6 +112,15 @@ target_link_libraries(goodybox_module_search PUBLIC
     goodybox_ui_search
 )
 
+# ---- 功能模块：GAH 智能体宿主（T-108：拉起/保活自研侧车 gah/；无独立窗口） ----
+add_library(goodybox_module_gah STATIC
+    modules/GahModule.cpp
+    modules/GahModule.h
+)
+target_link_libraries(goodybox_module_gah PUBLIC
+    goodybox_app_infra
+)
+
 # ---- 聚合目标：可执行只链接 goodybox_modules ----
 add_library(goodybox_modules INTERFACE)
 target_link_libraries(goodybox_modules INTERFACE
@@ -122,5 +131,6 @@ target_link_libraries(goodybox_modules INTERFACE
     goodybox_module_calendar
     goodybox_module_box
     goodybox_module_dsh
+    goodybox_module_gah
     goodybox_module_search
 )

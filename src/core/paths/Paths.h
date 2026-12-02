@@ -40,6 +40,10 @@ public:
     // profiles/storages/sessions 全在管家管理范围内，与用户个人 DSH 家隔离）
     static QString dshHome();
 
+    // GAH 家目录（T-108 蓝图 §7.6：独立端口与独立家目录，与 DSH 互不触碰；
+    // 单层 env 口径对齐 dshHome）——GAH_HOME 注入 sidecar，fs 围栏根
+    static QString gahHome();
+
     // 单测注入：替换 dataRoot 系根（空串 = 恢复默认）
     static void setDataRootOverride(const QString &dir);
 };
