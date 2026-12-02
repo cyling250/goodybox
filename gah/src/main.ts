@@ -21,6 +21,7 @@ import { createShellTool } from "./tools/shell.ts";
 import { buildSystemPrompt } from "./prompt/prompt.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
 import { WakeInbox } from "./session/inbox.ts";
+import { loadSkills } from "./skills/loader.ts";
 import { JsonlSession } from "./session/store.ts";
 import { createFsTool } from "./tools/fs.ts";
 
@@ -57,7 +58,8 @@ async function main(): Promise<void> {
     );
   }
 
-  const systemPrompt = await buildSystemPrompt({ home });
+  const skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
+  const systemPrompt = await buildSystemPrompt({ home, skills });
   const feed = new Feed();
   const session = new JsonlSession(path.join(home, "session.jsonl"));
   await session.load();

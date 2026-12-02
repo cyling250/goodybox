@@ -6,6 +6,7 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import type { SkillSummary } from "../skills/loader.ts";
 
 const AGENTS_CAP_BYTES = 32 * 1024;
 const MEMORY_LINES = 200; // 官方预算：MEMORY.md 前 200 行自动注入（always-on 计划 §3.4）
@@ -13,12 +14,15 @@ const MEMORY_LINES = 200; // 官方预算：MEMORY.md 前 200 行自动注入（
 export const DEFAULT_PERSONA =
   "你是 GoodyBox 管家——一台 Windows 工具箱应用里的 always-on 个人智能体。" +
   "你被事件唤醒工作，一次只处理交给你的事；回复用简体中文，简洁、直接、只说有用的。" +
-  "你能使用工作区文件工具（fs）；越界能力经 goodybox_* 域工具（M1 接入）。" +
+  "工作区工具（fs/grep/shell）困在围栏内；越界能力经 goodybox_* 域工具（第一方白名单）。" +
+  "每轮先读 MEMORY.md 索引，持久状态随手写进 memory/ 文件。" +
   "需要用户知道的事，写进工作区 outbox/ 目录（一事一文件）；其余安静做事。";
 
 export interface PromptContext {
   home: string; // GAH 家目录（AGENTS.md / memory/MEMORY.md 发现根）
   persona?: string;
+  /** 技能摘要（稳定前缀①层；正文 JIT 经 fs 读取） */
+  skills?: SkillSummary[];
   /** 测试注入：读文件替身 */
   readFile?: (p: string) => Promise<string>;
 }
@@ -26,6 +30,11 @@ export interface PromptContext {
 export async function buildSystemPrompt(ctx: PromptContext): Promise<string> {
   const read = ctx.readFile ?? ((p: string) => fs.readFile(p, "utf8"));
   const parts: string[] = [ctx.persona ?? DEFAULT_PERSONA];
+
+  if (ctx.skills && ctx.skills.length > 0) {
+    const lines = ctx.skills.map((s) => `- ${s.name}：${s.description}（正文 skills/${s.hint}）`);
+    parts.push(`# 技能摘要（正文按需读取）\n\n${lines.join("\n")}`);
+  }
 
   const agentsPath = path.join(ctx.home, "AGENTS.md");
   try {

@@ -29,6 +29,8 @@ export interface GahConfig {
   turnTimeoutMs: number;
   provider: ProviderConfig;
   mcp: McpConfig;
+  /** 技能根目录（SKILL.md 目录格式，兼容 DSH）；缺省=家目录 skills/ */
+  skillsRoot?: string;
 }
 
 function defaultConfig(): GahConfig {
@@ -67,5 +69,6 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   if (overrides.mcp) {
     Object.assign(config.mcp, overrides.mcp);
   }
+  if (typeof overrides.skillsRoot === "string") config.skillsRoot = overrides.skillsRoot;
   return config;
 }
