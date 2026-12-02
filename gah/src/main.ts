@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { ApprovalGate, withApproval } from "./approval/policy.ts";
 import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
@@ -16,8 +17,11 @@ import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
+import { QuestionStore } from "./questions/questions.ts";
+import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
 import { createGrepTool } from "./tools/grep.ts";
 import { createShellTool } from "./tools/shell.ts";
+import { TaskStore } from "./tasks/tasks.ts";
 import { buildSystemPrompt } from "./prompt/prompt.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
 import { WakeInbox } from "./session/inbox.ts";
@@ -63,8 +67,15 @@ async function main(): Promise<void> {
   const feed = new Feed();
   const session = new JsonlSession(path.join(home, "session.jsonl"));
   await session.load();
+  // 对话集（视图一）：与自主工作时间线分开（蓝图 §2 原则②），记忆/工具面共用
+  const chatSession = new JsonlSession(path.join(home, "chat.jsonl"));
+  await chatSession.load();
   const inbox = new WakeInbox(path.join(home, "wake.jsonl"));
   await inbox.load();
+  const tasks = new TaskStore(path.join(home, "tasks.json"));
+  await tasks.load();
+  const questions = new QuestionStore(path.join(home, "questions.json"));
+  await questions.load();
 
   const provider = new OpenAiCompatProvider({
     baseURL: config.provider.baseURL,
@@ -77,9 +88,13 @@ async function main(): Promise<void> {
   // server 路径三级解析：config.mcp.command → GAH_MCP_SERVER（GoodyBox 注入
   // exe 同目录口径）→ 缺省不接入（启动日志明示）
   const approvalGate = new ApprovalGate();
-  const tools = [createFsTool(home), createGrepTool(home), createShellTool(home)].map(
-    (t) => withApproval(t, approvalGate),
-  );
+  const tools = [
+    createFsTool(home),
+    createGrepTool(home),
+    createShellTool(home),
+    createAskUserTool(questions),
+    createScheduleWakeTool(inbox),
+  ].map((t) => withApproval(t, approvalGate));
   const mcpCommand = config.mcp.command || process.env.GAH_MCP_SERVER || "";
   let mcpManager: McpManager | null = null;
   if (mcpCommand) {
@@ -107,68 +122,120 @@ async function main(): Promise<void> {
     createFsTool(home),
   ]);
 
-  // 队列串行排空：一个智能体一条工作时间线（蓝图 §2 原则②）。
-  // 每条 wake 一次 run；base 消息 = 会话全量（长会话压缩 M1 接入）
-  let busy = false;
-  const processQueue = async (): Promise<void> => {
-    if (busy) return;
-    busy = true;
+  // 串行链：一个智能体一条工作时间线（蓝图 §2 原则②）——自主 run 与对话
+  // 轮同锁互斥；工作会话压缩只对自主时间线（对话集整体归档不经压缩）
+  let chain: Promise<void> = Promise.resolve();
+  const serial = <T>(job: () => Promise<T>): Promise<T> => {
+    const p = chain.then(job, job);
+    chain = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    return p;
+  };
+
+  const runWakeItem = async (item: { id: string; source: string; text: string }): Promise<void> => {
+    const taskId = item.source.startsWith("task:") ? item.source.slice(5) : null;
+    if (taskId) await tasks.setStatus(taskId, "running", { runId: item.id });
+    await inbox.setStatus(item.id, { status: "running", startedAtMs: Date.now() });
     try {
-      for (;;) {
-        const item = inbox.takeNextPending();
-        if (!item) break;
-        await inbox.setStatus(item.id, { status: "running", startedAtMs: Date.now() });
-        try {
-          const outcome = await loop.run(session.messages(), item.text, item.id);
-          for (const m of outcome.newMessages) await session.appendMessage(m);
-          await session.appendMeta({
-            event: "run-finished",
-            runId: item.id,
-            turns: outcome.turns,
-            promptTokens: outcome.usage.promptTokens,
-          });
-          // 压缩判据（蓝图 §2.5）：读真实用量预测越线 → 先落盘后浓缩 →
-          // 压缩后基线以 meta 落账（折叠重置）
-          if (compactor.shouldCompact(outcome.usage.promptTokens)) {
-            feed.publish("compaction-started", item.id, {
-              promptTokens: outcome.usage.promptTokens,
-            });
-            const result = await compactor.compact(session.messages(), provider);
-            await session.appendCompacted(result.messages);
-            feed.publish("compaction-finished", item.id, {
-              dropped: result.droppedCount,
-              checkpointLength: result.checkpoint.length,
-            });
-            console.log(
-              `gah: 压缩完成（浓缩 ${result.droppedCount} 条，checkpoint ${result.checkpoint.length} 字）`,
-            );
-          }
-          await inbox.setStatus(item.id, { status: "done", finishedAtMs: Date.now() });
-          console.log(
-            `gah: run ${item.id.slice(0, 8)} 完成（${outcome.turns} 轮，` +
-              `${outcome.usage.promptTokens}+${outcome.usage.completionTokens} tok）：` +
-              `${outcome.reply.slice(0, 200)}`,
-          );
-        } catch (err) {
-          await inbox.setStatus(item.id, {
-            status: "failed",
-            error: String(err),
-            finishedAtMs: Date.now(),
-          });
-          await session.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
-          console.error(`gah: run ${item.id.slice(0, 8)} 失败：${String(err)}`);
-        }
+      const outcome = await loop.run(session.messages(), item.text, item.id);
+      for (const m of outcome.newMessages) await session.appendMessage(m);
+      await session.appendMeta({
+        event: "run-finished",
+        runId: item.id,
+        turns: outcome.turns,
+        promptTokens: outcome.usage.promptTokens,
+      });
+      // 压缩判据（蓝图 §2.5）：读真实用量预测越线 → 先落盘后浓缩 →
+      // 压缩后基线以 meta 落账（折叠重置）
+      if (compactor.shouldCompact(outcome.usage.promptTokens)) {
+        feed.publish("compaction-started", item.id, {
+          promptTokens: outcome.usage.promptTokens,
+        });
+        const result = await compactor.compact(session.messages(), provider);
+        await session.appendCompacted(result.messages);
+        feed.publish("compaction-finished", item.id, {
+          dropped: result.droppedCount,
+          checkpointLength: result.checkpoint.length,
+        });
+        console.log(
+          `gah: 压缩完成（浓缩 ${result.droppedCount} 条，checkpoint ${result.checkpoint.length} 字）`,
+        );
       }
-    } finally {
-      busy = false;
+      await inbox.setStatus(item.id, { status: "done", finishedAtMs: Date.now() });
+      if (taskId) {
+        await tasks.setStatus(taskId, "review", { result: outcome.reply.slice(0, 2000) });
+        feed.publish("task-review", taskId, { reply: outcome.reply.slice(0, 500) });
+      }
+      console.log(
+        `gah: run ${item.id.slice(0, 8)} 完成（${outcome.turns} 轮，` +
+          `${outcome.usage.promptTokens}+${outcome.usage.completionTokens} tok）：` +
+          `${outcome.reply.slice(0, 200)}`,
+      );
+    } catch (err) {
+      await inbox.setStatus(item.id, {
+        status: "failed",
+        error: String(err),
+        finishedAtMs: Date.now(),
+      });
+      await session.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
+      if (taskId) {
+        await tasks.setStatus(taskId, "failed", { result: String(err).slice(0, 2000) });
+        feed.publish("task-failed", taskId, { error: String(err).slice(0, 500) });
+      }
+      console.error(`gah: run ${item.id.slice(0, 8)} 失败：${String(err)}`);
+    }
+  };
+
+  const processQueue = async (): Promise<void> => {
+    for (;;) {
+      const item = inbox.takeNextPending();
+      if (!item) break;
+      await serial(() => runWakeItem(item));
     }
   };
   inbox.onEnqueued = () => {
     void processQueue();
   };
+  // 延迟投递节拍（schedule_wake/A3）：30s 一拍，有到期条目才踢排空
+  const dueTimer = setInterval(() => {
+    if (inbox.hasDue()) void processQueue();
+  }, 30_000);
+  dueTimer.unref?.();
+
+  // chat.send（视图一）：同步流式轮，episode 归档在 chat.jsonl
+  const runChat = (
+    text: string,
+    onDelta: (t: string) => void,
+  ): Promise<{ reply: string; runId: string }> =>
+    serial(async () => {
+      const runId = randomUUID();
+      feed.publish("chat-started", runId, { text: text.slice(0, 200) });
+      const outcome = await loop.run(chatSession.messages(), text, runId, onDelta);
+      for (const m of outcome.newMessages) await chatSession.appendMessage(m);
+      await chatSession.appendMeta({
+        event: "chat-episode",
+        runId,
+        reply: outcome.reply.slice(0, 2000),
+      });
+      feed.publish("chat-finished", runId, { reply: outcome.reply.slice(0, 500) });
+      return { reply: outcome.reply, runId };
+    });
+
   await processQueue(); // 冷恢复的 pending 立即补跑
 
-  const gateway = await startGateway({ port: config.gatewayPort, feed, inbox });
+  const gateway = await startGateway({
+    port: config.gatewayPort,
+    feed,
+    inbox,
+    tasks,
+    questions,
+    handlers: {
+      chat: runChat,
+      enqueueWake: (source, text) => inbox.enqueue(source, text),
+    },
+  });
   console.log(`gah gateway: ${gateway.url}`);
   console.log(`gah home: ${home}`);
 

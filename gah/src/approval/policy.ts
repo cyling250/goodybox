@@ -28,7 +28,7 @@ export interface ApprovalVerdict {
   reason: string;
 }
 
-const DEFAULT_ALLOW_TOOLS = ["fs", "grep", "shell"];
+const DEFAULT_ALLOW_TOOLS = ["fs", "grep", "shell", "ask_user", "schedule_wake"];
 const DEFAULT_ALLOW_PREFIXES = ["goodybox_"];
 
 export class ApprovalGate {

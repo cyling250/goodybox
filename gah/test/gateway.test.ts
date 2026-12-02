@@ -1,11 +1,14 @@
-// gateway 用例：单 token 鉴权、wake 入箱、feed 回放、SSE 推流
+// gateway 用例：单 token 鉴权、wake 入箱、feed 回放、SSE 推流；M2 三原语端点
+//（chat 流式/task 创建与确认/question 回注）
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Feed } from "../src/feed/feed.ts";
 import { startGateway, type Gateway } from "../src/gateway/server.ts";
+import { QuestionStore } from "../src/questions/questions.ts";
 import { WakeInbox } from "../src/session/inbox.ts";
+import { TaskStore } from "../src/tasks/tasks.ts";
 
 const gateways: Gateway[] = [];
 
@@ -19,8 +22,35 @@ async function testInbox(): Promise<WakeInbox> {
   return new WakeInbox(path.join(dir, "wake.jsonl"));
 }
 
-async function start(feed: Feed, inbox: WakeInbox): Promise<Gateway> {
-  const gw = await startGateway({ port: 0, feed, inbox });
+interface TestHarness {
+  tasks: TaskStore;
+  questions: QuestionStore;
+  chatCalls: string[];
+}
+
+async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
+  const dir = await mkdtemp(path.join(tmpdir(), "gah-gw2-"));
+  const tasks = harness?.tasks ?? new TaskStore(path.join(dir, "tasks.json"));
+  await tasks.load();
+  const questions = harness?.questions ?? new QuestionStore(path.join(dir, "questions.json"));
+  await questions.load();
+  const chatCalls = harness?.chatCalls ?? [];
+  const gw = await startGateway({
+    port: 0,
+    feed,
+    inbox,
+    tasks,
+    questions,
+    handlers: {
+      chat: async (text, onDelta) => {
+        chatCalls.push(text);
+        onDelta("你");
+        onDelta("好");
+        return { reply: "你好", runId: "chat-run-1" };
+      },
+      enqueueWake: (source, text) => inbox.enqueue(source, text),
+    },
+  });
   gateways.push(gw);
   return gw;
 }
@@ -102,5 +132,73 @@ describe("gateway", () => {
     const live = JSON.parse((await readFrame()).replace(/^data: /, "")) as { type: string };
     expect(live.type).toBe("run-finished");
     await reader.cancel();
+  });
+
+  it("POST /chat 流式回增量与 done，正文送入 chat handler", async () => {
+    const chatCalls: string[] = [];
+    const gw = await start(new Feed(), await testInbox(), { chatCalls });
+    const resp = await post(gw, "/chat", { text: "打个招呼" }, gw.token);
+    expect(resp.headers.get("content-type")).toContain("text/event-stream");
+    const raw = await resp.text();
+    expect(raw).toContain('"type":"delta"');
+    expect(raw).toContain("你好");
+    expect(raw).toContain('"type":"done"');
+    expect(raw).toContain("chat-run-1");
+    expect(chatCalls).toEqual(["打个招呼"]);
+  });
+
+  it("POST /task/create 入任务表（accepted）并按 task:<id> 唤醒；confirm 置 done", async () => {
+    const inbox = await testInbox();
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-gw3-"));
+    const tasks = new TaskStore(path.join(dir, "tasks.json"));
+    await tasks.load();
+    const gw = await start(new Feed(), inbox, { tasks });
+
+    const created = await post(
+      gw,
+      "/task/create",
+      { title: "整理周报", detail: "汇总本周活动" },
+      gw.token,
+    );
+    const body = (await created.json()) as {
+      accepted: boolean;
+      task: { id: string; status: string };
+    };
+    expect(body.accepted).toBe(true);
+    expect(body.task.status).toBe("accepted");
+    // 唤醒入箱：source=task:<id>，正文带任务框架
+    const item = inbox.takeNextPending()!;
+    expect(item.source).toBe(`task:${body.task.id}`);
+    expect(item.text).toContain("整理周报");
+    expect(item.text).toContain(body.task.id.slice(0, 8));
+
+    // 状态推进与确认
+    await tasks.setStatus(body.task.id, "review", { result: "做完了" });
+    const confirmed = await post(gw, "/task/confirm", { id: body.task.id }, gw.token);
+    expect(((await confirmed.json()) as { ok: boolean }).ok).toBe(true);
+    expect(tasks.get(body.task.id)?.status).toBe("done");
+
+    const list = await fetch(`http://127.0.0.1:${gw.port}/tasks?token=${gw.token}`);
+    const listBody = (await list.json()) as { tasks: Array<{ status: string }> };
+    expect(listBody.tasks[0].status).toBe("done");
+  });
+
+  it("POST /question/answer 置已答并回注新 wake；未知 id 404", async () => {
+    const inbox = await testInbox();
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-gw4-"));
+    const questions = new QuestionStore(path.join(dir, "questions.json"));
+    await questions.load();
+    const gw = await start(new Feed(), inbox, { questions });
+    const q = await questions.ask("选 A 还是 B？", "ctx");
+
+    const answered = await post(gw, "/question/answer", { id: q.id, answer: "选 B" }, gw.token);
+    expect(((await answered.json()) as { accepted: boolean }).accepted).toBe(true);
+    expect(questions.get(q.id)?.status).toBe("answered");
+    const item = inbox.takeNextPending()!;
+    expect(item.source).toBe("answer");
+    expect(item.text).toContain("选 B");
+
+    const missing = await post(gw, "/question/answer", { id: "nope", answer: "x" }, gw.token);
+    expect(missing.status).toBe(404);
   });
 });

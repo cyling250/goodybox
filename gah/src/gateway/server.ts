@@ -1,7 +1,9 @@
 // ============================================================
-// HTTP 控制面（蓝图 §3 src/gateway）：M0 先落 wake/feed/events/health
-// 四端点；chat/task/answer 七组端点随 M2 交互闭环补齐。仅绑 127.0.0.1，
-// 单 token 鉴权（/health 豁免——看门狗探活与孤儿探测不需要 token）。
+// HTTP 控制面（蓝图 §3 src/gateway）：M2 起七组端点逐步落位——
+//   M0: wake/feed/events/health
+//   M2: chat（SSE 流式）/task（create·list·confirm）/question（list·answer）
+// 仅绑 127.0.0.1，单 token 鉴权（/health 豁免——看门狗探活与孤儿探测
+// 不需要 token）。
 // ============================================================
 
 import http from "node:http";
@@ -9,6 +11,15 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Feed } from "../feed/feed.ts";
 import type { WakeInbox } from "../session/inbox.ts";
+import type { QuestionStore } from "../questions/questions.ts";
+import { taskWakeText, type TaskStore } from "../tasks/tasks.ts";
+
+export interface GatewayHandlers {
+  /** chat.send：同步流式轮（episode 归档由实现方落账）；串行由实现方保证 */
+  chat(text: string, onDelta: (t: string) => void): Promise<{ reply: string; runId: string }>;
+  /** 唤醒入箱（task 创建 / question 回注的桥） */
+  enqueueWake(source: string, text: string): Promise<{ id: string }>;
+}
 
 export interface Gateway {
   url: string; // http://127.0.0.1:<port>/?token=<token>（stdout 捕获行用）
@@ -19,7 +30,7 @@ export interface Gateway {
 
 const SSE_REPLAY = 50;
 const SSE_HEARTBEAT_MS = 15_000;
-const MAX_WAKE_TEXT_BYTES = 64 * 1024;
+const MAX_TEXT_BYTES = 64 * 1024;
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -48,9 +59,12 @@ export async function startGateway(opts: {
   port?: number;
   feed: Feed;
   inbox: WakeInbox;
+  tasks: TaskStore;
+  questions: QuestionStore;
+  handlers: GatewayHandlers;
 }): Promise<Gateway> {
   const token = randomBytes(24).toString("hex");
-  const { feed, inbox } = opts;
+  const { feed, inbox, tasks, questions, handlers } = opts;
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -75,19 +89,122 @@ export async function startGateway(opts: {
     if (route === "POST /wake") {
       void (async () => {
         try {
-          const body = await readBody(req, MAX_WAKE_TEXT_BYTES + 4096);
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
           const parsed = JSON.parse(body) as { source?: string; text?: string };
           const text = typeof parsed.text === "string" ? parsed.text : "";
           if (!text.trim()) {
             json(res, 400, { error: "text required" });
             return;
           }
-          if (Buffer.byteLength(text, "utf8") > MAX_WAKE_TEXT_BYTES) {
+          if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
             json(res, 413, { error: "text too large" });
             return;
           }
           const item = await inbox.enqueue(parsed.source ?? "gateway", text);
           json(res, 200, { accepted: true, id: item.id });
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+
+    // ---- chat.send（M2 视图一）：SSE 流式轮 ----
+    if (route === "POST /chat") {
+      void (async () => {
+        try {
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
+          const parsed = JSON.parse(body) as { text?: string };
+          const text = typeof parsed.text === "string" ? parsed.text : "";
+          if (!text.trim() || Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
+            json(res, 400, { error: "text required (1~64KB)" });
+            return;
+          }
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-cache",
+            connection: "keep-alive",
+          });
+          const onDelta = (t: string) => {
+            res.write(`data: ${JSON.stringify({ type: "delta", text: t })}\n\n`);
+          };
+          try {
+            const { reply, runId } = await handlers.chat(text, onDelta);
+            res.write(`data: ${JSON.stringify({ type: "done", reply, runId })}\n\n`);
+          } catch (err) {
+            res.write(`data: ${JSON.stringify({ type: "error", error: String(err) })}\n\n`);
+          }
+          res.end();
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+
+    // ---- 任务（M2 视图三）----
+    if (route === "GET /tasks") {
+      json(res, 200, { tasks: tasks.all() });
+      return;
+    }
+    if (route === "POST /task/create") {
+      void (async () => {
+        try {
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
+          const parsed = JSON.parse(body) as { title?: string; detail?: string };
+          const title = (parsed.title ?? "").trim();
+          if (!title) {
+            json(res, 400, { error: "title required" });
+            return;
+          }
+          const task = await tasks.create(title, (parsed.detail ?? "").trim());
+          await handlers.enqueueWake(`task:${task.id}`, taskWakeText(task));
+          json(res, 200, { accepted: true, task });
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /task/confirm") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { id } = JSON.parse(body) as { id?: string };
+          if (!id || !tasks.get(id)) {
+            json(res, 404, { error: "task not found" });
+            return;
+          }
+          await tasks.setStatus(id, "done");
+          json(res, 200, { ok: true });
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+
+    // ---- 提问/回注（M2 延迟决策）----
+    if (route === "GET /questions") {
+      json(res, 200, { questions: questions.all() });
+      return;
+    }
+    if (route === "POST /question/answer") {
+      void (async () => {
+        try {
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
+          const { id, answer } = JSON.parse(body) as { id?: string; answer?: string };
+          if (!id || typeof answer !== "string" || !answer.trim()) {
+            json(res, 400, { error: "id and answer required" });
+            return;
+          }
+          const wakeText = await questions.answer(id, answer.trim());
+          if (!wakeText) {
+            json(res, 404, { error: "question not found" });
+            return;
+          }
+          await handlers.enqueueWake("answer", wakeText);
+          json(res, 200, { accepted: true });
         } catch (err) {
           json(res, 400, { error: String(err) });
         }

@@ -99,9 +99,15 @@ export class AgentLoop {
 
   /**
    * 跑一次 run：system 前缀 + base 消息 + 用户文本，循环至模型不再要求工具调用。
+   * onDelta 直通本轮文本增量（chat.send 流式输出用）。
    * 抛错（LoopError/ProviderError）时事件 run-error 已发，由调用方落库。
    */
-  async run(base: ChatMessage[], userText: string, runId: string): Promise<RunOutcome> {
+  async run(
+    base: ChatMessage[],
+    userText: string,
+    runId: string,
+    onDelta?: (text: string) => void,
+  ): Promise<RunOutcome> {
     const emit = (type: RunEventType, data?: unknown) =>
       this.onEvent({ type, runId, tsMs: Date.now(), data });
     emit("run-started", { userText });
@@ -125,7 +131,7 @@ export class AgentLoop {
         result = await this.provider.turn(
           working,
           this.specs(),
-          undefined,
+          onDelta,
           controller.signal,
         );
       } catch (err) {

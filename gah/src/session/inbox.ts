@@ -19,6 +19,8 @@ export interface WakeItem {
   startedAtMs?: number;
   finishedAtMs?: number;
   error?: string;
+  /** 延迟投递（schedule_wake，A3 follow-up 底座）：到期前不进 pending 挑选 */
+  deliverAtMs?: number;
 }
 
 interface StatusPatch {
@@ -77,19 +79,28 @@ export class WakeInbox {
     for (const item of recovered) await this.appendSnapshot(item);
   }
 
-  async enqueue(source: string, text: string): Promise<WakeItem> {
+  async enqueue(source: string, text: string, deliverAtMs?: number): Promise<WakeItem> {
     const item: WakeItem = {
       id: randomUUID(),
       source,
       text,
       createdAtMs: Date.now(),
       status: "pending",
+      ...(deliverAtMs ? { deliverAtMs } : {}),
     };
     this.byId.set(item.id, item);
     this.ordered.push(item);
     await this.appendSnapshot(item);
     this.onEnqueued?.();
     return item;
+  }
+
+  /** 到期检查（排空节拍器用）：有 deliverAtMs 到期的条目即踢排空 */
+  hasDue(): boolean {
+    const now = Date.now();
+    return this.ordered.some(
+      (i) => i.status === "pending" && (!i.deliverAtMs || i.deliverAtMs <= now),
+    );
   }
 
   async setStatus(id: string, patch: StatusPatch): Promise<void> {
@@ -99,9 +110,12 @@ export class WakeInbox {
     await this.appendSnapshot(item);
   }
 
-  /** 取最老的 pending（不改状态——调用方置 running） */
+  /** 取最老的到期 pending（不改状态——调用方置 running；延迟条目到期才可选） */
   takeNextPending(): WakeItem | undefined {
-    return this.ordered.find((i) => i.status === "pending");
+    const now = Date.now();
+    return this.ordered.find(
+      (i) => i.status === "pending" && (!i.deliverAtMs || i.deliverAtMs <= now),
+    );
   }
 
   pendingCount(): number {
