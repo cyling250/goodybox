@@ -101,11 +101,15 @@ bool notifyAllowed(int hour, int sentToday, const OutboxPolicyConfig &cfg)
     return !inQuietHours(hour, cfg) && sentToday < cfg.dailyLimit;
 }
 
-QByteArray wakeRequestBody(const QString &source, const QString &text)
+QByteArray wakeRequestBody(const QString &source, const QString &text, const QString &dedupKey)
 {
     QJsonObject body;
     body[QStringLiteral("source")] = source;
     body[QStringLiteral("text")] = text;
+    // 幂等键（T-108 M3 追加）：收件事件 id 贯穿投递链，GAH 端按它去重——
+    // 重复投递（drain 在途重拍/重启重投）不再引发重复 run（月报 4 连跑实锤）
+    if (!dedupKey.isEmpty())
+        body[QStringLiteral("dedupKey")] = dedupKey;
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 

@@ -194,6 +194,8 @@ void AgentInboxModule::drain()
             deadCount++;
         if (event.status != QStringLiteral("pending") || event.nextAttemptMs > now)
             continue;
+        if (m_inFlight.contains(event.id))
+            continue; // 在途（POST 未回）：不重复投（幂等第一道闸）
         if (dispatched >= kDrainBatch)
             break;
         dispatched++;
@@ -211,13 +213,15 @@ void AgentInboxModule::postWake(agentharness::AgentEvent &event, const QString &
         m_nam = new QNetworkAccessManager(this);
     }
     const QString eventId = event.id; // lambda 捕获值（m_inbox 可能重排）
+    m_inFlight.insert(eventId);
     QNetworkRequest req(QUrl(origin + QStringLiteral("/wake")));
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader(QByteArrayLiteral("Authorization"), "Bearer " + token.toUtf8());
     QNetworkReply *rep = m_nam->post(
-        req, agentharness::wakeRequestBody(event.source, event.text));
+        req, agentharness::wakeRequestBody(event.source, event.text, eventId));
     connect(rep, &QNetworkReply::finished, this, [this, rep, eventId] {
         rep->deleteLater();
+        m_inFlight.remove(eventId); // 幂等第一道闸解除（第二道=GAH 端 dedupKey）
         agentharness::AgentEvent *event = nullptr;
         for (auto &e : m_inbox.events) {
             if (e.id == eventId) {

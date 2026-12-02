@@ -22,8 +22,8 @@ const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.
 export interface GatewayHandlers {
   /** chat.send：同步流式轮（episode 归档由实现方落账）；串行由实现方保证 */
   chat(text: string, onDelta: (t: string) => void): Promise<{ reply: string; runId: string }>;
-  /** 唤醒入箱（task 创建 / question 回注的桥） */
-  enqueueWake(source: string, text: string): Promise<{ id: string }>;
+  /** 唤醒入箱（task 创建 / question 回注的桥；dedupKey 幂等键可空） */
+  enqueueWake(source: string, text: string, dedupKey?: string): Promise<{ id: string }>;
   /** 状态看板（GET /status，用户知情权：接下来要干什么/干的怎么样） */
   status(): Record<string, unknown>;
 }
@@ -115,7 +115,11 @@ export async function startGateway(opts: {
       void (async () => {
         try {
           const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const parsed = JSON.parse(body) as { source?: string; text?: string };
+          const parsed = JSON.parse(body) as {
+            source?: string;
+            text?: string;
+            dedupKey?: string;
+          };
           const text = typeof parsed.text === "string" ? parsed.text : "";
           if (!text.trim()) {
             json(res, 400, { error: "text required" });
@@ -125,7 +129,12 @@ export async function startGateway(opts: {
             json(res, 413, { error: "text too large" });
             return;
           }
-          const item = await inbox.enqueue(parsed.source ?? "gateway", text);
+          const item = await inbox.enqueue(
+            parsed.source ?? "gateway",
+            text,
+            undefined,
+            typeof parsed.dedupKey === "string" ? parsed.dedupKey : undefined,
+          );
           json(res, 200, { accepted: true, id: item.id });
         } catch (err) {
           json(res, 400, { error: String(err) });

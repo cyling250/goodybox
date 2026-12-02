@@ -132,6 +132,7 @@ async function main(): Promise<void> {
   // 串行链：一个智能体一条工作时间线（蓝图 §2 原则②）——自主 run 与对话
   // 轮同锁互斥；工作会话压缩只对自主时间线（对话集整体归档不经压缩）
   let chain: Promise<void> = Promise.resolve();
+  let lastSchedule: { kind: string; reply: string; tsMs: number } | null = null;
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
     const p = chain.then(job, job);
     chain = p.then(
@@ -174,6 +175,16 @@ async function main(): Promise<void> {
       if (taskId) {
         await tasks.setStatus(taskId, "review", { result: outcome.reply.slice(0, 2000) });
         feed.publish("task-review", taskId, { reply: outcome.reply.slice(0, 500) });
+      }
+      // 用户知情权：最近一次定时自动化的结论（/status 看板与 web 状态条）
+      if (item.source === "schedule") {
+        const text = item.text;
+        const kind = text.includes("待办自动管理")
+          ? "待办自动管理"
+          : text.includes("月报探查")
+            ? "月报探查"
+            : "记录归纳";
+        lastSchedule = { kind, reply: outcome.reply.slice(0, 200), tsMs: Date.now() };
       }
       // 用户知情权闭环：手动派活/回注续办的答复自动写 outbox → 托盘气泡
       //（用户不必守着网页才知道「干的怎么样」；task 源走任务页不双通道打扰）
@@ -255,7 +266,7 @@ async function main(): Promise<void> {
     questions,
     handlers: {
       chat: runChat,
-      enqueueWake: (source, text) => inbox.enqueue(source, text),
+      enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       status: () => {
         const now = Date.now();
         const delayed = [...inbox.all()].filter(
@@ -272,6 +283,7 @@ async function main(): Promise<void> {
           nextWakeAtMs: nextWake ?? null,
           tasks: byStatus,
           questionsPending: questions.pending().length,
+          lastSchedule,
           memoryLines: memoryLineCount(home),
           model: config.provider.model,
           uptimeMs: now - bootMs,

@@ -4098,6 +4098,12 @@ private slots:
         const QJsonObject o = QJsonDocument::fromJson(body).object();
         QCOMPARE(o.value(QStringLiteral("source")).toString(), QStringLiteral("manual"));
         QCOMPARE(o.value(QStringLiteral("text")).toString(), QStringLiteral("检查日历"));
+        // 幂等键：事件 id 贯穿投递链（GAH 端按 dedupKey 去重——月报 4 连跑实锤后补）
+        const QByteArray keyed = goodybox::agentharness::wakeRequestBody(
+            QStringLiteral("schedule"), QStringLiteral("月报探查"),
+            QStringLiteral("evt-9"));
+        const QJsonObject ko = QJsonDocument::fromJson(keyed).object();
+        QCOMPARE(ko.value(QStringLiteral("dedupKey")).toString(), QStringLiteral("evt-9"));
     }
 
     void agentHarnessScheduleDue()

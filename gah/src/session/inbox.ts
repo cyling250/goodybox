@@ -21,6 +21,8 @@ export interface WakeItem {
   error?: string;
   /** 延迟投递（schedule_wake，A3 follow-up 底座）：到期前不进 pending 挑选 */
   deliverAtMs?: number;
+  /** 幂等键（GoodyBox 收件事件 id 贯穿投递链）：同键 pending/running 存在即拒新入箱 */
+  dedupKey?: string;
 }
 
 interface StatusPatch {
@@ -79,7 +81,20 @@ export class WakeInbox {
     for (const item of recovered) await this.appendSnapshot(item);
   }
 
-  async enqueue(source: string, text: string, deliverAtMs?: number): Promise<WakeItem> {
+  async enqueue(
+    source: string,
+    text: string,
+    deliverAtMs?: number,
+    dedupKey?: string,
+  ): Promise<WakeItem> {
+    // 幂等闸（第二道，与投递方 in-flight 互补）：同 dedupKey 的未完条目存在
+    // 即返回原条目——重复投递（重拍/重启重投）不再引发重复 run（月报 4 连跑实锤）
+    if (dedupKey) {
+      const existing = this.ordered.find(
+        (i) => i.dedupKey === dedupKey && (i.status === "pending" || i.status === "running"),
+      );
+      if (existing) return existing;
+    }
     const item: WakeItem = {
       id: randomUUID(),
       source,
@@ -87,6 +102,7 @@ export class WakeInbox {
       createdAtMs: Date.now(),
       status: "pending",
       ...(deliverAtMs ? { deliverAtMs } : {}),
+      ...(dedupKey ? { dedupKey } : {}),
     };
     this.byId.set(item.id, item);
     this.ordered.push(item);

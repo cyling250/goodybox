@@ -48,7 +48,7 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
         onDelta("好");
         return { reply: "你好", runId: "chat-run-1" };
       },
-      enqueueWake: (source, text) => inbox.enqueue(source, text),
+      enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       status: () => ({ pending: 1, scheduled: 2, tasks: { review: 1 }, questionsPending: 0, memoryLines: 12, model: "test-model", uptimeMs: 5 }),
     },
   });
@@ -76,6 +76,20 @@ describe("gateway", () => {
     expect(noAuth.status).toBe(401);
     const badToken = await post(gw, "/wake", { text: "x" }, "wrong");
     expect(badToken.status).toBe(401);
+  });
+
+  it("POST /wake 带 dedupKey 幂等：同键未完条目不重复入箱", async () => {
+    const inbox = await testInbox();
+    const gw = await start(new Feed(), inbox);
+    const first = await post(gw, "/wake", { source: "schedule", text: "月报探查", dedupKey: "evt-9" }, gw.token);
+    const id1 = ((await first.json()) as { id: string }).id;
+    const again = await post(gw, "/wake", { source: "schedule", text: "月报探查", dedupKey: "evt-9" }, gw.token);
+    const id2 = ((await again.json()) as { id: string }).id;
+    expect(id2).toBe(id1);
+    // 完成后同键可再入（新一轮合法）
+    await inbox.setStatus(id1, { status: "done" });
+    const third = await post(gw, "/wake", { source: "schedule", text: "月报探查", dedupKey: "evt-9" }, gw.token);
+    expect(((await third.json()) as { id: string }).id).not.toBe(id1);
   });
 
   it("GET /status 状态看板（用户知情权）", async () => {

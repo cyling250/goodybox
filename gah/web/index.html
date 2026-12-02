@@ -146,10 +146,14 @@ async function refreshStatus() {
   try {
     const st = await (await api("/status")).json();
     const next = st.nextWakeAtMs ? "，下次唤醒 " + fmtDur(st.nextWakeAtMs - Date.now()) + "后" : "";
+    const last = st.lastSchedule
+      ? " ｜ 上次" + st.lastSchedule.kind + "（" + new Date(st.lastSchedule.tsMs).toTimeString().slice(0, 5) +
+        "）：" + st.lastSchedule.reply.slice(0, 60)
+      : "";
     $("statusStrip").textContent =
       "待处理 " + st.pending + " · 已排定 " + st.scheduled + next +
       " · 任务（待确认 " + (st.tasks.review ?? 0) + "） · 挂起提问 " + st.questionsPending +
-      " · 记忆 " + st.memoryLines + " 行 · " + st.model;
+      " · 记忆 " + st.memoryLines + " 行 · " + st.model + last;
   } catch {}
 }
 setInterval(refreshStatus, 5000);

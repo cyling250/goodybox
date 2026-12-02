@@ -4,6 +4,7 @@
 #include "core/agentharness/AgentHarness.h"
 
 #include <QObject>
+#include <QSet>
 #include <QVector>
 
 class QNetworkAccessManager;
@@ -53,6 +54,7 @@ private:
     QTimer *m_drainTimer = nullptr;      // 60s 排空拍（parent=this）
     QTimer *m_scheduleTimer = nullptr;   // 60s 三件套调度拍（parent=this）
     QNetworkAccessManager *m_nam = nullptr;
+    QSet<QString> m_inFlight;            // 在途投递的事件 id（防同拍/邻拍重复 POST）
     ManualCommandCard *m_card = nullptr; // 手动指令卡（全局单例，热键唤起）
 };
 

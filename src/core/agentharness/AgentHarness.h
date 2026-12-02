@@ -59,8 +59,9 @@ struct OutboxPolicyConfig
 bool inQuietHours(int hour, const OutboxPolicyConfig &cfg);
 bool notifyAllowed(int hour, int sentToday, const OutboxPolicyConfig &cfg);
 
-// ---- GAH 网关 wake 请求体（POST /wake {"source","text"}）----
-QByteArray wakeRequestBody(const QString &source, const QString &text);
+// ---- GAH 网关 wake 请求体（POST /wake {"source","text","dedupKey"?}）----
+QByteArray wakeRequestBody(const QString &source, const QString &text,
+                           const QString &dedupKey = {});
 
 // ---- 三件套调度判定（T-108 M3：DSH 退役后定时器权威回归 GoodyBox）----
 // lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"/"todo"，值=上次
