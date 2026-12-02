@@ -4,8 +4,9 @@
 
 #include <QObject>
 
-class QProcess; // 全局前向声明（命名空间内声明会变成 goodybox::QProcess）
-class QTimer;   // 同上
+class QNetworkAccessManager; // 全局前向声明（命名空间内声明会变成 goodybox:: 前缀）
+class QProcess;              // 同上
+class QTimer;                // 同上
 
 namespace goodybox {
 
@@ -49,6 +50,10 @@ private:
     // 保活看门狗一拍（T-089 批注）：开关开 + 运行时已部署 + 进程不在 → 后台
     // 静默拉起（恒 --no-open，浏览器只走 openChat 的 URL 路径）
     void keepWebAlive();
+    // 会话清隐（T-104 追加，2026-12-02 用户裁决）：每拍把上一轮托管投递的
+    // 会话经网关 workspace/archiveSession 归档——agent 无删/归会话工具
+    //（转录实锤），prompt 指令不可执行；归档=从工作区列表消失、日志保留
+    void prunePreviousRunSessions();
 
     AppServices *m_services = nullptr;
     QTimer *m_keepAliveTimer = nullptr; // 60s 周期断活补拉（parent=this）
@@ -56,6 +61,9 @@ private:
                                         // 父死子活，退出经 shutdownOurWebDsh 收口）
     QString m_webUrl;                   // 带 token 的本机地址（stdout 捕获）
     bool m_openWhenReady = false;       // 唤起请求先于 URL 就绪（捕获后补开）
+    QNetworkAccessManager *m_webNam = nullptr; // 网关调用（async，parent=this；
+                                        // 自带 CookieJar 承接 token 换来的会话 cookie）
+    bool m_webAuthed = false;           // cookie 是否已就绪（401/重启后重换）
 };
 
 } // namespace goodybox

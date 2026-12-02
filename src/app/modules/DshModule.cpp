@@ -7,10 +7,19 @@
 #include <QFileSystemWatcher>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkCookieJar>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
+#include <QUrlQuery>
+#include <QUuid>
 
 #include "../AppServices.h"
 #include "core/hotkey/GlobalHotKey.h"
@@ -202,14 +211,154 @@ void DshModule::keepWebAlive()
     const QString mcpServer = QCoreApplication::applicationDirPath()
                               + QStringLiteral("/goodybox_mcp_server.exe");
     if (DshProvision::dshWebRunning()) {
-        if (m_webDsh && m_webDsh->state() != QProcess::NotRunning)
-            return; // 自家 sidecar 在跑：无事（快照+路径认亲，毫秒级）
+        if (m_webDsh && m_webDsh->state() != QProcess::NotRunning) {
+            // 自家 sidecar 在跑：无事（快照+路径认亲，毫秒级）+ 会话清隐一拍
+            if (!m_webUrl.isEmpty())
+                prunePreviousRunSessions();
+            return;
+        }
         // 孤儿（上一代 GoodyBox 崩溃遗留，父死子活）：本会话拿不到它的
         // stdout/token，唤起链残缺——收掉重建，只走一次（收口不净则下拍再试）
         DshProvision::shutdownOurWebDsh(mcpServer);
         return;
     }
     ensureWebDsh(); // 不在=静默补拉（--no-open，绝不弹浏览器打扰）
+}
+
+// ---- 会话清隐（T-104 追加）：把上一轮托管投递的会话经网关归档 ----
+//
+// 网关协议（tools/dsh dsh-client-connection 实测破译）：token 换 cookie
+// （GET /?token=<t> 303 Set-Cookie dsh-auth-<nonce>），RPC = POST
+// /api/<endpoint>，body {"type":"client-request","rpcId":<uuid>,
+// "method":"workspace/archiveSession","payload":{"args":{"request":
+// {"sessionId":<id>}}}}；响应 {"result":{"ok":true,...}}。
+// 归档语义 = 从工作区列表消失、日志文件保留（产品口径日志永不物理删除）。
+// 候选 = workspace.sessionIds ∩ schedule 引用集 − 已归档 − 置顶 − 本轮在用
+//（lastDelivery/pendingDelivery 的 targetSessionId）；每拍最多 4 个防突发。
+// 两阶段：认证一拍（cookie 异步入罐）→ 归档一拍；401 = cookie 失效
+//（sidecar 重启换 token），重认证自愈。
+void DshModule::prunePreviousRunSessions()
+{
+    if (!m_webNam) {
+        m_webNam = new QNetworkAccessManager(this);
+        m_webNam->setCookieJar(new QNetworkCookieJar(m_webNam)); // 所有权移交
+        m_webNam->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    }
+    const QUrl url(m_webUrl);
+    const QString origin = QStringLiteral("%1://%2:%3")
+                               .arg(url.scheme(), url.host())
+                               .arg(url.port());
+    const QString token = QUrlQuery(url).queryItemValue(QStringLiteral("token"));
+    if (token.isEmpty())
+        return;
+
+    // ---- 两家 store：候选集计算（60s 一拍 ~60KB，主线程可忽略）----
+    const QString home = Paths::dshHome();
+    QSet<QString> refs, prot;
+    {
+        QFile f(home + QStringLiteral("/storages/schedule.json"));
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject tasks = QJsonDocument::fromJson(f.readAll())
+                                          .object()[QStringLiteral("tables")]
+                                          .toObject()[QStringLiteral("tasks")]
+                                          .toObject();
+            for (const auto &tv : tasks) {
+                const QJsonObject t = tv.toObject();
+                const auto addRef = [&refs](const QJsonValue &v) {
+                    const QString s = v.toString();
+                    if (!s.isEmpty())
+                        refs.insert(s);
+                };
+                const QJsonObject ld = t[QStringLiteral("lastDelivery")].toObject();
+                addRef(ld[QStringLiteral("targetSessionId")]);
+                prot.insert(ld[QStringLiteral("targetSessionId")].toString());
+                const QJsonObject pd = t[QStringLiteral("pendingDelivery")].toObject();
+                addRef(pd[QStringLiteral("targetSessionId")]);
+                prot.insert(pd[QStringLiteral("targetSessionId")].toString());
+                for (const auto &r : t[QStringLiteral("deliveryHistory")]
+                                        .toObject()[QStringLiteral("records")]
+                                        .toArray())
+                    addRef(r.toObject()[QStringLiteral("targetSessionId")]);
+                for (const auto &x : t[QStringLiteral("involvedSessionIds")].toArray())
+                    addRef(x);
+            }
+        }
+    }
+    QSet<QString> sessions, archived, pinned;
+    {
+        QFile f(home + QStringLiteral("/storages/workspace.json"));
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+            const QJsonObject glob = root[QStringLiteral("global")].toObject();
+            for (const auto &v : glob[QStringLiteral("archivedSessionIds")].toArray())
+                archived.insert(v.toString());
+            for (const auto &v : glob[QStringLiteral("pinnedSessionIds")].toArray())
+                pinned.insert(v.toString());
+            const QJsonObject wss = root[QStringLiteral("tables")]
+                                        .toObject()[QStringLiteral("workspaces")]
+                                        .toObject();
+            for (const auto &wv : wss)
+                for (const auto &v : wv.toObject()[QStringLiteral("sessionIds")].toArray())
+                    sessions.insert(v.toString());
+        }
+    }
+    QStringList candidates;
+    for (const QString &id : sessions) {
+        if (refs.contains(id) && !archived.contains(id) && !pinned.contains(id)
+            && !prot.contains(id))
+            candidates.append(id);
+        if (candidates.size() >= 4)
+            break; // 每拍上限，防积压突发
+    }
+    if (candidates.isEmpty())
+        return;
+
+    // ---- 两阶段：先认证一拍（cookie 异步入罐），下一拍起归档 ----
+    if (!m_webAuthed) {
+        QNetworkRequest auth(QUrl(origin + QStringLiteral("/?token=") + token));
+        auth.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                          QNetworkRequest::NoLessSafeRedirectPolicy);
+        QNetworkReply *rep = m_webNam->get(auth);
+        connect(rep, &QNetworkReply::finished, this, [this, rep] {
+            rep->deleteLater();
+            m_webAuthed = rep->error() == QNetworkReply::NoError;
+            if (!m_webAuthed)
+                qWarning("DshModule: DSH 网关认证失败：%s",
+                         qUtf8Printable(rep->errorString()));
+        });
+        return;
+    }
+
+    // ---- 归档 POST（async fire-and-forget）----
+    for (const QString &id : candidates) {
+        const QJsonObject body{
+            {QStringLiteral("type"), QStringLiteral("client-request")},
+            {QStringLiteral("rpcId"),
+             QUuid::createUuid().toString(QUuid::WithoutBraces)},
+            {QStringLiteral("method"), QStringLiteral("workspace/archiveSession")},
+            {QStringLiteral("payload"),
+             QJsonObject{{QStringLiteral("args"),
+                          QJsonObject{{QStringLiteral("request"),
+                                       QJsonObject{{QStringLiteral("sessionId"), id}}}}}}}};
+        QNetworkRequest req(QUrl(origin + QStringLiteral("/api/workspace/archiveSession")));
+        req.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/json"));
+        QNetworkReply *rep = m_webNam->post(
+            req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        connect(rep, &QNetworkReply::finished, this, [this, rep, id] {
+            rep->deleteLater();
+            if (rep->error() == QNetworkReply::AuthenticationRequiredError) {
+                m_webAuthed = false; // cookie 失效（sidecar 重启换 token），重认证
+                return;
+            }
+            if (rep->error() != QNetworkReply::NoError) {
+                qWarning("DshModule: 归档会话 %s 失败：%s", qUtf8Printable(id),
+                         qUtf8Printable(rep->errorString()));
+                return;
+            }
+            qInfo("DshModule: 已归档上一轮托管会话 %s", qUtf8Printable(id));
+        });
+    }
 }
 
 // 日报/月报落盘 → 摘要缓存刷新（T-083 修复「有记录」不出现）：dsh agent
