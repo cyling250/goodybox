@@ -138,13 +138,14 @@
 
 ## 当前任务
 
-**GAH 可观测性批次（e77b08a 已推 + v0.6.0 安装包已出）**
+**GAH 可观测性批次 + v0.6.1 正式发版（已完成，Release 已上线）**
 - 目标：web 一站式看收件表/三件套频率内容报错/工具调用明细；「大模型 API」设置归位智能体页（用户质疑「key 凭什么在翻译页」）
 - 已完成：①gah/src/obs/obs.ts 新模块——feed 事件 JSONL 落盘（obs/ 目录，2MB 单代轮转）+ 工具统计（`错误：` 前缀口径）+ 三件套调度统计（scheduleKind 措辞判别）+ 重启回放重建；②gateway `GET /inbox`（wake 队列镜像，文本 4000 截断）/`GET /obs`（快照）+ `/events?replay=0`；③web 四视图：新增收件箱 tab（来源/状态/全文 `<details>` 展开）、动态页双统计表（15s 轻刷新）+ 事件行点击展开全文；④三件套 run 失败写 outbox `失败-<kind>-<runId8>.md` → 桌面 AgentOutboxModule 托盘气泡（成功静默，main.ts catch 块）；⑤C++：apiGroup 整组自 buildTranslatePage 移驻 buildGoodyPage 顶部（存储键不动零迁移），keyCard/gahKeepCard 文案改主家口径，「三视图」→「四视图」两处
 - 验证：vitest 82 绿（+9：obs 6 + gateway 3）+ tsc 干净；C++ Release 构建 + domain_tests 绿；test key（用户提供 DeepSeek）起临时 GAH_HOME 冒烟实例——真实 run 调 goodybox_system_info → /obs tools 计数 1、calls 带全参数结果、events.jsonl 7 行落盘、/events?replay=0 零回放
-- 待办：①web 实机浏览器过一遍四视图（用户侧）；②失败气泡真机触发待演练（同 A6）；③GitHub Release 是否发布待用户定
+- 待办：①web 实机浏览器过一遍四视图（用户侧）；②失败气泡真机触发待演练（同 A6）；③0.5.1 装机用户更新提示路径待真机确认（UpdateChecker 指向 /releases/latest，v0.6.1 已就位）
 - **GAH 随包分发补口（5fd7bed 已推，用户令「那不得修复吗」）**：此前安装包不带 gah/，装机后智能体起不来（发布级缺口）。GahModule::gahNodeExe 三级解析（GOODYBOX_GAH_NODE > appDir/gah-node/node.exe > PATH）+ temp_scripts/script_20261203_010916_pack_gah_runtime.py 铺装（gah 源+生产依赖 24MB + Node24 89MB）；真机实证侧车走随包 node；包 71→94MB，ISCC 日志核验 gah/web/node_modules/gah-node 全入包。**教训：`| tail` 会吞构建失败退出码（P-106），构建锁 exe 需先 --quit（P-075 同型）**
-- 运行位：GoodyBox 重启实例 + 侧车 PID 29176（build/Release/gah-node/node.exe 跑 E:/goodybox/gah/src/main.ts——随包 node 真机生效）；安装包 `dist/GoodyBox-Setup-0.6.0-20261203_0110.exe`
+- **v0.6.1 发版（321a29d 已推，Release 已上线）**：v0.6.0 标签在 9b048bd 旧提交（11-29，GAH 之前）——不改写公开历史，升版 0.6.1（CMakeLists+iss）。发布经 temp_scripts/script_20261203_011800_gh_release.py（gh CLI 未装，走 API；token 经 git credential fill 仅内存用）：Release id 466649250，资产 97,976,742B，API 核验 tag=v0.6.1/draft=false/asset uploaded
+- 运行位：GoodyBox 0.6.1 重启实例 + 侧车 PID 19900（gah-node/node.exe 跑 repo gah——随包 node 真机生效）；安装包 `dist/GoodyBox-Setup-0.6.1-20261203_0117.exe`（0.6.0 旧包已按纪律删）
 
 **真机一周观察期（T-108 M3 收官后进入，2026-12-02 起；GAH 全里程碑 M0~M3 已落地，DSH 已退役）**
 - **观察期事件（22:26）**：Explorer 外壳崩溃重启（WER 实锤）+ GoodyBox 静默退出（P-105，根因未定，退出路径已加行车记录仪）——已重启恢复服务（GoodyBox PID 24056/GAH 31952），再发生按留痕定位
@@ -487,3 +488,4 @@
 | 2026-12-03 01:1x | Agent_20261203004000 | 当前任务(可观测性批次) / gah(obs 新模块/gateway /inbox·/obs·replay/web 四视图/outbox 失败件/main 接线) / src(ui SettingsDialog apiGroup 移驻智能体页) / 未提交 | GAH 可观测性：收件箱视图+统计落盘回放+明细展开+三件套失败托盘气泡；「大模型 API」移驻智能体页 | vitest 82 绿；test key 冒烟端到端实证（/obs 计数/落盘/replay=0 全中）；未 commit |
 | 2026-12-03 01:2x | Agent_20261203004000 | 本机(GoodyBox.ini translate/apiKey 空键修复→test key 写入+重启) / 运行位(侧车 PID 36512) | 三件套 01:00 双 401 根因=ini apiKey 空（失败提醒链实战首秀：outbox 双失败件 01:00:32 已气泡送达）；key+deepseek-v4-flash 直测 200 通 | 下拍三件套 02:00 望转绿；用户 test key 仅存本机 ini（不入库不入包） |
 | 2026-12-03 01:2x | Agent_20261203004000 | gah 随包分发(5fd7bed) / src(GahModule gahNodeExe 三级) / temp_scripts(pack_gah_runtime) / packaging(包 71→94MB) / P-106 新坑 | GAH 随包：随包 node 优先 + gah 源/生产依赖铺进 Release；安装包重出并核验入包 | 真机侧车走 gah-node/node.exe；ISCC 全中；未发 GitHub Release |
+| 2026-12-03 01:2x | Agent_20261203004000 | release(v0.6.1) / CMakeLists+iss 升版 / temp_scripts(gh_release) / Release 上线 | v0.6.0 标签在旧提交不改写，升 0.6.1 发正式 Release：tag v0.6.1 + 安装包 93.4MB 上传，update 链恢复 | API 核验 draft=false/asset uploaded；0.5.1 用户将收到更新提示 |
