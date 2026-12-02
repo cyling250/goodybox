@@ -9,6 +9,8 @@ set(CMAKE_AUTOUIC ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Svg)
 
 add_library(goodybox_core STATIC
+    agentharness/AgentHarness.cpp
+    agentharness/AgentHarness.h
     annotation/AnnotationCanvas.cpp
     annotation/AnnotationCanvas.h
     annotation/AnnotationItem.h

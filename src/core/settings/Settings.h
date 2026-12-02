@@ -90,6 +90,9 @@ public:
     quint32 searchHotKeyVk() const;
     quint32 searchHotKeyModifiers() const;
     void setSearchHotKey(quint32 vk, quint32 mod);
+    // 手动指令卡热键（T-108 M2，默认 Ctrl+Alt+G；设置页键卡随 M3 统一补）
+    quint32 agentManualHotKeyVk() const;
+    quint32 agentManualHotKeyModifiers() const;
 
     // ---- 活动监控 ----
     // 总开关（默认关闭；开启即授权文本镜像 + 窗口时间线 + OCR 快照，
@@ -130,6 +133,11 @@ public:
     // key 不设独立页——统一跟随 translate/ 系配置（翻译=GAH 同源，用户决议）
     bool gahKeepAlive() const;
     void setGahKeepAlive(bool on);
+    // 发件节流（T-108 M2，ini 键先行、设置页键卡随 M3）：安静时段不弹通知
+    //（跨午夜语义），日上限防轰炸
+    int agentQuietStartHour() const; // 默认 -1=不启用
+    int agentQuietEndHour() const;   // 默认 -1=不启用
+    int agentDailyNotifyLimit() const; // 默认 200
 
     // ---- 更新自查 ----
     // 用户选择"跳过此版本"的 Release 版本号（如 "v0.5.0"）；启动自动检查时

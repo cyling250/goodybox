@@ -74,12 +74,23 @@ public:
     // T-089 批注：设置页「桌面端随 GoodyBox 常驻」开关切换后启停保活看门狗
     //（开=启动周期检测并立即保活一拍，关=停止）
 
-    // ---- 贡献点：GAH 智能体（GahModule 发布；设置页消费，T-108） ----
+    // ---- 贡献点：GAH 智能体（GahModule 发布；设置页/收件表模块消费，T-108） ----
     // 「GAH 管家随 GoodyBox 常驻」开关切换：开=启看门狗并立即保活一拍；
     // 关=停看门狗并收口侧车（自研 agent 不在跑即完全停摆，无手动唤起面）
     std::function<void(bool)> gahSetKeepAlive;
     // 运行状态行（设置页 1s 轮询读取；进程内枚举/字符串拼装，代价可忽略）
     std::function<QString()> gahEngineStatus;
+    // 带 token 的网关地址（http://127.0.0.1:<port>/?token=…；空串=侧车不在
+    // 或 URL 未就绪——收件表模块排空前判空）。消费方自行解析 origin+token
+    std::function<QString()> gahGatewayUrl;
+
+    // ---- 贡献点：agent 收件表（AgentInboxModule 发布，T-108 M2） ----
+    // 事件入收件表（持久 inbox.json，60s 排空拍投 GAH 网关；3 次退避进死信）
+    std::function<void(const QString &source, const QString &text)> submitAgentEvent;
+
+    // ---- 托盘死信角标（组合根发布；AgentInboxModule 置数，T-108 M2/D3） ----
+    // n>0: 托盘图标合成角标+tooltip；n=0: 还原底图
+    std::function<void(int)> agentSetDeadLetterBadge;
     std::function<void(bool)> dshSetDesktopKeepAlive;
 
     // ---- 贡献点：收纳盒（BoxModule 发布；设置页消费，T-069b 菜单精简） ----

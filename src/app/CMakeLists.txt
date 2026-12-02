@@ -121,6 +121,25 @@ target_link_libraries(goodybox_module_gah PUBLIC
     goodybox_app_infra
 )
 
+# ---- 功能模块：agent 收件表（T-108 M2：手动指令卡/60s 排空/退避死信角标） ----
+add_library(goodybox_module_agentinbox STATIC
+    modules/AgentInboxModule.cpp
+    modules/AgentInboxModule.h
+)
+target_link_libraries(goodybox_module_agentinbox PUBLIC
+    goodybox_app_infra
+    goodybox_ui_agent
+)
+
+# ---- 功能模块：agent 发件箱（T-108 M2：outbox watcher/节流派发） ----
+add_library(goodybox_module_agentoutbox STATIC
+    modules/AgentOutboxModule.cpp
+    modules/AgentOutboxModule.h
+)
+target_link_libraries(goodybox_module_agentoutbox PUBLIC
+    goodybox_app_infra
+)
+
 # ---- 聚合目标：可执行只链接 goodybox_modules ----
 add_library(goodybox_modules INTERFACE)
 target_link_libraries(goodybox_modules INTERFACE
@@ -132,5 +151,7 @@ target_link_libraries(goodybox_modules INTERFACE
     goodybox_module_box
     goodybox_module_dsh
     goodybox_module_gah
+    goodybox_module_agentinbox
+    goodybox_module_agentoutbox
     goodybox_module_search
 )

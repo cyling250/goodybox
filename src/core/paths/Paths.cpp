@@ -65,6 +65,12 @@ QString Paths::gahHome()
     return QDir(envDataBase() + QStringLiteral("/GoodyBox/gah")).absolutePath();
 }
 
+QString Paths::agentDataDir()
+{
+    // T-108 M2 收件表目录（对齐 calendar/box 单层 env 拼法）
+    return QDir(envDataBase() + QStringLiteral("/GoodyBox/agent")).absolutePath();
+}
+
 void Paths::setDataRootOverride(const QString &dir)
 {
     g_dataRootOverride = dir;

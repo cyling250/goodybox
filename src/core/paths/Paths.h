@@ -44,6 +44,10 @@ public:
     // 单层 env 口径对齐 dshHome）——GAH_HOME 注入 sidecar，fs 围栏根
     static QString gahHome();
 
+    // agent 收件表目录（T-108 M2 单层 env 口径：%LOCALAPPDATA%/GoodyBox/agent，
+    // inbox.json 落此——GoodyBox 侧收件表与 GAH 家目录分置，各归各家）
+    static QString agentDataDir();
+
     // 单测注入：替换 dataRoot 系根（空串 = 恢复默认）
     static void setDataRootOverride(const QString &dir);
 };

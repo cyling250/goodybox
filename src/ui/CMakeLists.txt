@@ -206,6 +206,19 @@ target_link_libraries(goodybox_ui_search PUBLIC
 )
 target_include_directories(goodybox_ui_search PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+# ---- GAH 智能体界面（T-108 M2：手动指令卡全局小卡） ----
+add_library(goodybox_ui_agent STATIC
+    agent/ManualCommandCard.cpp
+    agent/ManualCommandCard.h
+)
+target_link_libraries(goodybox_ui_agent PUBLIC
+    goodybox_ui_theming
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+)
+target_include_directories(goodybox_ui_agent PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
 # ---- 设置界面（跨功能配置 UI，由外壳使用） ----
 # 2026-11-19 Fluent 改版 M1：SettingCard/ToggleSwitch 为 Win11 设置卡片组件
 add_library(goodybox_ui_settings STATIC
@@ -232,6 +245,7 @@ target_include_directories(goodybox_ui_settings PUBLIC "${CMAKE_CURRENT_SOURCE_D
 add_library(goodybox_ui INTERFACE)
 target_link_libraries(goodybox_ui INTERFACE
     goodybox_ui_theming
+    goodybox_ui_agent
     goodybox_ui_capture
     goodybox_ui_pin
     goodybox_ui_translate

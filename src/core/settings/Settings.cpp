@@ -441,6 +441,31 @@ void Settings::setGahKeepAlive(bool on)
     syncChecked();
 }
 
+quint32 Settings::agentManualHotKeyVk() const
+{
+    return readHotkeyVk(m_s, "hotkey/agentManualVk", 0x47 /* G */);
+}
+
+quint32 Settings::agentManualHotKeyModifiers() const
+{
+    return readHotkeyMods(m_s, "hotkey/agentManualMod", 0x0003 /* Ctrl+Alt */);
+}
+
+int Settings::agentQuietStartHour() const
+{
+    return m_s.value("agent/quietStartHour", -1).toInt();
+}
+
+int Settings::agentQuietEndHour() const
+{
+    return m_s.value("agent/quietEndHour", -1).toInt();
+}
+
+int Settings::agentDailyNotifyLimit() const
+{
+    return m_s.value("agent/dailyNotifyLimit", 200).toInt();
+}
+
 // T-074 M2.5：MCP 服务器进程改写 ini 后触发（ExternalSyncWatcher → dirty 文件）。
 // QSettings 的 sync 会把磁盘上的外部变更合并进本实例，随后各 getter 读到新值
 void Settings::syncExternal()

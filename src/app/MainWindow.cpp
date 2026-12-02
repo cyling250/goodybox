@@ -6,6 +6,8 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QProgressDialog>
 #include <QScreen>
 #include <QTimer>
@@ -19,6 +21,8 @@
 #include "core/update/UpdateChecker.h"
 #include "core/update/UpdateDownloader.h"
 #include "modules/ActivityMonitorModule.h"
+#include "modules/AgentInboxModule.h"
+#include "modules/AgentOutboxModule.h"
 #include "modules/BoxModule.h"
 #include "modules/CalendarModule.h"
 #include "modules/CaptureModule.h"
@@ -69,6 +73,32 @@ MainWindow::MainWindow(QObject *parent)
     // 日历模块托盘「日历设置」入口：打开应用设置对话框并定位桌面日历页
     m_services->openCalendarSettings = [this] { onShowSettings(true); };
 
+    // agent 死信角标（T-108 M2/D3）：n>0 在托盘底图右上角合成红点+计数，
+    // tooltip 提示；n=0 还原底图。角标 QIcon 合成仅状态翻转时执行一次
+    //（最简两态版：有点/无点，蓝图 §7.5 回退方案=仅气泡）
+    m_services->agentSetDeadLetterBadge = [this](int n) {
+        if (n == m_agentDeadCount)
+            return;
+        m_agentDeadCount = n;
+        if (n <= 0) {
+            m_tray->setIcon(QIcon(QStringLiteral(":/app_icon.svg")));
+            m_tray->setToolTip("GoodyBox\n按 F1 截图");
+            return;
+        }
+        QPixmap base = QIcon(QStringLiteral(":/app_icon.svg")).pixmap(64, 64);
+        QPainter painter(&base);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0xd9, 0x3b, 0x3b));
+        painter.drawEllipse(QRect(38, 38, 24, 24));
+        painter.setPen(QColor(Qt::white));
+        painter.drawText(QRect(38, 38, 24, 24), Qt::AlignCenter,
+                         n > 9 ? QStringLiteral("9+") : QString::number(n));
+        painter.end();
+        m_tray->setIcon(QIcon(base));
+        m_tray->setToolTip(QStringLiteral("GoodyBox\n%1 条管家投递失败（死信）").arg(n));
+    };
+
     // ---- 注册功能模块（注册顺序 = 托盘菜单中功能项顺序；拔插功能改此处） ----
     m_registry.add(std::make_unique<CaptureModule>());
     m_registry.add(std::make_unique<PinModule>());
@@ -76,6 +106,8 @@ MainWindow::MainWindow(QObject *parent)
     m_registry.add(std::make_unique<ActivityMonitorModule>());
     m_registry.add(std::make_unique<DshModule>());
     m_registry.add(std::make_unique<GahModule>()); // T-108 GAH 智能体宿主（拉起/保活自研侧车）
+    m_registry.add(std::make_unique<AgentInboxModule>()); // T-108 M2 收件表（手动卡/排空/死信）
+    m_registry.add(std::make_unique<AgentOutboxModule>()); // T-108 M2 发件箱（outbox watcher/节流）
     m_registry.add(std::make_unique<CalendarModule>());
     m_registry.add(std::make_unique<BoxModule>());
     m_registry.add(std::make_unique<SearchModule>()); // T-093 全盘文件秒搜

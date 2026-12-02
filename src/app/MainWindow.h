@@ -43,6 +43,7 @@ private:
     QSystemTrayIcon *m_tray;
     QMenu *m_menu;
     QTimer *m_updateTimer = nullptr;    // 24h 定期更新自查（T-077）
+    int m_agentDeadCount = -1;          // agent 死信角标当前值（-1=未初始化，防重复合成）
     GlobalHotKey m_hotKey;              // 全局热键注册器（nativeEventFilter 由该类安装）
     RapidOcrService *m_ocr = nullptr;  // 共享 OCR 引擎（子进程昂贵，全局唯一）
     CaptureHistoryJob *m_captureHistory = nullptr; // 截图历史标注+清理（T-074）

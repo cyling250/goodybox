@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include "core/agentharness/AgentHarness.h"
 #include "core/annotation/AnnotationCanvas.h"
 #include "core/calendar/CalendarLayout.h"
 #include "core/box/BoxLayout.h"
@@ -4862,6 +4863,92 @@ private slots:
         QImage nullImg;
         goodybox::IconService::normalizeIconAlpha(nullImg);
         QVERIFY(nullImg.isNull());
+    }
+
+    // ---- agent 收件表纯函数（T-108 M2，core/agentharness）----
+    void agentHarnessInboxRoundtrip()
+    {
+        using namespace goodybox::agentharness;
+        InboxDocument doc;
+        AgentEvent e;
+        e.id = QStringLiteral("evt-1");
+        e.source = QStringLiteral("manual");
+        e.text = QStringLiteral("检查日历");
+        e.createdAtMs = 1234;
+        e.status = QStringLiteral("pending");
+        e.tries = 1;
+        e.nextAttemptMs = 60'000;
+        e.lastError = QStringLiteral("超时");
+        doc.events.append(e);
+        doc.bookmarks.insert(QStringLiteral("download"), 999);
+
+        const InboxDocument back = InboxDocument::fromJson(doc.toJson());
+        QCOMPARE(back.version, 1);
+        QCOMPARE(back.events.size(), 1);
+        QCOMPARE(back.events[0].id, e.id);
+        QCOMPARE(back.events[0].text, e.text);
+        QCOMPARE(back.events[0].tries, 1);
+        QCOMPARE(back.events[0].nextAttemptMs, qint64(60'000));
+        QCOMPARE(back.events[0].lastError, e.lastError);
+        QCOMPARE(back.bookmarks.value(QStringLiteral("download")), qint64(999));
+
+        // 坏档容错：空版不抛（调用方保内存版不回写覆盖）
+        const InboxDocument bad = InboxDocument::fromJson(QByteArray("not-json"));
+        QVERIFY(bad.events.isEmpty());
+        // 无 id 残条丢弃
+        const InboxDocument partial = InboxDocument::fromJson(
+            QByteArrayLiteral("{\"version\":1,\"events\":[{\"source\":\"manual\"}]}"));
+        QVERIFY(partial.events.isEmpty());
+    }
+
+    void agentHarnessBackoff()
+    {
+        using namespace goodybox::agentharness;
+        QCOMPARE(nextBackoffMs(1), qint64(60'000));
+        QCOMPARE(nextBackoffMs(2), qint64(5 * 60'000));
+        QCOMPARE(nextBackoffMs(3), qint64(15 * 60'000));
+        QVERIFY(!isDead(0));
+        QVERIFY(!isDead(2));
+        QVERIFY(isDead(3));
+    }
+
+    void agentHarnessOutboxPolicy()
+    {
+        using namespace goodybox::agentharness;
+        OutboxPolicyConfig off; // 默认不启用安静时段
+        QVERIFY(!inQuietHours(23, off));
+        QVERIFY(notifyAllowed(23, 0, off));
+
+        OutboxPolicyConfig wrap;
+        wrap.quietStartHour = 22;
+        wrap.quietEndHour = 8;
+        QVERIFY(inQuietHours(23, wrap)); // 跨午夜段内
+        QVERIFY(inQuietHours(3, wrap));
+        QVERIFY(!inQuietHours(12, wrap));
+        QVERIFY(!notifyAllowed(23, 0, wrap));
+        QVERIFY(notifyAllowed(12, 0, wrap));
+
+        OutboxPolicyConfig straight;
+        straight.quietStartHour = 1;
+        straight.quietEndHour = 6;
+        QVERIFY(inQuietHours(1, straight));
+        QVERIFY(inQuietHours(5, straight));
+        QVERIFY(!inQuietHours(6, straight)); // 终点本时不静音
+        QVERIFY(!inQuietHours(0, straight));
+
+        OutboxPolicyConfig limit; // 日上限
+        limit.dailyLimit = 2;
+        QVERIFY(notifyAllowed(10, 1, limit));
+        QVERIFY(!notifyAllowed(10, 2, limit));
+    }
+
+    void agentHarnessWakeBody()
+    {
+        const QByteArray body = goodybox::agentharness::wakeRequestBody(
+            QStringLiteral("manual"), QStringLiteral("检查日历"));
+        const QJsonObject o = QJsonDocument::fromJson(body).object();
+        QCOMPARE(o.value(QStringLiteral("source")).toString(), QStringLiteral("manual"));
+        QCOMPARE(o.value(QStringLiteral("text")).toString(), QStringLiteral("检查日历"));
     }
 };
 

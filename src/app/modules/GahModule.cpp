@@ -127,6 +127,8 @@ void GahModule::init(AppServices &services)
                    ? QStringLiteral("未运行 · 看门狗待拉起")
                    : QStringLiteral("已停用");
     };
+    // 网关地址槽（收件表模块投递 /wake 用；空串=侧车不在或未握手）
+    services.gahGatewayUrl = [this]() -> QString { return m_gatewayUrl; };
 
     // 保活看门狗（照 DshModule T-089 批注沿袭）：init 只装配（红线 6），
     // 3s 后首拍拉起，60s 周期断活补拉。回调=进程快照毫秒级
@@ -158,6 +160,7 @@ void GahModule::shutdownSidecar()
     if (m_services) {
         m_services->gahSetKeepAlive = nullptr;
         m_services->gahEngineStatus = nullptr;
+        m_services->gahGatewayUrl = nullptr;
     }
     if (m_gah && m_gah->state() != QProcess::NotRunning) {
         m_gah->kill();
