@@ -39,6 +39,7 @@ private:
     void keepAlive();          // 60s 看门狗一拍 = ensureGah（开关守卫在首行）
     void shutdownSidecar();    // 收口侧车（设置开关关停与模块退出共用）
     void ensureDigestWatcher(); // 工作摘要落盘监听（自 DshModule 移植，M3 接管）
+    QString queueSummary();     // 收件队列/排定/待确认摘要（读 GAH home 小文件，30s 缓存）
     void sendProbeWake();      // 探针：网关就绪后塞一条事件（M0 验收演示）
     void startProbePolling();  // 5s 轮询 feed 等本轮 run 出结果
     void pollFeed();           // 拉一次 /feed，找本轮 run-finished/run-error
@@ -52,6 +53,8 @@ private:
     QNetworkAccessManager *m_nam = nullptr;
     QString m_probeRunId;                // 探针 wake 对应的 run（feed 轮询匹配用）
     int m_probePollsLeft = 0;            // 剩余轮询次数（5s 一拍，约 90s 上限）
+    QString m_summaryCache;              // 队列摘要缓存（1s 状态行轮询 → 30s 实读）
+    qint64 m_summaryAtMs = 0;            // 缓存时刻
 };
 
 } // namespace goodybox

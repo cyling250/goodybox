@@ -9,6 +9,7 @@
 #include <windows.h> // 孤儿判定：OpenProcess / GetExitCodeProcess
 
 #include <QDate>
+#include <QDateTime>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -167,14 +168,18 @@ void GahModule::init(AppServices &services)
         }
     };
     services.gahEngineStatus = [this]() -> QString {
+        QString base;
         if (m_gah && m_gah->state() != QProcess::NotRunning) {
-            return m_gatewayUrl.isEmpty()
+            base = m_gatewayUrl.isEmpty()
                        ? QStringLiteral("启动中 · 等待网关握手")
                        : QStringLiteral("运行中 · 网关已就绪");
+        } else {
+            base = Settings::instance().gahKeepAlive()
+                       ? QStringLiteral("未运行 · 看门狗待拉起")
+                       : QStringLiteral("已停用");
         }
-        return Settings::instance().gahKeepAlive()
-                   ? QStringLiteral("未运行 · 看门狗待拉起")
-                   : QStringLiteral("已停用");
+        const QString summary = queueSummary();
+        return summary.isEmpty() ? base : base + QStringLiteral(" · ") + summary;
     };
     // 网关地址槽（收件表模块投递 /wake 用；空串=侧车不在或未握手）
     services.gahGatewayUrl = [this]() -> QString { return m_gatewayUrl; };
@@ -446,6 +451,54 @@ void GahModule::pollFeed()
     });
 }
 
+
+// 收件队列摘要（设置页状态行「接下来要干什么」）：读 GAH 家 inbox.json/
+// tasks.json 小文件（KB 级）算 pending/排定/待确认——状态行 1s 轮询，此读
+// 30s 缓存一次（红线 6：回调均值毫秒级）
+QString GahModule::queueSummary()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!m_summaryCache.isNull() && now - m_summaryAtMs < 30000)
+        return m_summaryCache;
+    m_summaryAtMs = now;
+    int pending = 0;
+    int scheduled = 0;
+    int review = 0;
+    const QString home = Paths::gahHome();
+    QFile inboxFile(home + QStringLiteral("/inbox.json"));
+    if (inboxFile.open(QIODevice::ReadOnly)) {
+        const QJsonArray events = QJsonDocument::fromJson(inboxFile.readAll())
+                                      .object()[QStringLiteral("events")]
+                                      .toArray();
+        for (const auto &v : events) {
+            const QJsonObject o = v.toObject();
+            if (o[QStringLiteral("status")].toString() != QStringLiteral("pending"))
+                continue;
+            const qint64 deliverAt =
+                static_cast<qint64>(o[QStringLiteral("deliverAtMs")].toDouble(0));
+            if (deliverAt > now)
+                scheduled++;
+            else
+                pending++;
+        }
+    }
+    QFile tasksFile(home + QStringLiteral("/tasks.json"));
+    if (tasksFile.open(QIODevice::ReadOnly)) {
+        const QJsonArray tasks = QJsonDocument::fromJson(tasksFile.readAll())
+                                     .object()[QStringLiteral("tasks")]
+                                     .toArray();
+        for (const auto &v : tasks) {
+            if (v.toObject()[QStringLiteral("status")].toString()
+                == QStringLiteral("review"))
+                review++;
+        }
+    }
+    m_summaryCache = QStringLiteral("队列 %1 · 排定 %2 · 待确认 %3")
+                         .arg(pending)
+                         .arg(scheduled)
+                         .arg(review);
+    return m_summaryCache;
+}
 
 // 工作摘要落盘监听（自 DshModule 移植）：GAH agent 在独立进程写
 // digest/daily|monthly，无跨进程通知；QFileSystemWatcher 非递归监听叶子
