@@ -217,8 +217,9 @@ void GahModule::shutdown()
 }
 
 // 连带收口自家 sidecar：JSONL 追加式存储强杀安全（对齐 DSH 口径）；撤销
-// 设置页双槽防悬垂。退出路径与总开关关停共用；退出后无看门狗，不会有
-// 机制复活 GAH
+// 设置页双槽防悬垂。退出路径与总开关关停共用；**/T 杀进程树**——node 的
+// 子进程 mcp_server 随树收口（架构核对 2026-12-02：QProcess::kill 只杀
+// node 本体，mcp_server 会成孤儿）。退出后无看门狗，不会有机制复活 GAH
 void GahModule::shutdownSidecar()
 {
     if (m_services) {
@@ -228,8 +229,12 @@ void GahModule::shutdownSidecar()
         m_services->gahOpenChat = nullptr;
     }
     if (m_gah && m_gah->state() != QProcess::NotRunning) {
+        const qint64 pid = m_gah->processId();
         m_gah->kill();
         m_gah->waitForFinished(3000);
+        QProcess::execute(QStringLiteral("taskkill"),
+                          {QStringLiteral("/PID"), QString::number(pid),
+                           QStringLiteral("/T"), QStringLiteral("/F")});
     }
     m_gatewayUrl.clear();
 }
@@ -273,7 +278,7 @@ void GahModule::ensureGah()
                 qInfo("GahModule: 收掉孤儿 GAH（pid %lld），下拍重建", pid);
                 QProcess::execute(QStringLiteral("taskkill"),
                                   {QStringLiteral("/PID"), QString::number(pid),
-                                   QStringLiteral("/F")});
+                                   QStringLiteral("/T"), QStringLiteral("/F")});
                 return;
             }
         }

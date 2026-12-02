@@ -25,6 +25,7 @@ signals:
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
+    void changeEvent(QEvent *event) override; // 失焦即收
     void paintEvent(QPaintEvent *event) override;
 
 private:

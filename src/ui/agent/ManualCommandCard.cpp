@@ -72,6 +72,14 @@ bool ManualCommandCard::eventFilter(QObject *obj, QEvent *event)
     return QWidget::eventFilter(obj, event);
 }
 
+void ManualCommandCard::changeEvent(QEvent *event)
+{
+    // 失焦即收（头注释声明的交互；架构核对 2026-12-02 补实现）
+    if (event->type() == QEvent::WindowDeactivate && isVisible())
+        dismiss();
+    QWidget::changeEvent(event);
+}
+
 void ManualCommandCard::paintEvent(QPaintEvent *event)
 {
     QWidget::paintEvent(event); // 底色交给 QSS；保留入口便于后续画阴影
