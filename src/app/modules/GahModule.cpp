@@ -79,15 +79,19 @@ QString gahSourceRoot()
     return {};
 }
 
-// node 解析：M0 用系统 PATH 的 node（须 Node ≥24 原生跑 TS）。**刻意不用
-// tools/node**——DshProvision::dshWebRunning 以 tools node 全路径快照判 DSH
-// 在跑，GAH 若共用同一 node 会被误判成「DSH 在跑」而跳过补拉（跨模块污染）。
-// GOODYBOX_GAH_NODE 可覆盖；独立 node 副本随 M3 打包分发落地
+// node 解析：三级——①GOODYBOX_GAH_NODE 覆盖 ②随包副本 gah-node/node.exe
+//（打包位：ISCC 前由 scripts/pack_gah_runtime.py 铺入 build/Release）③系统
+// PATH 的 node。**不走 tools/node**：旧 DSH 共链时代怕跨模块误判，DSH 已
+// 退役，随包副本独立目录不与他人共用。须 Node ≥24 原生跑 TS
 QString gahNodeExe()
 {
     const QString overrideNode = qEnvironmentVariable("GOODYBOX_GAH_NODE");
     if (!overrideNode.isEmpty())
         return overrideNode;
+    const QString bundled = QCoreApplication::applicationDirPath()
+                            + QStringLiteral("/gah-node/node.exe");
+    if (QFileInfo::exists(bundled))
+        return bundled;
     return QStringLiteral("node");
 }
 
