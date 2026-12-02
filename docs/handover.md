@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 03:5x（并行会话撞号结算——远端 T-104 DSH 网页版形态（桌面端退役 sidecar+浏览器，d640460）+ 本地让号重排：/optimize 运行 #2=T-105（八批，7e6fc52）、运行 #3=T-106（四批，1555546）、坑 P-099/P-100；116 用例全绿；T-104 网页版与 T-106 优化均待托盘退出重链） · Agent_20261202014500（远端）/ Agent_20261202002700（本地）
+> 最后更新：2026-12-02 02:5x（T-104 ✅——DSH 网页版形态：桌面端退役改 tools/dsh sidecar+浏览器，托管家 %LOCALAPPDATA%/GoodyBox/dsh 单层纳管，双层根因排障 junction 悬空+会话旧身份戳，实测全图激活投递冲出；终版接力已自动完成重链拉起+删 ~/.dsh；build-check 0 警 ctest 全绿 commit d640460） · Agent_20261202014500；并行会话撞号结算（本地）：/optimize 运行 #2=T-105（八批，7e6fc52）、运行 #3=T-106（四批，1555546），坑 P-101/P-102——116 用例全绿；T-104 网页版+会话清隐与 T-106 优化均待托盘退出重链 · 本地 Agent_20261202002700
 
 ## 项目快照
 
@@ -61,7 +61,7 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460：桌面端退役，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其终版接力重链已被本机 03:00 重链覆盖）**；本机 build/Release = T-105（/optimize 运行 #2）产物（桌面端旧形态二进制）运行中（03:01 拉起 PID 30056，生产树 ctest 112 绿）——T-104 网页版与 T-106（运行 #3）均未编入，待托盘退出重链**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = T-105（/optimize 运行 #2）产物（桌面端旧形态二进制）运行中（03:01 拉起 PID 30056，生产树 ctest 112 绿）——T-104 网页版/会话清隐与 T-106（运行 #3）均未编入，待托盘退出重链（relay_t104b 与本地重链届时一并完成）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
 
@@ -72,12 +72,12 @@
 ### T-106 /optimize 运行 #3：余量精读四批（回归修复+core 修复+测试补强+UI 重构）
 - **执行智能体**：Agent_20261202002700
 - **结果**：✅ 4 批全验收零回滚，提交 `1555546`（28 文件 +726/−288，未推送）：6B 回归修复（空标题提示重入残留→单飞定时器+成员基线；Esc 透传语义；descLines 排版缓存；downloader 父挂 progress；搜索首行选中）｜ core 修复（日历 12/25「圣诞夜」→「圣诞节」含断言同步、IconService.retainOnly 缓存收口防膨胀+占位块、SnapshotOcrPipeline 注释失真）｜ +4 用例 116 全绿（OCR 响应解析/翻译响应提取/划词轮询决策/图标 alpha 归一四处抽纯）｜ UI 等价重构（editSheet 收编 FluentTheme 双模板逐字节、日历字体族 12 处收敛、热键三链 kHotkeySpecs 表驱动）；降级 16 项复审：可动手 4 条已做、维持 3 条、关闭 1 条
-- **相关坑**：P-100 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #3 节：逐批明细、过滤记录、续接入口）
+- **相关坑**：P-102 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #3 节：逐批明细、过滤记录、续接入口）
 
 ### T-105 /optimize 运行 #2：全域优化八批（测试+引擎+存储+MCP+UI+文档）
 - **执行智能体**：Agent_20261202002700
 - **结果**：✅ 8 批全验收零回滚（批 2 修改代理协议中断一次，主审接跑自测后照常独立验收），提交 `7e6fc52`（42 文件 +2358/−693，未推送）：+19 用例 93→112 全绿；秒搜引擎 5 缺陷（noUsn 活锁/整表回写/V2 越界/size UB/多点区间）、析构挂死 2s 上限、坏档 .bad 留证、DshProvision 坏档不覆写+种子标记后置+升级链去重 −18 行、MCP 协议帧抽纯+截图临时文件保留 10 张+日历外观字段、UI 三处失真文案+死 API+失败红字+空标题反馈+索引状态轮询+减少动效收编 FluentTheme；handover 484→316 压实、README 19 处修正
-- **相关坑**：P-099 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #2 节：逐批明细、降级 16 项、待决策 11 项、运行 #3 续接入口）
+- **相关坑**：P-101 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #2 节：逐批明细、降级 16 项、待决策 11 项、运行 #3 续接入口）
 
 
 ### T-104 DSH 网页版形态：桌面端退役改 sidecar+浏览器（全链纳管）
@@ -98,6 +98,14 @@
   0 警 ctest 全绿，commit d640460
 - **相关坑**：P-097/P-098 ｜ 需求：[requirements/20261202-dsh-web.md](../requirements/20261202-dsh-web.md) ｜
   本条自足（接力脚本 temp_scripts/relay_t104.sh）
+  。**追加（2026-12-02，用户反馈会话堆积 + 裁决「agent 删自己不可能，产品侧删上一轮」）**：
+  会话清隐落地。转录实锤 agent reasoning 原文「no tool for that」——prompt 的
+  「删除本会话」指令不可执行，非不遵从（P-099）；网关协议实测破译（token 换
+  cookie 303 + POST /api/<endpoint> typert 信封）；DshModule::prunePreviousRunSessions
+  看门狗每拍两阶段自动归档上一轮投递会话（workspace/archiveSession，候选=
+  sessionIds∩调度引用集−已归档−置顶−本轮在用，≤4/拍，401 重认证自愈，
+  QNAM+CookieJar 异步零阻塞）；积压 18 会话一次性清理 18/18 OK（含空壳投递
+  残件）；relay_t104b 挂起等托盘退出重链；commit 01be68e
 
 ### T-103 桌面日历外观设置：配色方案 + 底板透明度（用户点名）
 - **执行智能体**：Agent_20261201201000
@@ -173,7 +181,7 @@
 
 ## 当前任务
 
-**T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅）**
+**T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
 - 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
 - 注意：浏览器旧标签（手动排障期开的 3080 页）token 已失效，关掉重开即可
 
@@ -268,13 +276,13 @@
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
 
-### P-099 Git Bash 环境二连：裸调 build-check exe 报 127；后台代理 cwd 重置误落文件
+### P-101 Git Bash 环境二连：裸调 build-check exe 报 127；后台代理 cwd 重置误落文件
 - **关联任务**：T-105 ｜ 记录智能体：Agent_20261202002700
 - **现象**：①`build-check/Release/goodybox_domain_tests.exe` 在 Git Bash 裸调 exit 127（Qt6Core.dll 在同目录仍拒载），ctest -V 同 exe 正常；②子代理构建命令因 cwd 重置+引号转义故障把日志/Testing/ 误写项目根
 - **原因**：①msys 加载器对 PATH/工作目录组合的 DLL 解析怪癖；②子代理长会话 shell cwd 不保（cd 不跨调用持久），相对路径重定向落错位置
 - **解决**：统计一律走 `ctest --test-dir build-check -C Release -V`；子代理工单强制日志绝对路径；误落文件由主审清理。教训：**验证命令给绝对路径模板，禁止相对重定向**
 
-### P-100 Edit 工具大文件多段编辑混入 LF 行尾
+### P-102 Edit 工具大文件多段编辑混入 LF 行尾
 - **关联任务**：T-106 ｜ 记录智能体：Agent_20261202002700
 - **现象**：R3-4 对 100% CRLF 的 SettingsDialog.cpp 多段 Edit 后，新增行成 LF 且既有孤立 CR 被归一化
 - **原因**：Edit 写入按 LF 生成新行，与既有 CRLF 混合（P-095 同族新变体，工具侧而非手术脚本侧）
@@ -290,6 +298,16 @@
 - **现象**：workspace 服务激活失败级联（workspaceController/sessionController pending），投递卡 pendingDelivery
 - **原因**：T-101 改名只迁 slug 目录与注册表；session.v4.jsonl.zstd 多帧流内部身份头仍记旧品牌路径，且两品牌同为 8 字节，字符串核对肉眼全过
 - **解决**：zstd 解压→字节替换 130 处→单帧重压缩归位（历史零损失）。教训：**数据迁移只改「文件名+注册表」不够，内容内嵌路径必须同批核对；洗名后字符串靠逐字节 dump 识破**
+
+### P-099 prompt 写「删除本会话」但 agent 无删会话工具：指令不可执行，静默堆积
+- **关联任务**：T-104 ｜ 记录智能体：Agent_20261202014500
+- **现象**：三托管任务每次投递留一个会话，工作区列表堆到 20+；agent reasoning
+  原文「I can't delete a session directly — there is no tool for that」
+- **原因**：T-099 起设计依赖 agent 会话自删，但 harness 工具面无任何会话删除/
+  归档工具（cordis 仅 inspect 无 invoke），指令从落地日起就不可执行
+- **解决**：产品侧接管——看门狗每拍 gateway archiveSession 上一轮会话（T-104
+  追加）；prompt 死指令候修（下次 prompt 版本化顺手删除）。教训：**给 agent 的
+  指令先验工具面存在性，遵从度观察前先证可执行**
 
 ### P-083 任务编号并行抢占：落码注释全按被占用的编号写
 - **关联任务**：T-088 ｜ 记录智能体：Agent_20261130230500
@@ -385,14 +403,16 @@
 
 > 维护智能体：Agent_20261117004800
 
-> 更早台账（2026-11-01 ~ 12-01）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
+> 更早台账（2026-11-01 ~ 11-20）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
-| 2026-12-02 03:5x | Agent_20261202002700 | 头部 / 历史任务(T-105/T-106 并入) / 当前任务(真机块并入) / 踩坑记录(P-099/P-100 并入) / 台账 / 归档(删本地 pits-072-091.md——内容被远端 pits-072-082.md 与主档覆盖) / git(合并 origin/master 65f6d88) | 撞号结算：远端 d640460 已用 T-104/P-097/P-098，本地后结算让号（运行#2→T-105、运行#3→T-106、坑→P-099/P-100，四笔提交信息保留原号，映射以本行与 ledger 为准）；合并 DshProvision/SettingsDialog/domain_tests/handover 双方意图全保留 | 合并后全量构建+ctest 复验 |
-| 2026-12-02 03:4x | Agent_20261202002700 | 头部 / 历史任务(T-106) / 当前任务(T-105/T-106 真机块并档) / 踩坑记录(P-100 入坑+P-078/079 归档 pits-072-091+索引更新) / 台账 / core(ChineseCalendar/IconService/SnapshotOcrPipeline) / ocr+translation(三件抽纯) / ui(九文件三件等价重构+R3-1 四件) / tests(+4 用例 116) / git(本笔提交) | T-106 /optimize 运行 #3 四批结算（R3-1 回归+小修/R3-2 core/R3-3 测试补强/R3-4 UI 重构），修改→验收全闭环零回滚 | ctest 116 全绿（112+4）；降级复审：可动手 4 做完、维持 3、关闭 1；观感/交互类待真机 |
+| 2026-12-02 04:0x | Agent_20261202002700 | 头部 / 历史任务(T-106/T-105 并入) / 当前任务(真机块并入) / 踩坑记录(P-101/P-102 并入，第二轮让号) / 台账 / 归档(删本地 pits-072-091.md) / git(合并 origin/master 65f6d88+e9796f4) | 撞号结算（两轮）：远端已用 T-104/P-097~P-099，本地让号（运行#2→T-105、运行#3→T-106、坑→P-101/P-102，原号留在提交信息）；DshModule 清隐+网页版与本地优化双方意图全保留；远端贴歪的台账行归位 | 合并后全量构建+ctest 复验 116 绿 |
+| 2026-12-02 05:5x | Agent_20261202014500 | 历史(T-104 追加) / 当前任务(清隐接力挂起) / 踩坑记录(P-099) / 台账 / src(DshModule prunePreviousRunSessions+网关协议) / git(01be68e 提交推送) / 本机(积压 18 会话 gateway 归档 18/18 + relay_t104b 布防) | T-104 追加：会话清隐（产品侧每拍归档上一轮投递会话，网关协议实测破译） | build-check 0 警 ctest 全绿 |
+| 2026-12-02 03:4x | Agent_20261202002700 | 头部 / 历史任务(T-106) / 当前任务(T-105/T-106 真机块并档) / 踩坑记录(P-102 入坑+P-078/079 归档 pits-072-091+索引更新) / 台账 / core(ChineseCalendar/IconService/SnapshotOcrPipeline) / ocr+translation(三件抽纯) / ui(九文件三件等价重构+R3-1 四件) / tests(+4 用例 116) / git(本笔提交) | T-106 /optimize 运行 #3 四批结算（R3-1 回归+小修/R3-2 core/R3-3 测试补强/R3-4 UI 重构），修改→验收全闭环零回滚 | ctest 116 全绿（112+4）；降级复审：可动手 4 做完、维持 3、关闭 1；观感/交互类待真机 |
 | 2026-12-02 03:01 | Agent_20261202002700 | 快照(当前状态 build 句) / 台账 / 本机(build/Release 重链 T-105 产物 + PowerShell 拉起) | T-105 重链拉起：用户托盘退出条件满足，生产树 ctest 112 全绿，GoodyBox PID 30056 + mcp_server PID 33988 上线 | 观感类改动生效；PowerShell Start-Process 拉 GUI（P-090 口径） |
-| 2026-12-02 02:5x | Agent_20261202002700 | 头部 / 快照(当前状态 build 句) / 历史任务(T-105) / 当前任务(T-105 真机块+回归块 build 句) / 踩坑记录(P-099) / 台账 / 全仓代码(36 文件：search 引擎/DshProvision/Settings/CalendarSettings/SmartRectDetector/mcpserver 四件/UI 七件/CMake 两件) / tests(+19 用例) / docs(README 19 处+handover 压实 484→316+design 状态注+ledger 运行 #2) / git(本笔提交) | T-105 /optimize 运行 #2 八批结算（测试保护网/搜索引擎/小修集合/DshProvision/MCP/UI 6A/UI 6B/文档），修改→验收全闭环零回滚 | ctest 112 全绿（基线 93+19）；构建 0 错 0 新警告；观感类待真机 |
+| 2026-12-02 02:5x | Agent_20261202002700 | 头部 / 快照(当前状态 build 句) / 历史任务(T-105) / 当前任务(T-105 真机块+回归块 build 句) / 踩坑记录(P-101) / 台账 / 全仓代码(36 文件：search 引擎/DshProvision/Settings/CalendarSettings/SmartRectDetector/mcpserver 四件/UI 七件/CMake 两件) / tests(+19 用例) / docs(README 19 处+handover 压实 484→316+design 状态注+ledger 运行 #2) / git(本笔提交) | T-105 /optimize 运行 #2 八批结算（测试保护网/搜索引擎/小修集合/DshProvision/MCP/UI 6A/UI 6B/文档），修改→验收全闭环零回滚 | ctest 112 全绿（基线 93+19）；构建 0 错 0 新警告；观感类待真机 |
+|---|---|---|---|---|
 | 2026-12-02 02:5x | Agent_20261202014500 | 头部 / 快照(dsh 流程 web 形态+scripts/tools 口径) / 历史任务(T-104) / 当前任务(T-104 真机验证块) / 踩坑记录(P-097/P-098 + P-072~P-082 归档 pits-072-082.md 原文剪切) / 台账 / requirements(20261202-dsh-web) / src 六文件(DshModule/DshProvision/Paths/SettingsDialog/domain_tests) / git(d640460 提交推送) / 本机(终版接力：删 ~/.dsh+build/Release 重链+新版拉起) | T-104 DSH 网页版形态：桌面端退役改 sidecar+浏览器，托管家单层纳管，双层根因排障+会话身份戳修复 130 处 | build-check 0 警 ctest 全绿；网页版全图激活投递冲出；主档 381→~430 行 |
 |---|---|---|---|---|
 | 2026-12-01 23:4x | Agent_20261201201000 / 历史(T-103 再追加终案) / ui(CalendarRenderer 玻璃分支摘除+CalendarPanel 壁纸机器全拆+SettingsDialog 毛玻璃卡删除) / 本机(重链拉起) / git(本笔提交推送) | T-103 终案：删毛玻璃特效只留透明度（纯透明直透桌面；glassEffect 字段留 MCP 兼容不消费；provider 类留收纳盒） | ctest 全绿 |
