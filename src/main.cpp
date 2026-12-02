@@ -112,5 +112,10 @@ int main(int argc, char *argv[])
 
     goodybox::MainWindow w;
     // MainWindow 为纯 QObject（托盘 + 热键），无需显示窗口
-    return app.exec();
+    const int rc = app.exec();
+    // 退出可观测化（2026-12-02 静默退出事件后补）：有序退出必经此行在
+    // %TEMP%/goodybox_qt.log 留痕；缺此行=非事件循环退出（原生崩溃/外部
+    // 强杀），取证走 CrashReporter/WER
+    qInfo("main: 事件循环退出 rc=%d", rc);
+    return rc;
 }

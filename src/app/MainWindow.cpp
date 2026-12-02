@@ -284,6 +284,7 @@ void MainWindow::doUpdateCheck(bool interactive)
 
 MainWindow::~MainWindow()
 {
+    qInfo("MainWindow: 退出反装配开始（shutdownAll→停值守）");
     // 退出前反装配：模块在其 shutdown 中撤销发布到 AppServices 的能力槽，
     // 避免槽位/热键回调在成员析构窗口内访问悬垂的模块 this
     m_registry.shutdownAll();
