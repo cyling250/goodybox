@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 02:5x（T-104 ✅——DSH 网页版形态：桌面端退役改 tools/dsh sidecar+浏览器，托管家 %LOCALAPPDATA%/GoodyBox/dsh 单层纳管，双层根因排障 junction 悬空+会话旧身份戳，实测全图激活投递冲出；终版接力已自动完成重链拉起+删 ~/.dsh；build-check 0 警 ctest 全绿 commit d640460） · Agent_20261202014500；并行会话撞号结算（本地）：/optimize 运行 #2=T-105（八批，7e6fc52）、运行 #3=T-106（四批，1555546），坑 P-101/P-102——116 用例全绿；T-104 网页版+会话清隐与 T-106 优化均待托盘退出重链 · 本地 Agent_20261202002700；12:20 误拉起旧 exe（P-103）→ 12:59 relay_t104c 真重链拉起、会话清隐实测生效 Agent_20261202122000
+> 最后更新：2026-12-02 15:5x（T-108 GAH M0 ✅——gah/ 内核包+GahModule 接线，commit a6e7575+3b7b260；vitest 28 绿+build-check 0 警 ctest 全绿；M0 演示全链通过：wake→deepseek-chat→fs 工具→notes/hello.md→回复入 feed；待真机 GUI 拉起验证，注意 GahModule 注入 key=translate/apiKey 已失效；T-103/T-102 归档腾预算 447/500） · Agent_20261202122000
 
 ## 项目快照
 
@@ -21,7 +21,7 @@
   - 热键：Win32 `RegisterHotKey`（user32），经 `core/hotkey/GlobalHotKey` 封装（nativeEventFilter）
   - 设置持久化：QSettings 写 exe 同目录 `GoodyBox.ini`，单例 `core/settings/Settings`
 - **架构概览**（分层 + 功能模块化：core 与 ui 各为静态库（ui 内按功能分库），依赖方向 ui → core；app 可执行承载组合根与功能模块）：
-  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / dsh 后台服务 DshModule / 桌面日历 CalendarModule / 收纳盒 BoxModule / 全盘秒搜 SearchModule（T-093）八个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径），dsh 集成预置（patch/人格/工作区/调度）自包含 `app/modules/dsh/DshProvision`（P1-2：模板唯一归属 + 预置 JSON 纯函数可单测）
+  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / dsh 后台服务 DshModule / GAH 智能体宿主 GahModule（T-108：拉起/保活自研侧车 gah/）/ 桌面日历 CalendarModule / 收纳盒 BoxModule / 全盘秒搜 SearchModule（T-093）九个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径），dsh 集成预置（patch/人格/工作区/调度）自包含 `app/modules/dsh/DshProvision`（P1-2：模板唯一归属 + 预置 JSON 纯函数可单测）
   - `app/MainWindow`（QObject，非窗体）＝应用控制器：系统托盘 + 模块装配
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
@@ -39,6 +39,7 @@
   - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`SNIPASTE_BUILD_TESTS` 默认 ON）
   - `src/resources/` — qrc 资源与图标：`app_icon.svg` 为应用图标源文件（「破框而出」设计，托盘/窗口图标直接引用，见 T-026）；`icons/` 为 24×24 工具条线性图标（svg）
   - `scripts/` — 第三方依赖一键下载脚本（install_qt.py / install_rapidocr.py / install_zxing.py / **install_dsh.py（T-104：Node 24 + @deepseek-ai/dsh CLI，网页 DSH 运行时）** / install_webview2.py / pack_dsh_runtime.py；install_paddleocr.py 为旧引擎遗留备查），走本机代理 `127.0.0.1:17890`
+  - `gah/` — GAH 智能体内核（T-108：Node/TS 零运行时依赖，Node≥24 原生跑 TS；provider/loop/tools/session/gateway/prompt 分层 + vitest 28 用例；家目录 %LOCALAPPDATA%/GoodyBox/gah，与 DSH 并存互不触碰；凭据只经环境变量注入不落盘）
   - `tools/` — 第三方绿色套件（qt / rapidocr / zxing / **node（T-104 网页 DSH 的 Node 24 运行时）** / **dsh（T-104 @deepseek-ai/dsh CLI 包树，profiles junction 源）**），不入库，由脚本生成
   - `packaging/` — Inno Setup 6 安装包脚本 `GoodyBox.iss`（T-086 改名；AppId 沿用发版历史 GUID 保证升级链连续），打包源为 `build/Release` 整目录，`Excludes` **逗号**分隔排除单测程序与开发/运行残留（`GoodyBox.ini` 含 API Key 严禁入包、webview2-data、tempGoodyBox、crash、`*.pdb`、调试日志、dsh_poc.exe；T-080 收口，P-078/P-079）；`GoodyBox.ico` 不再手工维护，由 `scripts/make_ico.py` 从 app_icon.svg 生成（Edge 渲染 512 主图 → Pillow 合成 7 帧，见 T-026）
   - `dist/` — 安装包输出（已忽略；仅保留最新一个安装包，发新包后删旧包；本机现存旧品牌包 `GoodyBox-Setup-0.5.1-20261119_1618.exe`；v0.6.0 安装包本机与线上均已无——旧仓 Release 已随删仓消失，待重建后重出包）
@@ -64,6 +65,11 @@
 - **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:59:11 relay_t104c 真重链拉起 PID 25824——exe 12:59:04 二进制特征扫描证实会话清隐编入，生产树 ctest Passed；清隐实测生效：每拍 4 个，13:0x 旧投递轮次全部出清、workspace 仅剩本轮 3 个受保护会话；sidecar 孤儿接管 3080 已监听，mcp_server 按需拉起；**12:20 曾误拉 02:29 旧 exe 并抢锁致 t104b LNK1104，见 P-103**）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
+
+### T-107 always-on 个人智能体蓝图：路线 A 自研 GAH 裁决 + 三视图交互模型 + 上下文模型定稿
+- **执行智能体**：Agent_20261202122000
+- **结果**：✅ 蓝图 v1 获用户批准动工（[design/20261202-agent-harness-blueprint.md](design/20261202-agent-harness-blueprint.md)：§2 三视图、§2.5 上下文五层装配+usage 压缩判据、架构图 assets/gah-architecture.svg）；整装 DSH 计划冻结 superseded，D1~D6 决议全存活；M0 已由 T-108 落地
+- **相关坑**：— ｜ 细档：无（蓝图即交付物，本条自足）
 
 > 按任务组织（不是按对话），最新的在最上面。编号从 T-001 递增，永不复用。
 > 注：本节由 git 提交历史（2026-08-06 ~ 2026-08-24，共 19 个提交）在交接文档首次创建时整理而成。
@@ -107,51 +113,7 @@
   QNAM+CookieJar 异步零阻塞）；积压 18 会话一次性清理 18/18 OK（含空壳投递
   残件）；relay_t104b 挂起等托盘退出重链；commit 01be68e
 
-### T-103 桌面日历外观设置：配色方案 + 底板透明度（用户点名）
-- **执行智能体**：Agent_20261201201000
-- **结果**：✅ 先列计划获用户开工确认。①设置键：AppearanceTheme（ink/obsidian/cloud/sand，
-  旧档缺键=ink 观感不变）+ AppearanceOpacity（20–100%，加载钳制）；②新 core/calendar/
-  CalendarTheme（四套 token：底板色+基准 alpha/文字三级/节气绿/链接/暖强调/网格/气泡/
-  代办等待色——浅色主题等待字改深灰保对比），渲染器硬编码 QColor 全部 token 化；透明度
-  只缩放底板 alpha（文字恒不透明），与毛玻璃开关正交；③设置 → 桌面日历页新增「外观」组：
-  配色下拉（底板色色卡图标）+ 透明度滑杆（实时 %），connectInstant 加 QSlider 分支，
-  commitSettings 沿用 calendarApplySettings → reloadSettings 即时生效链。ctest 94 全绿
-  （新增 calendar_settings_appearance：往返/缺键兼容/钳制/token 锚点/浅色等待字亮度）；
-  22:41 重链拉起。**用户批注追加**：①墨玉/曜石两套深色近乎同色 → 网上检索配色库
-  （Everforest 官方色板），曜石重铸为「松烟」绿灰系（id pine，obsidian 别名兼容），与墨玉
-  拉开色相；②毛玻璃糊成脏斑（壁纸金色花瓣大色块糊不开，低透明度下成不明黄斑）→ 对齐
-  Fluent acrylic 配方（Microsoft Learn「Acrylic material」）：降采样 1/4→1/8 + 半径 12×3 遍
-  强模糊（等效全尺寸 ~288px）+ 降饱和 30% + 提亮 6%，玻璃呈平滑色雾；Pillow 复刻配方
-  用真实壁纸出对照图验证（旧=脏色斑/新=柔和色雾）；23:10 重链拉起
-  。**再追加（用户复验仍不满意）**：几何排查证实玻璃与壁纸 1:1 对位无错（画布=整屏
-  物理像素，黄色居中/粉红左下/右侧暗与壁纸在面板背后布局吻合）——分歧在预期：用户要
-  「透明度=看清桌面」，强磨砂做不到。终案：磨砂力度取中（1/6 降采样 + 半径10×2 ≈
-  全尺寸 120px，雕塑轮廓可辨认，对齐 DesktopCal 磨砂观感）+ 降饱和 20%；「毛玻璃特效」
-  卡说明改「开=磨砂模糊壁纸；关=清晰透视桌面壁纸」——纯透明模式直透真实壁纸，滑杆
-  两模式都生效；23:11 重链拉起
-- **相关坑**：— ｜ 需求：计划确认后开工（本条含计划全文，无独立需求单）｜ 本条自足
-### T-102 新 Logo「开盒惊喜」上线 + 图标管线 resvg 回退
-- **执行智能体**：Agent_20261201201000
-- **结果**：✅ 用户要求换 logo（旧图还是截图时代蓝色取景框语言，与暗色玻璃 UI 脱节）。设计两向
-  征集后用户未选，按推荐代决 A「开盒惊喜」：暗色玻璃方砖 + 琥珀开盒 + 掀盖 + 盒口四芒星
-  （Goody=好物惊喜的意象；配色与界面强调色同源；512 主图缩 16px 剪影验证过）。B「G 字弹盖」
-  SVG 留档 temp_scripts/logo_preview/ 可随时切换。工程：src/resources/app_icon.svg 替换 →
-  make_ico.py 重出 7 帧 ico（app.rc 嵌 exe 图标 + 安装器/快捷键引用 + qrc 托盘/窗口图标全链
-  生效）→ 重链 22:10 拉起。**管线修复**：Edge headless 在本机静默失效（退出码 0 无产物，连
-  仓库原管线都挂），make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境 resvg 兜底）
-- **相关坑**：P-096 ｜ 需求：对话委托（无独立需求单）｜ 本条自足
-
-### T-103 再追加（终案）：删除毛玻璃特效，只保留透明度（用户裁决）
-- **执行智能体**：Agent_20261201201000
-- **结果**：✅ 用户复验两轮后裁决：毛玻璃不是重点，删。①CalendarRenderer 毛玻璃分支
-  整链摘除（壁纸绘制/渐变罩/玻璃开关分支），渲染只剩「主题底板色 × 用户透明度」直接
-  透出真实桌面壁纸（画布=整屏物理像素与桌面 1:1 对位，左下红瓣如实透出）；②CalendarPanel
-  壁纸重算机器全拆（30s 定时器/线程池踢发/成品回装/忙碌护栏），CalendarRenderer 壁纸
-  转发三件套与成员摘除；③设置页「毛玻璃特效」卡删除（instantControls/commitSettings/成员
-  同步），CalendarSettings.glassEffect 字段保留（MCP calendar_settings 工具 schema 兼容，
-  渲染不再消费）；DesktopWallpaperProvider 类保留（收纳盒 BoxRenderer 仍用）。透明度滑杆
-  即「看清楚桌面」的唯一权威：100% 实底、20% 全透。ctest 全绿；23:4x 重链拉起
-- **相关坑**：— ｜ 需求：对话裁决 ｜ 本条自足
+> 更早：T-102~T-103 → [handover/archive/tasks-102-103.md](handover/archive/tasks-102-103.md)
 ### T-100 追加：提醒设置下沉输入区 + 卡片胶囊改纯展示
 - **执行智能体**：Agent_20261201201000
 - **结果**：✅ 用户批注：卡片上的「全天/提醒」胶囊也改成在底部操作，行右键提醒菜单保留
@@ -181,12 +143,12 @@
 
 ## 当前任务
 
-**T-107 always-on 个人智能体——路线 A 自研 GAH 已裁决（蓝图待批准动工：[docs/design/20261202-agent-harness-blueprint.md](design/20261202-agent-harness-blueprint.md)；需求六决议 [requirements/20261202-personal-agent.md](../requirements/20261202-personal-agent.md) 全部存活）**
-- 用户批注推翻整装 DSH 路线：只取 harness 内核语义（模型接入/循环/工具/会话/压缩/审批/网关），甩掉插件/工作区/自动任务/工作模式；查实 @deepseek-ai 约 250 包/主包 91 依赖锁 0.2.2-rc.5/60 个 client-ui 单体——裁剪路线死穴=UI 耦合，自研可行（40 份子系统文档=现成规格书）
-- 交互模型已定（用户核心之问的答案）：**一个智能体、一条事件流、三个视图**——对话（分集 episode）/动态 Feed（自主产出）/任务（持久对象+状态机）；内核三唤醒 wake/chat.send/task.create 归一为轮次
-- Provider 层：OpenAI 兼容统一客户端，预设 DeepSeek/GLM/OpenAI/自定义云，按场景路由（自主轮便宜模型/对话轮强模型）；GAH 家目录 %LOCALAPPDATA%/GoodyBox/gah/，与 DSH 并存互不触碰
-- 上下文模型定稿 + 总体架构图出图（design/assets/gah-architecture.svg，蓝图 §2.5）：五层装配（稳定前缀→MEMORY.md 索引→JIT 主题记忆→滚动工作会话/对话集→压缩 checkpoint），压缩判据=读响应自带 usage.prompt_tokens 预测越 0.8×可用窗口，先落盘后压缩保留近 16%
-- 里程碑 M0 行走骨架→M1 内核完备→M2 交互闭环→M3 切换打磨（A1~A6 验收后 DSH 退役决策交用户）；GoodyBox 侧骨架形状不变（收件表/事件源/通知/角标），清隐/schedule 版本链/cookie 舞/R-01 审批谜团全部消亡
+**T-108 GAH M0 行走骨架（✅ 代码+演示完成 2026-12-02；蓝图 §6 M0；commit a6e7575+3b7b260；接力入口=本块+蓝图 §8）**
+- gah/ 内核（仓库顶层新包，Node/TS 零运行时依赖，Node≥24 原生跑 TS 免构建）：provider（OpenAI 兼容 SSE+工具调用跨块累积+退避重试；DeepSeek/GLM/OpenAI 预设）/loop（并行工具/轮次超时/回合上限）/fs 围栏工具（M0 唯一内置件，工具层软围栏）/JSONL 会话+durable wake 收件箱（撕裂行容忍、running→pending 冷恢复）/gateway（wake/feed/events SSE/health，单 token，仅绑 127.0.0.1，临时端口）/prompt（persona+AGENTS.md+MEMORY.md 前 200 行）；vitest 28 用例全绿（`cd gah && npx vitest run`）；`npx tsc --noEmit` 干净
+- GoodyBox 侧：GahModule（拉起/`gah gateway:` stdout 捕获/60s 看门狗+pidfile 孤儿收口 OpenProcess 查活/GOODYBOX_PROBE=1 探针 wake→5s 轮询 feed→托盘气泡）+ `Paths::gahHome()`（%LOCALAPPDATA%/GoodyBox/gah 独立家）+ goodybox_module_gah 目标+组合根注册；build-check 0 警 ctest 全绿
+- M0 验收演示 ✅（temp_scripts/script_20261202_154500_gah_m0_demo.py）：wake 探针事件 → deepseek-chat → fs 写 notes/hello.md「GAH M0 就绪」→ 回复入 feed → 产物核对一致；key 仅经环境变量注入不落盘（脚本零硬编码）
+- **待办**：①真机 GUI 拉起链路验证（托盘退出→重链→重启后 GahModule 自动拉起 GAH；**注意：GahModule 注入 key=translate/apiKey 已失效**——真机链路通需更新翻译 key 或等 M3 独立 key 设置；GAH_HOME/config.json 现指 deepseek/DEEPSEEK_API_KEY）；②M1 按蓝图 §6（MCP 客户端接 31 件域工具/fs·grep·bash 围栏/审批 seam/压缩 v1/技能+记忆约定）；③README 架构段同步随 M1
+- 关键上下文：本机 GoodyBox.ini translate/apiKey 对 GLM（coding+paas 双端点）与 DeepSeek 均失效（401 实证）——**翻译功能现状同样坏的**，用户已知情并另发 DeepSeek key（仅演示用，未落盘）；node 用系统 PATH ≥24（刻意避 tools/node，防快照污染 dshWebRunning 误判 DSH 在跑）；DSH 并存互不触碰（独立家目录/临时端口）；GOODYBOX_GAH_ROOT / GOODYBOX_GAH_NODE 可覆盖
 
 **T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
 - 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
@@ -421,6 +383,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 15:5x | Agent_20261202122000 | 头部 / 历史任务(T-107 入档) / 快照(模块清单九个+gah/ 目录含义) / 当前任务(T-107→T-108 M0) / 台账 / 归档(tasks-102-103.md) / git(两笔提交) | T-108 GAH M0 结算：gah/ 内核包（provider/loop/fs/会话/收件箱/gateway/prompt，vitest 28 绿）+GahModule 接线（拉起/捕获/看门狗/探针气泡）+M0 演示全链通过；T-103/T-102 原文剪切归档 | build-check 0 警 ctest 全绿；真机 GUI 拉起待验证（key=translate/apiKey 失效）；主档 ~453/500 |
 | 2026-12-02 16:4x | Agent_20261202122000 | 当前任务(T-107 补上下文模型行) / 台账 / design(blueprint §2.5 上下文管理+§3.1 GoodyBox 模块组织) / assets(+gah-architecture.svg/png) / git(本笔提交推送) | 蓝图两问定稿：①上下文模型——五层装配+usage 压缩判据（0.8 触发/先落盘/保留 16%）②总体架构图出图（SVG 文字可编辑+PNG 孪生，三轮碰撞修正）③桌面能力按一等公民模块群入图（七芯片）入档 §3.1 | 图 1600×1290；蓝图 ~112 行；主档 491/500 |
 | 2026-12-02 16:1x | Agent_20261202122000 | 当前任务(T-107 块改写路线 A) / 台账 / design(+agent-harness-blueprint.md，always-on-refactor-plan.md 标 superseded) / git(本笔提交推送) | 用户批注推翻整装 DSH（只取内核语义、甩掉插件/工作区/自动任务）→三问三答裁决路线 A 自研 GAH；交互模型定稿「一个智能体、一条事件流、三视图（对话/动态/任务）」；provider 层多 API（GLM/OpenAI/云预设）；里程碑 M0~M3 | 蓝图 ~110 行；六决议全存活；DSH 过渡期保留可回退 |
 | 2026-12-02 15:3x | Agent_20261202122000 | 当前任务(T-107 新块) / 台账 / design(+always-on-refactor-plan.md) / requirements(+20261202-personal-agent.md) / git(本笔提交推送) | T-107 立项：always-on 个人智能体——三路侦察（always-on 文系六篇/DSH API 面/代码盘点）综合成 16 条重构清单 P0/P1/P2，含网关调用清单、收件表 schema、审批口径风险与交接铁律；待用户批准执行 | 计划文档 ~160 行交接级；六决议 D1~D6 全部落款 |
