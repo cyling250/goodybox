@@ -6,7 +6,7 @@
 // 缺省 ~/.gah（独立开发调试用）。
 // ============================================================
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -17,6 +17,7 @@ import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
+import { ensureAgentsSeed } from "./prompt/agents-seed.ts";
 import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
 import { writeOutboxReply } from "./outbox/reply.ts";
 import { QuestionStore } from "./questions/questions.ts";
@@ -25,6 +26,7 @@ import { createGrepTool } from "./tools/grep.ts";
 import { createShellTool } from "./tools/shell.ts";
 import { TaskStore } from "./tasks/tasks.ts";
 import { buildSystemPrompt } from "./prompt/prompt.ts";
+import { DEFAULT_CHAT_IDLE_MINUTES, chatPaths, rotateChatEpisode, shouldRotateChat } from "./session/episodes.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
 import { WakeInbox } from "./session/inbox.ts";
 import { loadSkills } from "./skills/loader.ts";
@@ -64,10 +66,12 @@ async function main(): Promise<void> {
     );
   }
 
-  // 记忆脚手架（仅缺才建）：先于提示词装配——首启即有自我定位与看板指引
+  // 脚手架（均仅缺才建，先于提示词装配——首启即有自我定位/指令/看板指引）
   const memorySeeded = ensureMemorySeed(home);
   if (memorySeeded)
     console.log("gah memory: 已播种 memory/MEMORY.md 种子（已有记忆永不触碰）");
+  if (ensureAgentsSeed(home))
+    console.log("gah agents: 已预置 AGENTS.md（六域清单/双禁令/记忆纪律，用户改写为准）");
 
   const skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
   const systemPrompt = await buildSystemPrompt({ home, skills });
@@ -75,8 +79,25 @@ async function main(): Promise<void> {
   const session = new JsonlSession(path.join(home, "session.jsonl"));
   await session.load();
   // 对话集（视图一）：与自主工作时间线分开（蓝图 §2 原则②），记忆/工具面共用
-  const chatSession = new JsonlSession(path.join(home, "chat.jsonl"));
+  let chatSession = new JsonlSession(path.join(home, "chat.jsonl"));
   await chatSession.load();
+  // 对话分集（架构核对 A-1，蓝图 §2）：idle 超时分集、归档不经压缩；
+  // boot 先补归上一集（跨进程遗留），此后随 30s 节拍与每次对话前巡检
+  const chatIdleMinutes = config.chatIdleMinutes ?? DEFAULT_CHAT_IDLE_MINUTES;
+  const rotateIfIdle = (): string | null => {
+    const { chatPath } = chatPaths(home);
+    if (!existsSync(chatPath)) return null;
+    if (!shouldRotateChat(statSync(chatPath).mtimeMs, Date.now(), chatIdleMinutes))
+      return null;
+    const archived = rotateChatEpisode(home);
+    if (archived) {
+      chatSession = new JsonlSession(chatPath); // 新集从空开始
+      feed.publish("chat-archived", undefined, { file: archived });
+      console.log(`gah chat: 对话集已归档 ${archived}`);
+    }
+    return archived;
+  };
+  rotateIfIdle();
   const inbox = new WakeInbox(path.join(home, "wake.jsonl"));
   await inbox.load();
   const tasks = new TaskStore(path.join(home, "tasks.json"));
@@ -123,6 +144,7 @@ async function main(): Promise<void> {
     maxTurns: config.maxTurns,
     turnTimeoutMs: config.turnTimeoutMs,
     systemPrompt,
+    spillDir: path.join(home, "spill"), // 单轮超窗兜底（架构核对 A-2）
     onEvent: (e) => feed.publish(e.type, e.runId, e.data),
   });
   const compactor = new Compactor({ contextTokens: config.provider.contextTokens }, [
@@ -232,6 +254,7 @@ async function main(): Promise<void> {
   // 延迟投递节拍（schedule_wake/A3）：30s 一拍，有到期条目才踢排空
   const dueTimer = setInterval(() => {
     if (inbox.hasDue()) void processQueue();
+    rotateIfIdle(); // 分集巡检（stat 毫秒级，红线 6）
   }, 30_000);
   dueTimer.unref?.();
 
@@ -241,6 +264,7 @@ async function main(): Promise<void> {
     onDelta: (t: string) => void,
   ): Promise<{ reply: string; runId: string }> =>
     serial(async () => {
+      rotateIfIdle(); // idle 分集：隔久了的一句话开新集（蓝图 §2 有始有终）
       const runId = randomUUID();
       feed.publish("chat-started", runId, { text: text.slice(0, 200) });
       const outcome = await loop.run(chatSession.messages(), text, runId, onDelta);

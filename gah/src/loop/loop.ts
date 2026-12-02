@@ -4,6 +4,7 @@
 // 队列排空）保证——本类只负责单次 run 的回合推进。
 // ============================================================
 
+import { isContextOverflow, spillLargeToolResults } from "../compaction/spill.ts";
 import type {
   ChatMessage,
   ChatProvider,
@@ -17,6 +18,7 @@ export type RunEventType =
   | "assistant-message"
   | "tool-call"
   | "tool-result"
+  | "spill"
   | "run-finished"
   | "run-error";
 
@@ -40,6 +42,8 @@ export interface LoopOptions {
   turnTimeoutMs?: number;
   /** 稳定前缀（persona+AGENTS.md+记忆索引，蓝图 §2.5 第①②层），每轮装配在最前 */
   systemPrompt?: string;
+  /** spill 兜底目录（蓝图 §2.5：单轮超窗→大工具结果落盘+同轮重试；缺省关闭） */
+  spillDir?: string;
   onEvent?: (e: RunEvent) => void;
 }
 
@@ -82,6 +86,7 @@ export class AgentLoop {
   private readonly maxTurns: number;
   private readonly turnTimeoutMs: number;
   private readonly systemPrompt?: string;
+  private readonly spillDir?: string;
   private readonly onEvent: (e: RunEvent) => void;
 
   constructor(provider: ChatProvider, tools: Tool[], opts: LoopOptions = {}) {
@@ -90,6 +95,7 @@ export class AgentLoop {
     this.maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
     this.turnTimeoutMs = opts.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     this.systemPrompt = opts.systemPrompt;
+    this.spillDir = opts.spillDir;
     this.onEvent = opts.onEvent ?? (() => {});
   }
 
@@ -135,6 +141,21 @@ export class AgentLoop {
           controller.signal,
         );
       } catch (err) {
+        // spill 兜底（蓝图 §2.5）：单轮超窗 → 大工具结果落盘 + 同轮回退重试。
+        // 落盘后无可再 spill（阈值以上已清零），天然收敛不死循环
+        if (this.spillDir && isContextOverflow(err)) {
+          const { messages: spilled, spilled: files } = spillLargeToolResults(
+            working,
+            this.spillDir,
+          );
+          if (files.length > 0) {
+            emit("spill", { turn, files });
+            working.length = 0;
+            working.push(...spilled);
+            turn--; // 同轮回退重试（不计新回合）
+            continue;
+          }
+        }
         emit("run-error", { turn, error: String(err) });
         throw err instanceof LoopError
           ? err

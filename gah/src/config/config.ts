@@ -31,6 +31,8 @@ export interface GahConfig {
   mcp: McpConfig;
   /** 技能根目录（SKILL.md 目录格式，兼容 DSH）；缺省=家目录 skills/ */
   skillsRoot?: string;
+  /** 对话分集空闲分钟数（架构核对 A-1）：idle 超此值即归档上一集开新集 */
+  chatIdleMinutes?: number;
 }
 
 function defaultConfig(): GahConfig {
@@ -70,5 +72,6 @@ export async function loadConfig(home: string): Promise<GahConfig> {
     Object.assign(config.mcp, overrides.mcp);
   }
   if (typeof overrides.skillsRoot === "string") config.skillsRoot = overrides.skillsRoot;
+  if (typeof overrides.chatIdleMinutes === "number") config.chatIdleMinutes = overrides.chatIdleMinutes;
   return config;
 }
