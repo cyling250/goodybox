@@ -87,7 +87,7 @@ gah/（Node/TS，新仓库或 GoodyBox/tools/gah）
 |---|---|---|
 | M0 行走骨架（1~2 段） | provider 客户端（DeepSeek 预设）+ loop + 1 个内置工具 + JSONL 会话 + 网关 HTTP + GoodyBox 拉起并 wake 一声 | GoodyBox 经网关唤醒 GAH → agent 调工具 → 流式回复可见；ctest 等价 TS 测试起步 |
 | M1 内核完备（3~5 段） | MCP 客户端接 31 件域工具；fs/grep/bash 围栏工具；审批 seam+白名单；压缩 v1；技能+AGENTS.md+记忆约定；durable 收件箱 | 域工具全通；越界写被围栏拒；压缩触发正确；断电恢复会话与收件箱无损 |
-| M2 交互闭环（2~3 段） | chat/task/question 三原语 + feed；GoodyBox 收件表/发件箱模块换接 GAH 网关；极简三视图 UI | A3（两小时后提醒）、A5（手动卡<60s）、A6（死信角标）全过 |
+| M2 交互闭环（2~3 段） | chat/task/question 三原语 + feed；GoodyBox 收件表/发件箱模块换接 GAH 网关；极简三视图 UI；**划词翻译改走 GAH 评估**（用户 2026-12-02 批注点名：翻译与 Agent 统一 key 同源，划词翻译也用本 Agent 做——路由方案届时定） | A3（两小时后提醒）、A5（手动卡<60s）、A6（死信角标）全过 |
 | M3 切换与打磨（2~4 段） | GLM/OpenAI 预设实测；性能红线自查（启动/内存/拍回调）；对照 A1~A6 验收清单；真机一周；DSH 退役决策交用户 | A1（会话垃圾=0）、A2（跨轮接续）、A4（围栏有效）全过；用户批准后 DSH 下线（保留安装待定） |
 
 ## 7. 风险与对策
