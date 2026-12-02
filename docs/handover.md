@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 15:3x（T-108 GAH M0 全绿收官——代码 a6e7575/3b7b260/d811693/128671f；M0 演示+真机 GUI 拉起链均实测通过（探针 wake→deepseek→fs→气泡链），`--quit` 优雅退出 CLI 落地并实证连带收口 GAH；用户批注落地：key 统一（翻译=GAH 同槽 DeepSeek）、划词翻译改走 Agent 记决议（M2 评估）；坑 P-104 源根路径层级已修） · Agent_20261202122000
+> 最后更新：2026-12-02 15:4x（T-108 追加：设置页整页重写——「智能体」页 GAH 主键区（总开关/状态行/入口占位）+DSH 收纳过渡组+翻译页 key 说明补 GAH 同源；build-check 0 警 ctest 绿、重链重启 GAH 自动补拉实证；页面观感待用户过目） · Agent_20261202122000
 
 ## 项目快照
 
@@ -149,6 +149,7 @@
 - GoodyBox 侧：GahModule（拉起/`gah gateway:` stdout 捕获/60s 看门狗+pidfile 孤儿收口 OpenProcess 查活/GOODYBOX_PROBE=1 探针 wake→5s 轮询 feed→托盘气泡）+ `Paths::gahHome()`（%LOCALAPPDATA%/GoodyBox/gah 独立家）+ goodybox_module_gah 目标+组合根注册；build-check 0 警 ctest 全绿
 - M0 验收演示 ✅（temp_scripts/script_20261202_154500_gah_m0_demo.py）：wake 探针事件 → deepseek-chat → fs 写 notes/hello.md「GAH M0 就绪」→ 回复入 feed → 产物核对一致；key 仅经环境变量注入不落盘（脚本零硬编码）
 - **真机验证 ✅（2026-12-02 15:2x）**：GahModule 自动拉起 GAH（node PID 实证）→ 探针 wake → deepseek-chat → hello.md 重写 → feed 轮询托盘气泡链全通；`--quit` 优雅退出实证连带收口 GAH 子进程、无 crash 残留；正常模式重启看门狗自动补拉、无探针残留。中途抓出源根解析层级 bug（P-104）已修重链
+- **设置页整页重写 ✅（2026-12-02 15:4x，用户点名「整页重写」档）**：导航「DeepSeek Harness」→「智能体」；GAH 管家主键区（总开关 gah/keepAlive 默认开·关=停看门狗+收口侧车 / 运行状态行 1s 轮询·搜索页同型 / 对话入口占位卡 M2 开放）；传统 DSH 管线收纳为过渡子区块（打开入口+待办自动管理+DSH 常驻三卡原样）；翻译页 API Key 说明补「同供 GAH 管家」。新增 Settings::gahKeepAlive、AppServices gahSetKeepAlive/gahEngineStatus 双槽、GahModule 接线（init 开关守卫+keepAlive 首行守卫+shutdownSidecar 共用收口）。页面观感待用户过目
 - **待办**：①M1 按蓝图 §6（MCP 客户端接 31 件域工具/fs·grep·bash 围栏/审批 seam/压缩 v1/技能+记忆约定）；②README 架构段同步随 M1；③**划词翻译改走 always-on Agent**（用户 2026-12-02 批注「划词翻译也用这个 Agent 去做，统一配置 key」——决议已记，M2 交互闭环时评估路由方案，本期翻译代码未动）
 - 关键上下文：**key 已统一（用户批注）**：translate/apiKey=用户发的 DeepSeek key + apiBaseUrl https://api.deepseek.com/v1 + apiModel deepseek-chat（ini 不入库；翻译修复与 GAH 注入同源同一槽）；GAH_HOME/config.json 指 deepseek/deepseek-chat；node 用系统 PATH ≥24（避 tools/node 快照污染 dshWebRunning）；DSH 并存互不触碰（独立家目录/临时端口）；GOODYBOX_GAH_ROOT / GOODYBOX_GAH_NODE 可覆盖；**调试退出 CLI：`build/Release/GoodyBox.exe --quit`**（d811693）
 
@@ -390,6 +391,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 15:4x | Agent_20261202122000 | 头部 / 当前任务(T-108 追加设置页重写) / 台账 / settings(Settings gahKeepAlive+Dialog 整页重写+翻译页说明) / app(AppServices 双槽+GahModule 接线) / git(本笔) / 本机(--quit→重链→重启 GAH 补拉实证) | 设置页跟进 GAH：「DeepSeek Harness」页整页重写为「智能体」页（用户三档选重写档）——GAH 主键区（总开关/状态行/入口占位）+DSH 传统管线过渡组+翻译页 key 说明补「同供 GAH 管家」 | build-check 0 警 ctest 绿；重链后 GAH 看门狗自动补拉实证；页面观感待用户过目 |
 | 2026-12-02 15:3x | Agent_20261202122000 | 头部 / 当前任务(T-108 真机验证+key 统一+划词翻译决议) / 踩坑记录(P-104) / 常用命令(--quit) / 台账 / 蓝图(M2 行补划词翻译决议) / git(两笔) / 本机(重链+探针验证+--quit 实测+正常拉起) / ini(translate 切 DeepSeek，不入库) | 用户两批注落地：①统一 key（translate=GAH 同槽 DeepSeek，翻译随之修复）②--quit 优雅退出 CLI（命名事件走托盘同链，实测连带收口 GAH）；真机 GUI 拉起链验证通过（先抓 P-104 源根层级 bug，修复重链）；划词翻译改走 Agent 记 M2 评估决议 | 生产树 ctest 绿；探针 run 全链过（hello.md 15:28 重写）；正常模式 GAH 看门狗补拉实证 |
 | 2026-12-02 15:5x | Agent_20261202122000 | 头部 / 历史任务(T-107 入档) / 快照(模块清单九个+gah/ 目录含义) / 当前任务(T-107→T-108 M0) / 台账 / 归档(tasks-102-103.md) / git(两笔提交) | T-108 GAH M0 结算：gah/ 内核包（provider/loop/fs/会话/收件箱/gateway/prompt，vitest 28 绿）+GahModule 接线（拉起/捕获/看门狗/探针气泡）+M0 演示全链通过；T-103/T-102 原文剪切归档 | build-check 0 警 ctest 全绿；真机 GUI 拉起待验证（key=translate/apiKey 失效）；主档 ~453/500 |
 | 2026-12-02 16:4x | Agent_20261202122000 | 当前任务(T-107 补上下文模型行) / 台账 / design(blueprint §2.5 上下文管理+§3.1 GoodyBox 模块组织) / assets(+gah-architecture.svg/png) / git(本笔提交推送) | 蓝图两问定稿：①上下文模型——五层装配+usage 压缩判据（0.8 触发/先落盘/保留 16%）②总体架构图出图（SVG 文字可编辑+PNG 孪生，三轮碰撞修正）③桌面能力按一等公民模块群入图（七芯片）入档 §3.1 | 图 1600×1290；蓝图 ~112 行；主档 491/500 |
