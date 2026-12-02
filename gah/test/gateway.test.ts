@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Feed } from "../src/feed/feed.ts";
 import { startGateway, type Gateway } from "../src/gateway/server.ts";
+import { ObsLog } from "../src/obs/obs.ts";
 import { QuestionStore } from "../src/questions/questions.ts";
 import { WakeInbox } from "../src/session/inbox.ts";
 import { TaskStore } from "../src/tasks/tasks.ts";
@@ -26,6 +27,7 @@ interface TestHarness {
   tasks: TaskStore;
   questions: QuestionStore;
   chatCalls: string[];
+  obs?: ObsLog;
 }
 
 async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
@@ -41,6 +43,7 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
     inbox,
     tasks,
     questions,
+    obs: harness?.obs,
     handlers: {
       chat: async (text, onDelta) => {
         chatCalls.push(text);
@@ -136,6 +139,83 @@ describe("gateway", () => {
     const resp = await fetch(`http://127.0.0.1:${gw.port}/feed?limit=10&token=${gw.token}`);
     const body = (await resp.json()) as { events: Array<{ type: string }> };
     expect(body.events.map((e) => e.type)).toEqual(["run-started", "run-finished"]);
+  });
+
+  it("GET /inbox：收件表全量可见（来源/内容/状态），超长文本截断", async () => {
+    const inbox = await testInbox();
+    await inbox.enqueue("manual", "看看今天日历");
+    await inbox.enqueue("schedule", "长".repeat(5000));
+    const gw = await start(new Feed(), inbox);
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/inbox?token=${gw.token}`);
+    const body = (await resp.json()) as {
+      items: Array<{ source: string; text: string; status: string }>;
+    };
+    expect(body.items).toHaveLength(2);
+    const manual = body.items.find((i) => i.source === "manual")!;
+    expect(manual.text).toBe("看看今天日历");
+    expect(manual.status).toBe("pending");
+    const long = body.items.find((i) => i.source === "schedule")!;
+    expect(long.text.length).toBeLessThan(5000);
+    expect(long.text.endsWith("…[截断]")).toBe(true);
+  });
+
+  it("GET /obs：统计快照（工具/调度/明细/事件）；未接 obs 回空快照不 500", async () => {
+    // 订阅先于发布（main 装配同序），否则首事件漏账
+    const feed = new Feed();
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-obs-gw-"));
+    const obs = new ObsLog(path.join(dir, "obs"));
+    obs.load();
+    feed.subscribe((e) => obs.record(e));
+    feed.publish("tool-call", "r1", { turn: 1, name: "goodybox_todo_list", arguments: "{}" });
+    feed.publish("tool-result", "r1", { turn: 1, name: "goodybox_todo_list", result: "[]" });
+
+    const gw = await start(feed, await testInbox(), { obs });
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/obs?token=${gw.token}`);
+    const snap = (await resp.json()) as {
+      tools: Array<{ name: string; calls: number }>;
+      schedules: unknown[];
+      calls: unknown[];
+      events: unknown[];
+    };
+    expect(snap.tools[0]).toMatchObject({ name: "goodybox_todo_list", calls: 1 });
+    expect(snap.calls).toHaveLength(2);
+    expect(snap.events.length).toBeGreaterThanOrEqual(2);
+
+    const bare = await start(new Feed(), await testInbox());
+    const empty = (await (
+      await fetch(`http://127.0.0.1:${bare.port}/obs?token=${bare.token}`)
+    ).json()) as { tools: unknown[] };
+    expect(empty.tools).toEqual([]);
+  });
+
+  it("SSE /events?replay=0：不回放历史，只推连接后的新事件", async () => {
+    const feed = new Feed();
+    feed.publish("run-started", "run-1");
+    const gw = await start(feed, await testInbox());
+    const resp = await fetch(
+      `http://127.0.0.1:${gw.port}/events?token=${gw.token}&replay=0`,
+    );
+    const reader = resp.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const readFrame = async (): Promise<string> => {
+      for (;;) {
+        const nl = buffer.indexOf("\n\n");
+        if (nl >= 0) {
+          const frame = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 2);
+          return frame;
+        }
+        const { done, value } = await reader.read();
+        if (done) throw new Error("stream ended");
+        buffer += decoder.decode(value, { stream: true });
+      }
+    };
+    await readFrame(); // retry 行
+    feed.publish("run-finished", "run-1");
+    const live = JSON.parse((await readFrame()).replace(/^data: /, "")) as { type: string };
+    expect(live.type).toBe("run-finished"); // 不应有 run-started 回放帧
+    await reader.cancel();
   });
 
   it("SSE /events：先回放近期事件，再实时推送新事件", async () => {

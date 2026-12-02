@@ -17,9 +17,10 @@ import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
+import { ObsLog, scheduleKind } from "./obs/obs.ts";
 import { ensureAgentsSeed } from "./prompt/agents-seed.ts";
 import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
-import { writeOutboxReply } from "./outbox/reply.ts";
+import { writeOutboxFailure, writeOutboxReply } from "./outbox/reply.ts";
 import { QuestionStore } from "./questions/questions.ts";
 import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
 import { createGrepTool } from "./tools/grep.ts";
@@ -76,6 +77,11 @@ async function main(): Promise<void> {
   const skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
   const systemPrompt = await buildSystemPrompt({ home, skills });
   const feed = new Feed();
+  // 可观测性（用户知情权）：事件持久化+统计，先于一切 publish 订阅——
+  // 首启播种等早期事件也入账
+  const obs = new ObsLog(path.join(home, "obs"));
+  obs.load();
+  feed.subscribe((e) => obs.record(e));
   const session = new JsonlSession(path.join(home, "session.jsonl"));
   await session.load();
   // 对话集（视图一）：与自主工作时间线分开（蓝图 §2 原则②），记忆/工具面共用
@@ -200,12 +206,7 @@ async function main(): Promise<void> {
       }
       // 用户知情权：最近一次定时自动化的结论（/status 看板与 web 状态条）
       if (item.source === "schedule") {
-        const text = item.text;
-        const kind = text.includes("待办自动管理")
-          ? "待办自动管理"
-          : text.includes("月报探查")
-            ? "月报探查"
-            : "记录归纳";
+        const kind = scheduleKind(item.text) ?? "记录归纳";
         lastSchedule = { kind, reply: outcome.reply.slice(0, 200), tsMs: Date.now() };
       }
       // 用户知情权闭环：手动派活/回注续办的答复自动写 outbox → 托盘气泡
@@ -236,6 +237,16 @@ async function main(): Promise<void> {
       if (taskId) {
         await tasks.setStatus(taskId, "failed", { result: String(err).slice(0, 2000) });
         feed.publish("task-failed", taskId, { error: String(err).slice(0, 500) });
+      }
+      // 三件套失败知情权（成功静默）：一事一文件 → 桌面 AgentOutboxModule
+      // 托盘气泡送达；写入失败只记日志，不再波及主链路
+      if (item.source === "schedule") {
+        try {
+          const kind = scheduleKind(item.text) ?? "定时任务";
+          writeOutboxFailure(home, kind, item.id, String(err));
+        } catch (boxErr) {
+          console.error(`gah: outbox 失败落盘异常：${String(boxErr)}`);
+        }
       }
       console.error(`gah: run ${item.id.slice(0, 8)} 失败：${String(err)}`);
     }
@@ -288,6 +299,7 @@ async function main(): Promise<void> {
     inbox,
     tasks,
     questions,
+    obs,
     handlers: {
       chat: runChat,
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),

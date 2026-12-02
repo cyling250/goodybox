@@ -299,7 +299,7 @@ const HotkeySpec kHotkeySpecs[] = {
      [](quint32 vk, quint32 mods) {
          Settings::instance().setSelectionTranslateHotKey(vk, mods);
      }},
-    {"dsh", "打开 GAH 管家", "打开 GAH 管家三视图（对话/动态/任务）", 0x47, 0x0002, // Ctrl+G
+    {"dsh", "打开 GAH 管家", "打开 GAH 管家四视图（对话/动态/收件箱/任务）", 0x47, 0x0002, // Ctrl+G
      [] { return Settings::instance().dshHotKeyVk(); },
      [] { return Settings::instance().dshHotKeyModifiers(); },
      [](quint32 vk, quint32 mods) { Settings::instance().setDshHotKey(vk, mods); }},
@@ -571,121 +571,14 @@ QWidget *SettingsDialog::buildCapturePage()
     return page;
 }
 
-// 翻译页：API 卡片组 + 测试连接（用当前值发真实请求）+ 领域/术语表注入项。
-// 切换格式仅改 Base URL 占位提示
+// 翻译页：领域/术语表注入项 + 记录 + 参数。「大模型 API」卡片组已移驻
+// 「智能体」页（GAH 管家为该凭据的主消费者，翻译只是共用方）——本页不再
+// 有凭据项，切换格式改 Base URL 占位提示的逻辑随组同迁
 QWidget *SettingsDialog::buildTranslatePage()
 {
     auto *page = newPage(QStringLiteral("翻译"));
     auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
     Q_ASSERT(lay);
-
-    // ---- 大模型 API（全局唯一：翻译/划词/截图翻译共用一份，T-096） ----
-    auto *apiGroup = new SettingCardGroup(QStringLiteral("大模型 API（全局唯一）"), page);
-    lay->addWidget(apiGroup);
-
-    auto *formatCard = new SettingCard(
-        QStringLiteral("接口格式"),
-        QStringLiteral("OpenAI 兼容（DeepSeek / Ollama 等）或 Anthropic（Claude / "
-                       "DeepSeek 兼容端点）"), page);
-    m_formatCombo = new QComboBox(formatCard);
-    m_formatCombo->addItem(QStringLiteral("OpenAI 兼容"),
-                           QStringLiteral("openai"));
-    m_formatCombo->addItem(QStringLiteral("Anthropic"),
-                           QStringLiteral("anthropic"));
-    // T-062 修复: connect 原在 m_urlEdit 构造之前，setCurrentIndex 触发
-    // currentIndexChanged 时 m_urlEdit 尚为 nullptr——构造/连接/设初值全部
-    // 提前到 setCurrentIndex 前（改版后连接集中到构造末尾，本序约束仍在）
-    m_urlEdit = new QLineEdit(Settings::instance().apiBaseUrl(), formatCard);
-    m_urlEdit->setPlaceholderText("https://api.deepseek.com/v1");
-    m_urlEdit->setMinimumWidth(300);
-    // 切换格式时同步 Base URL 占位提示（Anthropic 端点挂在 …/anthropic 前缀下）
-    connect(m_formatCombo, &QComboBox::currentIndexChanged, formatCard, [this](int index) {
-        m_urlEdit->setPlaceholderText(index == 1
-            ? QStringLiteral("https://api.deepseek.com/anthropic")
-            : QStringLiteral("https://api.deepseek.com/v1"));
-    });
-    // apiFormat() 读侧已白名单归一（Settings.cpp），返回值恒在 combo 两项之内；
-    // qMax(0,…) 仅为防御未来 findData 失配（如新增枚举忘同步 addItem）
-    m_formatCombo->setCurrentIndex(qMax(0, m_formatCombo->findData(Settings::instance().apiFormat())));
-    formatCard->setTrailingWidget(m_formatCombo);
-    apiGroup->addCard(formatCard);
-
-    auto *urlCard = new SettingCard(QStringLiteral("Base URL"),
-                                    QStringLiteral("API 服务地址，含版本路径"), page);
-    urlCard->setTrailingWidget(m_urlEdit);
-    apiGroup->addCard(urlCard);
-
-    auto *keyCard = new SettingCard(QStringLiteral("API Key"),
-                                    QStringLiteral("全局唯一：翻译 / 划词 / 截图翻译 / GAH 智能体管家共用（默认 DeepSeek 官方端点）；只存本机 GoodyBox.ini，不入仓库"), page);
-    m_keyEdit = new QLineEdit(Settings::instance().apiKey(), keyCard);
-    m_keyEdit->setEchoMode(QLineEdit::Password);
-    m_keyEdit->setPlaceholderText("sk-xxxxxxxxxxxxxxxx");
-    m_keyEdit->setMinimumWidth(300);
-    // 密码框看不见内容、粘贴错 Key 无法察觉（401 报错难排查），提供显示切换
-    m_keyToggle = new QToolButton(keyCard);
-    m_keyToggle->setText(QStringLiteral("显示"));
-    m_keyToggle->setToolTip(QStringLiteral("显示/隐藏 API Key，便于核对是否粘贴正确"));
-    connect(m_keyToggle, &QToolButton::clicked, keyCard, [this] {
-        const bool show = m_keyEdit->echoMode() == QLineEdit::Password;
-        m_keyEdit->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
-        m_keyToggle->setText(show ? QStringLiteral("隐藏") : QStringLiteral("显示"));
-    });
-    auto *keyRow = new QWidget(keyCard);
-    auto *keyLay = new QHBoxLayout(keyRow);
-    keyLay->setContentsMargins(0, 0, 0, 0);
-    keyLay->setSpacing(8);
-    keyLay->addWidget(m_keyEdit);
-    keyLay->addWidget(m_keyToggle);
-    keyCard->setTrailingWidget(keyRow);
-    apiGroup->addCard(keyCard);
-
-    auto *modelCard = new SettingCard(QStringLiteral("模型"),
-                                      QStringLiteral("如 deepseek-chat"), page);
-    m_modelEdit = new QLineEdit(Settings::instance().apiModel(), modelCard);
-    m_modelEdit->setPlaceholderText("deepseek-chat");
-    m_modelEdit->setMinimumWidth(300);
-    modelCard->setTrailingWidget(m_modelEdit);
-    apiGroup->addCard(modelCard);
-
-    auto *testCard = new SettingCard(
-        QStringLiteral("测试连接"),
-        QStringLiteral("用上方当前值按所选接口格式发一次真实翻译请求"), page);
-    m_testBtn = new QPushButton(QStringLiteral("测试连接"), testCard);
-    m_testBtn->setToolTip(QStringLiteral("用上方填写的接口格式 / Base URL / API Key / Model 发起一次真实翻译请求"));
-    m_testStatus = new QLabel(testCard);
-    m_tester = new ApiTester(testCard);
-    connect(m_tester, &ApiTester::finished, testCard, [this](bool ok, const QString &message) {
-        m_testBtn->setEnabled(true);
-        m_testBtn->setText(QStringLiteral("测试连接"));
-        m_testStatus->setText(ok ? QStringLiteral("✓ ") + message
-                                 : QStringLiteral("✗ ") + message);
-        // 成功/失败色取 Fluent token（改版前取旧 ThemeColors 语义色）
-        const FluentTokens t = fluentTheme(systemSchemeDark());
-        m_testStatus->setStyleSheet(QStringLiteral("color: %1;")
-                                        .arg(ok ? t.successText : t.errText));
-    });
-    connect(m_testBtn, &QPushButton::clicked, testCard, [this] {
-        if (m_tester->busy())
-            return;
-        m_testBtn->setEnabled(false);
-        m_testBtn->setText(QStringLiteral("测试中…"));
-        // 请求期间在结果位显示灰字中间态（textTertiary），按钮不再旁边纯空白；
-        // 成功/失败回包（含 10 秒超时，ApiTester 全路径必发 finished）在上方
-        // 处理器里更新为既有结果文案与语义色
-        const FluentTokens t = fluentTheme(systemSchemeDark());
-        m_testStatus->setText(QStringLiteral("连接中…"));
-        m_testStatus->setStyleSheet(QStringLiteral("color: %1;").arg(t.textTertiary));
-        m_tester->test(m_urlEdit->text(), m_keyEdit->text(), m_modelEdit->text(),
-                       apiFormatFromSetting(m_formatCombo->currentData().toString()));
-    });
-    auto *testRow = new QWidget(testCard);
-    auto *testLay = new QHBoxLayout(testRow);
-    testLay->setContentsMargins(0, 0, 0, 0);
-    testLay->setSpacing(8);
-    testLay->addWidget(m_testBtn);
-    testLay->addWidget(m_testStatus, 1);
-    testCard->setTrailingWidget(testRow);
-    apiGroup->addCard(testCard);
 
     // ---- 翻译领域与术语 ----
     auto *termGroup = new SettingCardGroup(QStringLiteral("翻译领域与术语"), page);
@@ -782,14 +675,122 @@ QWidget *SettingsDialog::buildMonitorPage()
     return page;
 }
 
-// 智能体页（T-108 M3 起 GAH 独立键区）：总开关/运行状态行/对话入口/待办
-// 自动管理；模型与 API Key 统一跟随「翻译」页配置（用户决议「翻译=GAH
-// 同源」，故本页无凭据项）。DSH 已退役，过渡组随之整组摘除
+// 智能体页（T-108 M3 起 GAH 独立键区）：大模型 API（主配置位，凭据主家
+// 是智能体，翻译/划词/截图翻译只是共用方——T-096 组自翻译页移驻）+
+// 总开关/运行状态行/对话入口/待办自动管理。DSH 已退役，过渡组随之整组摘除
 QWidget *SettingsDialog::buildGoodyPage()
 {
     auto *page = newPage(QStringLiteral("智能体"));
     auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
     Q_ASSERT(lay);
+
+    // ---- 大模型 API（全局唯一：凭据主家=GAH 智能体，T-096 建组、自「翻译」页移驻） ----
+    auto *apiGroup = new SettingCardGroup(QStringLiteral("大模型 API（全局唯一）"), page);
+    lay->addWidget(apiGroup);
+
+    auto *formatCard = new SettingCard(
+        QStringLiteral("接口格式"),
+        QStringLiteral("OpenAI 兼容（DeepSeek / Ollama 等）或 Anthropic（Claude / "
+                       "DeepSeek 兼容端点）"), page);
+    m_formatCombo = new QComboBox(formatCard);
+    m_formatCombo->addItem(QStringLiteral("OpenAI 兼容"),
+                           QStringLiteral("openai"));
+    m_formatCombo->addItem(QStringLiteral("Anthropic"),
+                           QStringLiteral("anthropic"));
+    // T-062 修复: connect 原在 m_urlEdit 构造之前，setCurrentIndex 触发
+    // currentIndexChanged 时 m_urlEdit 尚为 nullptr——构造/连接/设初值全部
+    // 提前到 setCurrentIndex 前（改版后连接集中到构造末尾，本序约束仍在）
+    m_urlEdit = new QLineEdit(Settings::instance().apiBaseUrl(), formatCard);
+    m_urlEdit->setPlaceholderText("https://api.deepseek.com/v1");
+    m_urlEdit->setMinimumWidth(300);
+    // 切换格式时同步 Base URL 占位提示（Anthropic 端点挂在 …/anthropic 前缀下）
+    connect(m_formatCombo, &QComboBox::currentIndexChanged, formatCard, [this](int index) {
+        m_urlEdit->setPlaceholderText(index == 1
+            ? QStringLiteral("https://api.deepseek.com/anthropic")
+            : QStringLiteral("https://api.deepseek.com/v1"));
+    });
+    // apiFormat() 读侧已白名单归一（Settings.cpp），返回值恒在 combo 两项之内；
+    // qMax(0,…) 仅为防御未来 findData 失配（如新增枚举忘同步 addItem）
+    m_formatCombo->setCurrentIndex(qMax(0, m_formatCombo->findData(Settings::instance().apiFormat())));
+    formatCard->setTrailingWidget(m_formatCombo);
+    apiGroup->addCard(formatCard);
+
+    auto *urlCard = new SettingCard(QStringLiteral("Base URL"),
+                                    QStringLiteral("API 服务地址，含版本路径"), page);
+    urlCard->setTrailingWidget(m_urlEdit);
+    apiGroup->addCard(urlCard);
+
+    auto *keyCard = new SettingCard(QStringLiteral("API Key"),
+                                    QStringLiteral("全局唯一：GAH 智能体管家 / 翻译 / 划词 / 截图翻译共用（默认 DeepSeek 官方端点）；只存本机 GoodyBox.ini，不入仓库"), page);
+    m_keyEdit = new QLineEdit(Settings::instance().apiKey(), keyCard);
+    m_keyEdit->setEchoMode(QLineEdit::Password);
+    m_keyEdit->setPlaceholderText("sk-xxxxxxxxxxxxxxxx");
+    m_keyEdit->setMinimumWidth(300);
+    // 密码框看不见内容、粘贴错 Key 无法察觉（401 报错难排查），提供显示切换
+    m_keyToggle = new QToolButton(keyCard);
+    m_keyToggle->setText(QStringLiteral("显示"));
+    m_keyToggle->setToolTip(QStringLiteral("显示/隐藏 API Key，便于核对是否粘贴正确"));
+    connect(m_keyToggle, &QToolButton::clicked, keyCard, [this] {
+        const bool show = m_keyEdit->echoMode() == QLineEdit::Password;
+        m_keyEdit->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
+        m_keyToggle->setText(show ? QStringLiteral("隐藏") : QStringLiteral("显示"));
+    });
+    auto *keyRow = new QWidget(keyCard);
+    auto *keyLay = new QHBoxLayout(keyRow);
+    keyLay->setContentsMargins(0, 0, 0, 0);
+    keyLay->setSpacing(8);
+    keyLay->addWidget(m_keyEdit);
+    keyLay->addWidget(m_keyToggle);
+    keyCard->setTrailingWidget(keyRow);
+    apiGroup->addCard(keyCard);
+
+    auto *modelCard = new SettingCard(QStringLiteral("模型"),
+                                      QStringLiteral("如 deepseek-chat"), page);
+    m_modelEdit = new QLineEdit(Settings::instance().apiModel(), modelCard);
+    m_modelEdit->setPlaceholderText("deepseek-chat");
+    m_modelEdit->setMinimumWidth(300);
+    modelCard->setTrailingWidget(m_modelEdit);
+    apiGroup->addCard(modelCard);
+
+    auto *testCard = new SettingCard(
+        QStringLiteral("测试连接"),
+        QStringLiteral("用上方当前值按所选接口格式发一次真实翻译请求"), page);
+    m_testBtn = new QPushButton(QStringLiteral("测试连接"), testCard);
+    m_testBtn->setToolTip(QStringLiteral("用上方填写的接口格式 / Base URL / API Key / Model 发起一次真实翻译请求"));
+    m_testStatus = new QLabel(testCard);
+    m_tester = new ApiTester(testCard);
+    connect(m_tester, &ApiTester::finished, testCard, [this](bool ok, const QString &message) {
+        m_testBtn->setEnabled(true);
+        m_testBtn->setText(QStringLiteral("测试连接"));
+        m_testStatus->setText(ok ? QStringLiteral("✓ ") + message
+                                 : QStringLiteral("✗ ") + message);
+        // 成功/失败色取 Fluent token（改版前取旧 ThemeColors 语义色）
+        const FluentTokens t = fluentTheme(systemSchemeDark());
+        m_testStatus->setStyleSheet(QStringLiteral("color: %1;")
+                                        .arg(ok ? t.successText : t.errText));
+    });
+    connect(m_testBtn, &QPushButton::clicked, testCard, [this] {
+        if (m_tester->busy())
+            return;
+        m_testBtn->setEnabled(false);
+        m_testBtn->setText(QStringLiteral("测试中…"));
+        // 请求期间在结果位显示灰字中间态（textTertiary），按钮不再旁边纯空白；
+        // 成功/失败回包（含 10 秒超时，ApiTester 全路径必发 finished）在上方
+        // 处理器里更新为既有结果文案与语义色
+        const FluentTokens t = fluentTheme(systemSchemeDark());
+        m_testStatus->setText(QStringLiteral("连接中…"));
+        m_testStatus->setStyleSheet(QStringLiteral("color: %1;").arg(t.textTertiary));
+        m_tester->test(m_urlEdit->text(), m_keyEdit->text(), m_modelEdit->text(),
+                       apiFormatFromSetting(m_formatCombo->currentData().toString()));
+    });
+    auto *testRow = new QWidget(testCard);
+    auto *testLay = new QHBoxLayout(testRow);
+    testLay->setContentsMargins(0, 0, 0, 0);
+    testLay->setSpacing(8);
+    testLay->addWidget(m_testBtn);
+    testLay->addWidget(m_testStatus, 1);
+    testCard->setTrailingWidget(testRow);
+    apiGroup->addCard(testCard);
 
     // ---- GAH 管家（主）----
     auto *gahGroup = new SettingCardGroup(QStringLiteral("GAH 管家（自研侧车）"), page);
@@ -800,8 +801,8 @@ QWidget *SettingsDialog::buildGoodyPage()
     auto *gahKeepCard = new SettingCard(
         QStringLiteral("GAH 管家随 GoodyBox 常驻"),
         QStringLiteral("自研 always-on 智能体：事件唤醒工作，启动即后台拉起、"
-                       "每分钟检查自动拉回；模型与 API Key 统一跟随「翻译」页"
-                       "配置。关闭即停看门狗并收口侧车"), page);
+                       "每分钟检查自动拉回；模型与 API Key 即本页上方「大模型 "
+                       "API」组。关闭即停看门狗并收口侧车"), page);
     m_gahKeepAliveSwitch = new ToggleSwitch(gahKeepCard);
     m_gahKeepAliveSwitch->setChecked(Settings::instance().gahKeepAlive());
     connect(m_gahKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
@@ -829,11 +830,11 @@ QWidget *SettingsDialog::buildGoodyPage()
     gahStatusCard->setTrailingWidget(gahStatusLabel);
     gahGroup->addCard(gahStatusCard);
 
-    // 对话入口（M2 三视图已开放）：默认浏览器打开带 token 的本机页面
+    // 对话入口（四视图已开放）：默认浏览器打开带 token 的本机页面
     auto *gahEntryCard = new SettingCard(
         QStringLiteral("对话入口"),
-        QStringLiteral("打开 GAH 管家三视图（对话 / 动态 / 任务）——默认浏览器"
-                       "打开带令牌的本机页面；侧车不在则自动拉起"), page);
+        QStringLiteral("打开 GAH 管家四视图（对话 / 动态 / 收件箱 / 任务）——默认"
+                       "浏览器打开带令牌的本机页面；侧车不在则自动拉起"), page);
     auto *gahOpenBtn = new QPushButton(QStringLiteral("打开"), gahEntryCard);
     connect(gahOpenBtn, &QPushButton::clicked, this, [this] {
         if (m_services && m_services->gahOpenChat)

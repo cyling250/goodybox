@@ -13,9 +13,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import type { Feed } from "../feed/feed.ts";
+import type { ObsLog, ObsSnapshot } from "../obs/obs.ts";
 import type { WakeInbox } from "../session/inbox.ts";
 import type { QuestionStore } from "../questions/questions.ts";
 import { taskWakeText, type TaskStore } from "../tasks/tasks.ts";
+
+/** /inbox 文本字段截断（三件套 prompt 千字级、手动指令可 64KB——列表够看即可） */
+const INBOX_TEXT_CAP = 4000;
+
+const EMPTY_SNAPSHOT: ObsSnapshot = { tools: [], schedules: [], calls: [], events: [] };
 
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
 
@@ -68,10 +74,13 @@ export async function startGateway(opts: {
   inbox: WakeInbox;
   tasks: TaskStore;
   questions: QuestionStore;
+  /** 可观测性快照源（工具统计/调度统计/持久化事件回放）；缺省回空快照 */
+  obs?: ObsLog;
   handlers: GatewayHandlers;
 }): Promise<Gateway> {
   const token = randomBytes(24).toString("hex");
   const { feed, inbox, tasks, questions, handlers } = opts;
+  const obs = opts.obs;
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -252,6 +261,26 @@ export async function startGateway(opts: {
       return;
     }
 
+    // ---- 可观测性（用户知情权：收件表/调用统计/持久化事件历史）----
+    // 收件表 = GAH 侧 wake 队列（桌面端 inbox.json 的投递后镜像，字段同源；
+    // 投递失败场景侧车往往不在——那时本页也开不了，托盘死信角标兜底）
+    if (route === "GET /inbox") {
+      json(res, 200, {
+        items: inbox.all().map((i) => ({
+          ...i,
+          text:
+            i.text.length > INBOX_TEXT_CAP
+              ? i.text.slice(0, INBOX_TEXT_CAP) + "…[截断]"
+              : i.text,
+        })),
+      });
+      return;
+    }
+    if (route === "GET /obs") {
+      json(res, 200, obs ? obs.snapshot() : EMPTY_SNAPSHOT);
+      return;
+    }
+
     if (route === "GET /events") {
       res.writeHead(200, {
         "content-type": "text/event-stream",
@@ -259,8 +288,12 @@ export async function startGateway(opts: {
         connection: "keep-alive",
       });
       res.write("retry: 3000\n\n");
-      for (const evt of feed.recent(SSE_REPLAY)) {
-        res.write(`data: ${JSON.stringify(evt)}\n\n`);
+      // replay=0：页面已从 /obs 拉过持久化历史，SSE 只推新事件（断线重连
+      // 同 URL 也不会重放——EventSource 重连走同一 query）
+      if (url.searchParams.get("replay") !== "0") {
+        for (const evt of feed.recent(SSE_REPLAY)) {
+          res.write(`data: ${JSON.stringify(evt)}\n\n`);
+        }
       }
       const unsubscribe = feed.subscribe((e) => {
         res.write(`data: ${JSON.stringify(e)}\n\n`);

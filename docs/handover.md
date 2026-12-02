@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 17:0x（**T-108 GAH 全里程碑收官**：M3 三件套接管+DSH 退役（commit 7fc4005）——定时器权威回归 GoodyBox、DshModule/DshProvision/ui_dsh 全链摘除、README GAH 化；真机验证：三单 3/3 done（监控关→按纪律空转）、DSH 清场零残留、perf 基线 361ms/969MB（秒搜索引常驻）；vitest 61 绿 + domain_tests 114 绿；**DSH 退役生效，GAH 进入真机一周观察期（A1/A2 待窗口）**） · Agent_20261202122000
+> 最后更新：2026-12-03 01:1x（**可观测性批次落地未提交**：GAH web 四视图——收件箱视图（GET /inbox）+ 动态页工具/三件套统计面板（GET /obs 落盘回放）+ 事件明细展开（去 160 字截断）+ 三件套失败 outbox→托盘气泡（成功静默）；「大模型 API」设置组自翻译页移驻智能体页（凭据主家=GAH）；vitest 82 绿 + domain_tests 绿，test key 真机端到端实证） · Agent_20261203004000
 
 ## 项目快照
 
@@ -149,6 +149,13 @@
 > ｜ T-001~T-020 → [handover/archive/tasks-001-020.md](handover/archive/tasks-001-020.md) ｜ T-021~T-036 → [handover/archive/tasks-021-036.md](handover/archive/tasks-021-036.md) ｜ T-037~T-040 → [handover/archive/tasks-037-040.md](handover/archive/tasks-037-040.md) ｜ T-041~T-046 → [handover/archive/tasks-041-046.md](handover/archive/tasks-041-046.md) ｜ T-047~T-058 → [handover/archive/tasks-047-058.md](handover/archive/tasks-047-058.md)
 
 ## 当前任务
+
+**GAH 可观测性批次（用户驱动「事件盒子与三件套调用必须可见」；代码完成已验证，待 commit）**
+- 目标：web 一站式看收件表/三件套频率内容报错/工具调用明细；「大模型 API」设置归位智能体页（用户质疑「key 凭什么在翻译页」）
+- 已完成：①gah/src/obs/obs.ts 新模块——feed 事件 JSONL 落盘（obs/ 目录，2MB 单代轮转）+ 工具统计（`错误：` 前缀口径）+ 三件套调度统计（scheduleKind 措辞判别）+ 重启回放重建；②gateway `GET /inbox`（wake 队列镜像，文本 4000 截断）/`GET /obs`（快照）+ `/events?replay=0`；③web 四视图：新增收件箱 tab（来源/状态/全文 `<details>` 展开）、动态页双统计表（15s 轻刷新）+ 事件行点击展开全文；④三件套 run 失败写 outbox `失败-<kind>-<runId8>.md` → 桌面 AgentOutboxModule 托盘气泡（成功静默，main.ts catch 块）；⑤C++：apiGroup 整组自 buildTranslatePage 移驻 buildGoodyPage 顶部（存储键不动零迁移），keyCard/gahKeepCard 文案改主家口径，「三视图」→「四视图」两处
+- 验证：vitest 82 绿（+9：obs 6 + gateway 3）+ tsc 干净；C++ Release 构建 + domain_tests 绿；test key（用户提供 DeepSeek）起临时 GAH_HOME 冒烟实例——真实 run 调 goodybox_system_info → /obs tools 计数 1、calls 带全参数结果、events.jsonl 7 行落盘、/events?replay=0 零回放
+- 待办：①commit 待用户令；②web 实机浏览器过一遍四视图（用户侧）；③失败气泡真机触发待演练（同 A6）
+- 运行位：GoodyBox PID 新实例 + GAH 侧车（新 TS）运行中；旧实例以 `--quit` 体面退出后重建
 
 **真机一周观察期（T-108 M3 收官后进入，2026-12-02 起；GAH 全里程碑 M0~M3 已落地，DSH 已退役）**
 - **观察期事件（22:26）**：Explorer 外壳崩溃重启（WER 实锤）+ GoodyBox 静默退出（P-105，根因未定，退出路径已加行车记录仪）——已重启恢复服务（GoodyBox PID 24056/GAH 31952），再发生按留痕定位
@@ -483,3 +490,5 @@
 | 2026-11-21 18:50 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / ui(settings+goody) 源码 | T-073：界面美化精修（设置导航指示条/标题层次/留白 + Goody IME Enter 守卫/空态欢迎卡/行高 150%/消息间距/composer 焦点描边/细滚动条/过程行光环） | 构建 0 编译警告 ctest 99 绿；未提交待目测 |
 | 2026-11-21 01:35 | Agent_20261120005535 | 当前任务 / calendar 源码 / 台账 | T-072：日程编辑器撤工具条/页脚+窗高收缩+弹出位置格心居中（f4f0f4f，用户两截图批注） | 构建 0 警告 ctest 99 绿；新版已拉起待目测 |
 
+| 2026-12-03 01:1x | Agent_20261203004000 | 当前任务(可观测性批次) / gah(obs 新模块/gateway /inbox·/obs·replay/web 四视图/outbox 失败件/main 接线) / src(ui SettingsDialog apiGroup 移驻智能体页) / 未提交 | GAH 可观测性：收件箱视图+统计落盘回放+明细展开+三件套失败托盘气泡；「大模型 API」移驻智能体页 | vitest 82 绿；test key 冒烟端到端实证（/obs 计数/落盘/replay=0 全中）；未 commit |
+| 2026-12-03 01:2x | Agent_20261203004000 | 本机(GoodyBox.ini translate/apiKey 空键修复→test key 写入+重启) / 运行位(侧车 PID 36512) | 三件套 01:00 双 401 根因=ini apiKey 空（失败提醒链实战首秀：outbox 双失败件 01:00:32 已气泡送达）；key+deepseek-v4-flash 直测 200 通 | 下拍三件套 02:00 望转绿；用户 test key 仅存本机 ini（不入库不入包） |
