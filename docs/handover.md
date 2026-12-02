@@ -153,6 +153,7 @@
 **真机一周观察期（T-108 M3 收官后进入，2026-12-02 起；GAH 全里程碑 M0~M3 已落地，DSH 已退役）**
 - **A1~A6 验收对照**：A1 会话垃圾归零 ✅（结构性满足——GAH 单时间线+分集，无会话爆炸面，待一周窗口确认）；A2 跨轮接续 ✅（MEMORY.md/主题文件/压缩 checkpoint，待一周窗口确认）；A3 follow-up ✅（schedule_wake durable 延迟投递，真机全链实证）；A4 围栏 ✅（fs 工具层围栏+审批白名单，测试锁定；OS ACL 后置）；A5 手动卡 ✅ 链路实证（收件表→排空→响应<60s；卡 UI 待用户 Ctrl+Alt+G 实按）；A6 ⚠️ 退避/死信判定=domain_tests 锁定，真机死信场景未演练
 - **性能红线自查（perf_baseline 17:0x 两轮）**：启动 361~441ms（历史 54~66ms——增量来自 T-093 秒搜与 M2 新模块，功能性增长无红线条款）；主进程 969MB（T-093 五卷秒搜内存索引 ~650MB 功能性常驻+基线 35MB，非泄漏）；OCR 子进程 0（懒启动未用）；拍回调全部毫秒级（排空/调度/看门狗均为进程快照+小文档，网络全异步 QNAM）
+- **用户知情权批次 ✅（2026-12-02 18:0x，用户问「记忆为空+在哪看工作状态」驱动）**：①memory 种子仅缺才建（自我定位+看板指引，真机落盘实证——治「记忆为空」第一印象，已有记忆永不触碰）；②gateway `GET /status` 状态看板（队列/排定/下次唤醒/任务分态/挂起提问/记忆行数/model，鉴权口径同源）+三视图动态页状态条 5s 轮询；③manual/answer 源 run 完成自动写 outbox 回复→托盘气泡（手动卡闭环：派活回执→干完回复合达，不用守网页）；④设置页状态行扩展「队列 N · 排定 M · 待确认 K」（读 GAH 家小文件 30s 缓存）。vitest 65 绿
 - **待用户逐项**：①一周内日常使用观察 A1/A2（会话垃圾=0、跨轮「昨天说的」接得住）；②Ctrl+Alt+G 手动卡实按派活；③Ctrl+G / 设置页智能体「打开」进三视图聊天；④对管家说「两小时后提醒我××」验证 follow-up；⑤（可选）开启活动监控后看日报落盘；⑥若需 GLM/OpenAI 预设：提供有效 key 写 GAH_HOME/config.json（DeepSeek 已实测通）
 - **DSH 直接退役清尾（用户裁决「直接退」，免观察定案）**：`scripts/install_dsh.py`/`pack_dsh_runtime.py` 已删（git 历史可考）、`Paths::dshHome` 出口摘除、磁盘 `tools/dsh`+`tools/node` 摘除、托管家 dsh 数据目录打包墓碑 `%LOCALAPPDATA%/GoodyBox/dsh-retired-20261202.zip` 后删除（1.8MB，含 sessions/storages，可随时手删或解包考据）；其余已知边界：审批 seam 只挡未知工具名（内容级越界靠围栏+提示词禁令，OS ACL 后置）、发件日计数进程内存不持久、grep 为纯 TS 实现（ripgrep 后置可选）
 - **红线提醒**：`--quit` 是体面退出（托盘同链），taskkill 强杀 GoodyBox.exe 仍是 P-080 红线；perf_baseline 已改走 --quit
@@ -395,6 +396,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 18:0x | Agent_20261202122000 | 当前任务(用户知情权批次) / 台账 / gah(memory 种子+status 端点+outbox 回复+web 状态条) / app(GahModule 队列摘要) / git(两笔) / 本机(重链重启+种子落盘实证) | 用户问「记忆为空+在哪看工作状态」驱动批次：memory 种子治第一印象、/status+web 状态条给「接下来干什么/干的怎么样」、manual/answer 回复自动 outbox 气泡闭环、设置页状态行加队列摘要 | vitest 65 绿；build-check 0 警；种子真机落盘实证；GLM/OpenAI key 实测暂缓（用户批注） |
 | 2026-12-02 17:0x | Agent_20261202122000 | 头部 / 快照(dsh 流程段→GAH 段/目录含义/测试数 114) / 历史任务(T-108 结算) / 当前任务(真机一周观察块+A1~A6 对照) / 台账 / README(架构段 GAH 化) / scripts(perf_baseline --quit 化) / git(M3 两笔) / 本机(重链重启+三单 3/3+DSH 清场验证) | M3 收官+DSH 退役（用户裁决）：三件套接管（定时器权威回归 GoodyBox，调度纯函数+prompt 移植）/DshModule·DshProvision·ui_dsh 摘除/热键切 GAH/过渡组删；真机验证 3/3 done（监控关按纪律空转）+清场零残留；perf 361ms/969MB | vitest 61 绿；domain_tests 114 绿；build-check 0 警；生产树 M3 完全体运行中；真机一周观察期开启 |
 | 2026-12-02 16:4x | Agent_20261202122000 | 头部 / 快照(模块十一+gah/ 条目+测试数 120) / 当前任务(T-108 M2 收官+待办五项) / 台账 / git(M2 五笔) / 本机(生产链验收+重链重启) | M2 交互闭环三段+入口补丁：三原语内核（chat 分集/task 状态机/question 回注/schedule_wake 延迟投递）/三视图单页/收件表发件箱换接（手动卡 Ctrl+Alt+G/排空批≤4/死信角标/outbox 节流气泡+sent 台账）；验收：预置事件→排空→agent 自排延迟唤醒→节拍投递→提醒+outbox 全链实证 | vitest 61 绿；domain_tests 120 绿；build-check 0 警；生产树运行中（侧车+三视图入口）；M3 待批 |
 | 2026-12-02 16:1x | Agent_20261202122000 | 头部 / 当前任务(T-108 M1 收官+待办五项) / 台账 / git(五笔 M1 提交) / 本机(--quit→双树重链→M1 验收演示→正常拉起) | M1 内核完备四段：MCP 31 件域工具（SDK stdio+GAH_MCP_SERVER 注入）/围栏工具全套+审批 seam（卡片钩子留 M2）/压缩 v1（先落盘后浓缩+折叠重置，修 systemPrompt 断线真 bug）/技能加载器（DSH 格式兼容）；M1 验收：真模型调 goodybox_system_info 全链过、31 件接入行实证 | vitest 51 绿；build-check 0 警 ctest 绿；生产树侧车带域工具运行中；M2 待批 |
