@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<!-- GAH 三视图（蓝图 §2 极简版，M2）：对话/动态/任务+提问应答。
+     单文件零依赖；token 从 URL query 取（stdout 捕获链接直开）。功能冻结
+     清单：不做 markdown 编辑器/主题/插件（蓝图 §7.4），先能用再好看。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAH 管家</title>
+<style>
+  :root { --bg:#111418; --panel:#1a1e24; --line:#2a2f37; --fg:#d7dce3; --dim:#8b94a1; --accent:#e8a33d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:10px 18px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0; color:var(--accent); }
+  nav button { background:none; border:none; color:var(--dim); font:inherit; padding:6px 12px; cursor:pointer; border-radius:6px; }
+  nav button.active { color:var(--fg); background:var(--panel); }
+  main { max-width:860px; margin:0 auto; padding:16px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .muted { color:var(--dim); font-size:12px; }
+  #chatLog { max-height:52vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
+  .msg { padding:8px 12px; border-radius:8px; white-space:pre-wrap; word-break:break-word; }
+  .msg.user { background:#243447; align-self:flex-end; }
+  .msg.agent { background:#20262e; align-self:flex-start; }
+  .row { display:flex; gap:8px; margin-top:10px; }
+  textarea, input { flex:1; background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+  button.act { background:var(--accent); color:#151515; border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
+  #feed { font-size:13px; display:flex; flex-direction:column; gap:4px; max-height:60vh; overflow-y:auto; }
+  .ev { padding:4px 8px; border-left:2px solid var(--line); }
+  .ev b { color:var(--accent); font-weight:600; }
+  .task { padding:8px 0; border-bottom:1px solid var(--line); }
+  .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#2a2f37; color:var(--dim); }
+  .tag.running { color:#7fb2ff; } .tag.review { color:var(--accent); } .tag.done { color:#7fd08a; } .tag.failed { color:#ff7f7f; }
+  .q { padding:8px 0; border-bottom:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>GAH 管家</h1>
+  <nav>
+    <button id="tab-chat" class="active">对话</button>
+    <button id="tab-feed">动态</button>
+    <button id="tab-task">任务</button>
+  </nav>
+  <span class="muted" id="conn">连接中…</span>
+</header>
+<main>
+  <section id="view-chat">
+    <div class="panel"><div id="chatLog"></div></div>
+    <div class="row">
+      <textarea id="chatInput" rows="2" placeholder="和管家说话（Enter 发送，Shift+Enter 换行）"></textarea>
+      <button class="act" id="chatSend">发送</button>
+    </div>
+  </section>
+  <section id="view-feed" hidden>
+    <div class="panel"><div class="muted">自主工作事件流（实时）</div><div id="feed"></div></div>
+  </section>
+  <section id="view-task" hidden>
+    <div class="panel">
+      <div class="row"><input id="taskTitle" placeholder="任务标题"><button class="act" id="taskCreate">建任务</button></div>
+      <div class="muted" style="margin-top:4px">任务经收件表唤醒 agent 执行；完成后转「待确认」</div>
+    </div>
+    <div class="panel"><div class="muted">待你回答的问题</div><div id="questions"></div></div>
+    <div class="panel"><div class="muted">任务列表</div><div id="tasks"></div></div>
+  </section>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get("token") ?? "";
+const api = (path, opt = {}) => fetch(path, {
+  ...opt,
+  headers: { "content-type": "application/json", authorization: "Bearer " + token },
+});
+const $ = (id) => document.getElementById(id);
+
+// ---- 视图切换 ----
+const views = ["chat", "feed", "task"];
+for (const v of views) {
+  $("tab-" + v).onclick = () => {
+    views.forEach((x) => { $("view-" + x).hidden = x !== v; $("tab-" + x).classList.toggle("active", x === v); });
+    if (v === "task") refreshTasks();
+  };
+}
+
+// ---- 对话（POST /chat，SSE 流式） ----
+function addMsg(cls, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.textContent = text;
+  $("chatLog").appendChild(div);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  return div;
+}
+async function sendChat() {
+  const input = $("chatInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addMsg("user", text);
+  const agentDiv = addMsg("agent", "");
+  try {
+    const resp = await api("/chat", { method: "POST", body: JSON.stringify({ text }) });
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (!frame.startsWith("data:")) continue;
+        const evt = JSON.parse(frame.slice(5));
+        if (evt.type === "delta") agentDiv.textContent += evt.text;
+        if (evt.type === "error") agentDiv.textContent += "\n[出错] " + evt.error;
+      }
+    }
+  } catch (e) { agentDiv.textContent += "\n[连接失败] " + e; }
+}
+$("chatSend").onclick = sendChat;
+$("chatInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+});
+addMsg("agent", "管家已就绪。下面的对话是有始有终的一集；自主工作在「动态」里。");
+
+// ---- 动态（GET /events，SSE 实时） ----
+const TYPE_LABEL = { "run-started": "开工", "run-finished": "完成", "run-error": "出错",
+  "tool-call": "调用工具", "tool-result": "工具结果", "chat-started": "对话开始",
+  "chat-finished": "对话结束", "task-review": "任务待确认", "task-failed": "任务失败",
+  "compaction-started": "压缩开始", "compaction-finished": "压缩完成" };
+function addEvent(evt) {
+  const div = document.createElement("div");
+  div.className = "ev";
+  const time = new Date(evt.tsMs).toTimeString().slice(0, 8);
+  const data = evt.data ? JSON.stringify(evt.data).slice(0, 160) : "";
+  div.innerHTML = `<span class="muted">${time}</span> <b>${TYPE_LABEL[evt.type] ?? evt.type}</b> <span class="muted">${data}</span>`;
+  $("feed").prepend(div);
+}
+const es = new EventSource("/events?token=" + encodeURIComponent(token));
+es.onopen = () => { $("conn").textContent = "已连接"; };
+es.onerror = () => { $("conn").textContent = "连接断开（重试中）"; };
+es.onmessage = (m) => { try { addEvent(JSON.parse(m.data)); } catch {} };
+
+// ---- 任务与提问 ----
+async function refreshTasks() {
+  try {
+    const [tasksR, questionsR] = await Promise.all([api("/tasks"), api("/questions")]);
+    const { tasks } = await tasksR.json();
+    const { questions } = await questionsR.json();
+    $("tasks").innerHTML = "";
+    for (const t of tasks) {
+      const div = document.createElement("div");
+      div.className = "task";
+      div.innerHTML = `<span class="tag ${t.status}">${t.status}</span> <b>${t.title}</b> ` +
+        `<span class="muted">${new Date(t.createdAtMs).toLocaleString()}</span>` +
+        (t.result ? `<div class="muted">${String(t.result).slice(0, 300)}</div>` : "") +
+        (t.status === "review" ? ` <button class="act" data-confirm="${t.id}">确认完成</button>` : "");
+      $("tasks").appendChild(div);
+    }
+    $("tasks").querySelectorAll("[data-confirm]").forEach((b) => {
+      b.onclick = async () => { await api("/task/confirm", { method: "POST", body: JSON.stringify({ id: b.dataset.confirm }) }); refreshTasks(); };
+    });
+    $("questions").innerHTML = "";
+    const pending = questions.filter((q) => q.status === "pending");
+    if (pending.length === 0) $("questions").innerHTML = '<div class="muted">（无挂起问题）</div>';
+    for (const q of pending) {
+      const div = document.createElement("div");
+      div.className = "q";
+      div.innerHTML = `<b>${q.text}</b> <span class="muted">${new Date(q.askedAtMs).toLocaleTimeString()}</span>`;
+      const row = document.createElement("div");
+      row.className = "row";
+      const input = document.createElement("input");
+      input.placeholder = "你的回答";
+      const btn = document.createElement("button");
+      btn.className = "act"; btn.textContent = "回答";
+      btn.onclick = async () => {
+        if (!input.value.trim()) return;
+        await api("/question/answer", { method: "POST", body: JSON.stringify({ id: q.id, answer: input.value.trim() }) });
+        refreshTasks();
+      };
+      row.appendChild(input); row.appendChild(btn); div.appendChild(row);
+      $("questions").appendChild(div);
+    }
+  } catch (e) { $("tasks").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
+}
+$("taskCreate").onclick = async () => {
+  const title = $("taskTitle").value.trim();
+  if (!title) return;
+  await api("/task/create", { method: "POST", body: JSON.stringify({ title, detail: "" }) });
+  $("taskTitle").value = "";
+  refreshTasks();
+};
+refreshTasks();
+</script>
+</body>
+</html>

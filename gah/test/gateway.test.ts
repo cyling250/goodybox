@@ -77,6 +77,16 @@ describe("gateway", () => {
     expect(badToken.status).toBe(401);
   });
 
+  it("GET / 伺服三视图单页（页面零数据，API 另行鉴权）", async () => {
+    const gw = await start(new Feed(), await testInbox());
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/`);
+    expect(resp.status).toBe(200);
+    expect(resp.headers.get("content-type")).toContain("text/html");
+    const html = await resp.text();
+    expect(html).toContain("GAH 管家");
+    expect(html).toContain("/events");
+  });
+
   it("POST /wake 入收件箱并回 id；空 text 400", async () => {
     const inbox = await testInbox();
     const gw = await start(new Feed(), inbox);

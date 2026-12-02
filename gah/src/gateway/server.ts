@@ -8,11 +8,16 @@
 
 import http from "node:http";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import type { Feed } from "../feed/feed.ts";
 import type { WakeInbox } from "../session/inbox.ts";
 import type { QuestionStore } from "../questions/questions.ts";
 import { taskWakeText, type TaskStore } from "../tasks/tasks.ts";
+
+const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
 
 export interface GatewayHandlers {
   /** chat.send：同步流式轮（episode 归档由实现方落账）；串行由实现方保证 */
@@ -69,6 +74,18 @@ export async function startGateway(opts: {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const route = `${req.method} ${url.pathname}`;
+
+    // 三视图单页（M2 视图宿主）：页面本身零数据，API 各自带 token 鉴权
+    if (route === "GET /") {
+      try {
+        const html = readFileSync(path.join(WEB_DIR, "index.html"));
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(html);
+      } catch {
+        json(res, 404, { error: "web ui not found" });
+      }
+      return;
+    }
 
     // 探活豁免鉴权（无信息量）
     if (route === "GET /health") {
