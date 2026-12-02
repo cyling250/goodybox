@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import os from "node:os";
 import path from "node:path";
 import { ApprovalGate, withApproval } from "./approval/policy.ts";
+import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
@@ -97,8 +98,12 @@ async function main(): Promise<void> {
   const loop = new AgentLoop(provider, tools, {
     maxTurns: config.maxTurns,
     turnTimeoutMs: config.turnTimeoutMs,
+    systemPrompt,
     onEvent: (e) => feed.publish(e.type, e.runId, e.data),
   });
+  const compactor = new Compactor({ contextTokens: config.provider.contextTokens }, [
+    createFsTool(home),
+  ]);
 
   // 队列串行排空：一个智能体一条工作时间线（蓝图 §2 原则②）。
   // 每条 wake 一次 run；base 消息 = 会话全量（长会话压缩 M1 接入）
@@ -120,6 +125,22 @@ async function main(): Promise<void> {
             turns: outcome.turns,
             promptTokens: outcome.usage.promptTokens,
           });
+          // 压缩判据（蓝图 §2.5）：读真实用量预测越线 → 先落盘后浓缩 →
+          // 压缩后基线以 meta 落账（折叠重置）
+          if (compactor.shouldCompact(outcome.usage.promptTokens)) {
+            feed.publish("compaction-started", item.id, {
+              promptTokens: outcome.usage.promptTokens,
+            });
+            const result = await compactor.compact(session.messages(), provider);
+            await session.appendCompacted(result.messages);
+            feed.publish("compaction-finished", item.id, {
+              dropped: result.droppedCount,
+              checkpointLength: result.checkpoint.length,
+            });
+            console.log(
+              `gah: 压缩完成（浓缩 ${result.droppedCount} 条，checkpoint ${result.checkpoint.length} 字）`,
+            );
+          }
           await inbox.setStatus(item.id, { status: "done", finishedAtMs: Date.now() });
           console.log(
             `gah: run ${item.id.slice(0, 8)} 完成（${outcome.turns} 轮，` +

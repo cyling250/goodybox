@@ -50,11 +50,34 @@ export class JsonlSession {
     await this.append({ type: "meta", tsMs: Date.now(), meta });
   }
 
-  /** 折叠视图：全部 message 行（供 loop 作 base 消息） */
+  /**
+   * 折叠视图：全部 message 行（供 loop 作 base 消息）；遇到
+   * session-compacted meta 行则消息流重置为其携带的压缩后基线
+   *（压缩 v1，蓝图 §2.5——冷恢复同口径折叠）
+   */
   messages(): ChatMessage[] {
-    return this.lines
-      .filter((l): l is Extract<SessionLine, { type: "message" }> => l.type === "message")
-      .map((l) => l.message);
+    const arr: ChatMessage[] = [];
+    for (const line of this.lines) {
+      if (line.type === "message") {
+        arr.push(line.message);
+      } else if (line.type === "meta") {
+        const meta = line.meta as { event?: string; messages?: ChatMessage[] };
+        if (meta.event === "session-compacted" && Array.isArray(meta.messages)) {
+          arr.length = 0;
+          arr.push(...meta.messages);
+        }
+      }
+    }
+    return arr;
+  }
+
+  /** 压缩落账：以 meta 行携带压缩后基线（折叠时重置消息流） */
+  async appendCompacted(messages: ChatMessage[]): Promise<void> {
+    await this.append({
+      type: "meta",
+      tsMs: Date.now(),
+      meta: { event: "session-compacted", messages },
+    });
   }
 
   private async append(line: SessionLine): Promise<void> {

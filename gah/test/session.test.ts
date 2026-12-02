@@ -38,6 +38,27 @@ describe("JsonlSession", () => {
     expect(b.messages()).toHaveLength(1);
     expect(b.skippedLines).toBe(1);
   });
+
+  it("压缩点折叠：appendCompacted 重置消息流，冷恢复同口径", async () => {
+    const file = await tmpFile("session.jsonl");
+    const a = new JsonlSession(file);
+    await a.appendMessage({ role: "user", content: "老消息1" });
+    await a.appendMessage({ role: "assistant", content: "老消息2" });
+    const baseline = [
+      { role: "system" as const, content: "系统提示词" },
+      { role: "user" as const, content: "[上下文压缩点]\n摘要" },
+      { role: "assistant" as const, content: "近期保留" },
+    ];
+    await a.appendCompacted(baseline);
+    await a.appendMessage({ role: "user", content: "压缩后新消息" });
+
+    const b = new JsonlSession(file);
+    await b.load();
+    expect(b.messages()).toHaveLength(4);
+    expect(b.messages()[0].role).toBe("system");
+    expect(b.messages()[1].content).toContain("上下文压缩点");
+    expect(b.messages()[3].content).toBe("压缩后新消息"); // 折叠后可继续追加
+  });
 });
 
 describe("WakeInbox", () => {

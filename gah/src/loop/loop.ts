@@ -7,6 +7,7 @@
 import type {
   ChatMessage,
   ChatProvider,
+  ToolCall,
   ToolSpec,
   Usage,
 } from "../provider/types.ts";
@@ -37,6 +38,8 @@ export interface LoopOptions {
   maxTurns?: number;
   /** 单轮模型调用超时（默认 120s） */
   turnTimeoutMs?: number;
+  /** 稳定前缀（persona+AGENTS.md+记忆索引，蓝图 §2.5 第①②层），每轮装配在最前 */
+  systemPrompt?: string;
   onEvent?: (e: RunEvent) => void;
 }
 
@@ -58,11 +61,27 @@ export class LoopError extends Error {
 const DEFAULT_MAX_TURNS = 16;
 const DEFAULT_TURN_TIMEOUT_MS = 120_000;
 
+/** 并行执行工具调用，错误以文本回填（模型可见自纠）；loop 与压缩落盘轮共用 */
+export async function executeToolCalls(calls: ToolCall[], tools: Tool[]): Promise<string[]> {
+  return Promise.all(
+    calls.map(async (call) => {
+      const tool = tools.find((t) => t.spec.name === call.function.name);
+      if (!tool) return `错误：未知工具 ${call.function.name}`;
+      try {
+        return await tool.execute(call.function.arguments);
+      } catch (err) {
+        return `错误：${String(err)}`;
+      }
+    }),
+  );
+}
+
 export class AgentLoop {
   private readonly provider: ChatProvider;
   private readonly tools: Tool[];
   private readonly maxTurns: number;
   private readonly turnTimeoutMs: number;
+  private readonly systemPrompt?: string;
   private readonly onEvent: (e: RunEvent) => void;
 
   constructor(provider: ChatProvider, tools: Tool[], opts: LoopOptions = {}) {
@@ -70,6 +89,7 @@ export class AgentLoop {
     this.tools = tools;
     this.maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
     this.turnTimeoutMs = opts.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+    this.systemPrompt = opts.systemPrompt;
     this.onEvent = opts.onEvent ?? (() => {});
   }
 
@@ -78,7 +98,7 @@ export class AgentLoop {
   }
 
   /**
-   * 跑一次 run：base 消息 + 用户文本，循环至模型不再要求工具调用。
+   * 跑一次 run：system 前缀 + base 消息 + 用户文本，循环至模型不再要求工具调用。
    * 抛错（LoopError/ProviderError）时事件 run-error 已发，由调用方落库。
    */
   async run(base: ChatMessage[], userText: string, runId: string): Promise<RunOutcome> {
@@ -86,7 +106,14 @@ export class AgentLoop {
       this.onEvent({ type, runId, tsMs: Date.now(), data });
     emit("run-started", { userText });
 
-    const working: ChatMessage[] = [...base, { role: "user", content: userText }];
+    const prefixOffset = this.systemPrompt ? 1 : 0;
+    const working: ChatMessage[] = [
+      ...(this.systemPrompt
+        ? [{ role: "system", content: this.systemPrompt } as ChatMessage]
+        : []),
+      ...base,
+      { role: "user", content: userText },
+    ];
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
     let reply = "";
 
@@ -119,21 +146,16 @@ export class AgentLoop {
       if (calls.length === 0) {
         reply = result.message.content ?? "";
         emit("run-finished", { turns: turn, reply });
-        return { reply, turns: turn, usage, newMessages: working.slice(base.length) };
+        return {
+          reply,
+          turns: turn,
+          usage,
+          newMessages: working.slice(base.length + prefixOffset),
+        };
       }
 
       // 并行执行全部工具调用，结果按调用序回填 tool 消息
-      const results = await Promise.all(
-        calls.map(async (call) => {
-          const tool = this.tools.find((t) => t.spec.name === call.function.name);
-          if (!tool) return `错误：未知工具 ${call.function.name}`;
-          try {
-            return await tool.execute(call.function.arguments);
-          } catch (err) {
-            return `错误：${String(err)}`;
-          }
-        }),
-      );
+      const results = await executeToolCalls(calls, this.tools);
       for (let i = 0; i < calls.length; i++) {
         emit("tool-call", { turn, name: calls[i].function.name, arguments: calls[i].function.arguments });
         emit("tool-result", { turn, name: calls[i].function.name, result: results[i] });
