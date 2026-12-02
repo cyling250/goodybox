@@ -59,6 +59,15 @@ gah/（Node/TS，新仓库或 GoodyBox/tools/gah）
 
 体量预估：内核 ~5-6k 行 TS + UI ~1.5k 行。**-provider 层按场景路由**：自主轮可用便宜模型、对话轮用强模型（配置项，成本纪律）。
 
+### 3.1 GoodyBox 侧对应模块组织（桌面能力同样按模块一等公民组织）
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| **桌面能力模块群** | 现役零改动 | CalendarModule（日历·待办）/ CaptureModule（截图）+ PinModule（贴图）/ SelectionTranslateModule（划词翻译）/ ActivityMonitorModule（活动监控）/ BoxModule（收纳盒）/ SearchModule（全盘秒搜）——各域独立 FeatureModule，注册于 FeatureRegistry，拔插=组合根删一处+CMake 删一目标；域逻辑已在 core 下沉 |
+| **GahModule**（新） | 替代 DshModule | GAH 宿主模块：拉起/保活拍/路径认亲/stdout token，代码大量照抄 DshModule 现成实现 |
+| **AgentInboxModule / AgentOutboxModule**（新） | P1 | 收件表+排空 / 发件箱+节流+死信角标（见 always-on 计划 §2，形状沿用） |
+| 跨模块纪律 | 沿用 | 零 include，只经 AppServices 能力槽；路径走 Paths 单一出口；模板进 DshProvision 同位常量区（后继 GahProvision） |
+
 ## 4. Provider 层（用户决议：适配多 API，含 GLM/OpenAI/云）
 
 - 统一走 OpenAI 兼容 `chat.completions` SSE；ProviderConfig=`{id,label,baseURL,apiKeyRef,models[],contextTokens,quirks}`。

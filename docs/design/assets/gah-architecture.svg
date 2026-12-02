@@ -58,8 +58,23 @@
 <text x="1400.0" y="345.5" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="17" font-weight="bold" fill="#1a1a1a" text-anchor="middle">审批应答权威</text>
 <text x="1400.0" y="365.5" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" font-weight="normal" fill="#1a1a1a" text-anchor="middle">白名单自动放行</text>
 <text x="1400.0" y="379.5" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" font-weight="normal" fill="#1a1a1a" text-anchor="middle">其余转通知卡</text>
-<rect x="70" y="424" width="1100" height="30" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
-<text x="84" y="444" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" font-weight="normal" fill="#1a1a1a" text-anchor="start">桌面能力域：日历·待办 · 截图 OCR · 翻译 · 收纳盒 · 活动监控（数据经 MCP 域工具出港）</text>
+<rect x="70" y="414" width="1100" height="48" rx="10" fill="white" stroke="#0072B2" stroke-width="1.5"/>
+<text x="84" y="432" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="15" font-weight="bold" fill="#1a1a1a" text-anchor="start">桌面能力模块群</text>
+<rect x="230" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="291" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">日历·待办</text>
+<rect x="360" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="421" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">截图 OCR</text>
+<rect x="490" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="551" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">贴图</text>
+<rect x="620" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="681" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">划词翻译</text>
+<rect x="750" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="811" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">活动监控</text>
+<rect x="880" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="941" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">收纳盒</text>
+<rect x="1010" y="422" width="122" height="32" rx="8" fill="white" stroke="#1a1a1a" stroke-width="0.7"/>
+<text x="1071" y="443" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="13" font-weight="normal" fill="#1a1a1a" text-anchor="middle">全盘秒搜</text>
+<text x="230" y="458" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">各域独立 FeatureModule · 拔插=组合根一处+CMake 一目标 · 数据经 MCP 域工具出港</text>
 <rect x="150" y="482" width="500" height="88" rx="10" fill="white" stroke="#66C2A5" stroke-width="1.2"/>
 <text x="400.0" y="522.5" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="17" font-weight="bold" fill="#1a1a1a" text-anchor="middle">桥 goodybox_mcp_server</text>
 <text x="400.0" y="542.5" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" font-weight="normal" fill="#1a1a1a" text-anchor="middle">31 件域工具 · stdio 服务端 · 进程属 GoodyBox</text>
