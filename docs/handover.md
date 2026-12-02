@@ -185,6 +185,7 @@
 - 用户批注推翻整装 DSH 路线：只取 harness 内核语义（模型接入/循环/工具/会话/压缩/审批/网关），甩掉插件/工作区/自动任务/工作模式；查实 @deepseek-ai 约 250 包/主包 91 依赖锁 0.2.2-rc.5/60 个 client-ui 单体——裁剪路线死穴=UI 耦合，自研可行（40 份子系统文档=现成规格书）
 - 交互模型已定（用户核心之问的答案）：**一个智能体、一条事件流、三个视图**——对话（分集 episode）/动态 Feed（自主产出）/任务（持久对象+状态机）；内核三唤醒 wake/chat.send/task.create 归一为轮次
 - Provider 层：OpenAI 兼容统一客户端，预设 DeepSeek/GLM/OpenAI/自定义云，按场景路由（自主轮便宜模型/对话轮强模型）；GAH 家目录 %LOCALAPPDATA%/GoodyBox/gah/，与 DSH 并存互不触碰
+- 上下文模型定稿 + 总体架构图出图（design/assets/gah-architecture.svg，蓝图 §2.5）：五层装配（稳定前缀→MEMORY.md 索引→JIT 主题记忆→滚动工作会话/对话集→压缩 checkpoint），压缩判据=读响应自带 usage.prompt_tokens 预测越 0.8×可用窗口，先落盘后压缩保留近 16%
 - 里程碑 M0 行走骨架→M1 内核完备→M2 交互闭环→M3 切换打磨（A1~A6 验收后 DSH 退役决策交用户）；GoodyBox 侧骨架形状不变（收件表/事件源/通知/角标），清隐/schedule 版本链/cookie 舞/R-01 审批谜团全部消亡
 
 **T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
