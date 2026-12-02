@@ -83,6 +83,8 @@ public:
     // 带 token 的网关地址（http://127.0.0.1:<port>/?token=…；空串=侧车不在
     // 或 URL 未就绪——收件表模块排空前判空）。消费方自行解析 origin+token
     std::function<QString()> gahGatewayUrl;
+    // 打开 GAH 三视图（设置页对话入口卡；URL 未就绪时先拉起、就绪后补开）
+    std::function<void()> gahOpenChat;
 
     // ---- 贡献点：agent 收件表（AgentInboxModule 发布，T-108 M2） ----
     // 事件入收件表（持久 inbox.json，60s 排空拍投 GAH 网关；3 次退避进死信）

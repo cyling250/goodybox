@@ -830,11 +830,17 @@ QWidget *SettingsDialog::buildGoodyPage()
     gahStatusCard->setTrailingWidget(gahStatusLabel);
     gahGroup->addCard(gahStatusCard);
 
-    // 对话入口占位（M2 三视图 UI 就绪后开放，届时唤起入口一并切换）
+    // 对话入口（M2 三视图已开放）：默认浏览器打开带 token 的本机页面
     auto *gahEntryCard = new SettingCard(
         QStringLiteral("对话入口"),
-        QStringLiteral("GAH 三视图 UI（对话 / 动态 / 任务）随 M2 交互闭环开放，"
-                       "届时唤起入口一并切换"), page);
+        QStringLiteral("打开 GAH 管家三视图（对话 / 动态 / 任务）——默认浏览器"
+                       "打开带令牌的本机页面；侧车不在则自动拉起"), page);
+    auto *gahOpenBtn = new QPushButton(QStringLiteral("打开"), gahEntryCard);
+    connect(gahOpenBtn, &QPushButton::clicked, this, [this] {
+        if (m_services && m_services->gahOpenChat)
+            m_services->gahOpenChat();
+    });
+    gahEntryCard->setTrailingWidget(gahOpenBtn);
     gahGroup->addCard(gahEntryCard);
 
     // ---- 传统 DSH 管线（过渡期）：打开入口 + 自动化任务两开关，原样收纳 ----

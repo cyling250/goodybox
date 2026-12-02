@@ -46,6 +46,7 @@ private:
     QTimer *m_keepAliveTimer = nullptr;  // 60s 周期断活补拉（parent=this）
     QProcess *m_gah = nullptr;           // GAH sidecar（parent=this）
     QString m_gatewayUrl;                // 带 token 的网关地址（stdout 捕获）
+    bool m_openWhenReady = false;        // 唤起请求先于 URL 就绪（捕获后补开）
     bool m_probeWakePending = false;     // 探针模式：URL 就绪后补发 wake
     QNetworkAccessManager *m_nam = nullptr;
     QString m_probeRunId;                // 探针 wake 对应的 run（feed 轮询匹配用）

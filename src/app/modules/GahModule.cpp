@@ -9,6 +9,7 @@
 #include <windows.h> // 孤儿判定：OpenProcess / GetExitCodeProcess
 
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -129,6 +130,16 @@ void GahModule::init(AppServices &services)
     };
     // 网关地址槽（收件表模块投递 /wake 用；空串=侧车不在或未握手）
     services.gahGatewayUrl = [this]() -> QString { return m_gatewayUrl; };
+    // 三视图唤起（设置页对话入口卡）：URL 已知直接开浏览器；未知先拉起、
+    // 捕获行就绪后补开（DshModule openChat 同型）
+    services.gahOpenChat = [this] {
+        m_openWhenReady = true;
+        ensureGah();
+        if (!m_gatewayUrl.isEmpty()) {
+            m_openWhenReady = false;
+            QDesktopServices::openUrl(QUrl(m_gatewayUrl));
+        }
+    };
 
     // 保活看门狗（照 DshModule T-089 批注沿袭）：init 只装配（红线 6），
     // 3s 后首拍拉起，60s 周期断活补拉。回调=进程快照毫秒级
@@ -161,6 +172,7 @@ void GahModule::shutdownSidecar()
         m_services->gahSetKeepAlive = nullptr;
         m_services->gahEngineStatus = nullptr;
         m_services->gahGatewayUrl = nullptr;
+        m_services->gahOpenChat = nullptr;
     }
     if (m_gah && m_gah->state() != QProcess::NotRunning) {
         m_gah->kill();
@@ -225,6 +237,10 @@ void GahModule::ensureGah()
                 return;
             m_gatewayUrl = m.captured(1);
             qInfo("GahModule: GAH 网关就绪 %s", qUtf8Printable(m_gatewayUrl));
+            if (m_openWhenReady) {
+                m_openWhenReady = false;
+                QDesktopServices::openUrl(QUrl(m_gatewayUrl));
+            }
             if (m_probeWakePending) {
                 m_probeWakePending = false;
                 sendProbeWake();
