@@ -87,6 +87,14 @@
   0 警 ctest 全绿，commit d640460
 - **相关坑**：P-097/P-098 ｜ 需求：[requirements/20261202-dsh-web.md](../requirements/20261202-dsh-web.md) ｜
   本条自足（接力脚本 temp_scripts/relay_t104.sh）
+  。**追加（2026-12-02，用户反馈会话堆积 + 裁决「agent 删自己不可能，产品侧删上一轮」）**：
+  会话清隐落地。转录实锤 agent reasoning 原文「no tool for that」——prompt 的
+  「删除本会话」指令不可执行，非不遵从（P-099）；网关协议实测破译（token 换
+  cookie 303 + POST /api/<endpoint> typert 信封）；DshModule::prunePreviousRunSessions
+  看门狗每拍两阶段自动归档上一轮投递会话（workspace/archiveSession，候选=
+  sessionIds∩调度引用集−已归档−置顶−本轮在用，≤4/拍，401 重认证自愈，
+  QNAM+CookieJar 异步零阻塞）；积压 18 会话一次性清理 18/18 OK（含空壳投递
+  残件）；relay_t104b 挂起等托盘退出重链；commit 01be68e
 
 ### T-103 桌面日历外观设置：配色方案 + 底板透明度（用户点名）
 - **执行智能体**：Agent_20261201201000
@@ -162,7 +170,7 @@
 
 ## 当前任务
 
-**T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅）**
+**T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
 - 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
 - 注意：浏览器旧标签（手动排障期开的 3080 页）token 已失效，关掉重开即可
 
@@ -262,6 +270,16 @@
 - **原因**：T-101 改名只迁 slug 目录与注册表；session.v4.jsonl.zstd 多帧流内部身份头仍记旧品牌路径，且两品牌同为 8 字节，字符串核对肉眼全过
 - **解决**：zstd 解压→字节替换 130 处→单帧重压缩归位（历史零损失）。教训：**数据迁移只改「文件名+注册表」不够，内容内嵌路径必须同批核对；洗名后字符串靠逐字节 dump 识破**
 
+### P-099 prompt 写「删除本会话」但 agent 无删会话工具：指令不可执行，静默堆积
+- **关联任务**：T-104 ｜ 记录智能体：Agent_20261202014500
+- **现象**：三托管任务每次投递留一个会话，工作区列表堆到 20+；agent reasoning
+  原文「I can't delete a session directly — there is no tool for that」
+- **原因**：T-099 起设计依赖 agent 会话自删，但 harness 工具面无任何会话删除/
+  归档工具（cordis 仅 inspect 无 invoke），指令从落地日起就不可执行
+- **解决**：产品侧接管——看门狗每拍 gateway archiveSession 上一轮会话（T-104
+  追加）；prompt 死指令候修（下次 prompt 版本化顺手删除）。教训：**给 agent 的
+  指令先验工具面存在性，遵从度观察前先证可执行**
+
 ### P-083 任务编号并行抢占：落码注释全按被占用的编号写
 - **关联任务**：T-088 ｜ 记录智能体：Agent_20261130230500
 - **现象**：本会话落码期间按下一号 T-087 写注释，结算时发现删悬浮球会话已先入账
@@ -359,6 +377,8 @@
 > 更早台账（2026-11-01 ~ 11-20）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
+|---|---|---|---|---|
+| 2026-12-02 05:5x | Agent_20261202014500 | 历史(T-104 追加) / 当前任务(清隐接力挂起) / 踩坑记录(P-099) / 台账 / src(DshModule prunePreviousRunSessions+网关协议) / git(01be68e 提交推送) / 本机(积压 18 会话 gateway 归档 18/18 + relay_t104b 布防) | T-104 追加：会话清隐（产品侧每拍归档上一轮投递会话，网关协议实测破译） | build-check 0 警 ctest 全绿 |
 |---|---|---|---|---|
 | 2026-12-02 02:5x | Agent_20261202014500 | 头部 / 快照(dsh 流程 web 形态+scripts/tools 口径) / 历史任务(T-104) / 当前任务(T-104 真机验证块) / 踩坑记录(P-097/P-098 + P-072~P-082 归档 pits-072-082.md 原文剪切) / 台账 / requirements(20261202-dsh-web) / src 六文件(DshModule/DshProvision/Paths/SettingsDialog/domain_tests) / git(d640460 提交推送) / 本机(终版接力：删 ~/.dsh+build/Release 重链+新版拉起) | T-104 DSH 网页版形态：桌面端退役改 sidecar+浏览器，托管家单层纳管，双层根因排障+会话身份戳修复 130 处 | build-check 0 警 ctest 全绿；网页版全图激活投递冲出；主档 381→~430 行 |
 |---|---|---|---|---|
