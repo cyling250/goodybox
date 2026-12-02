@@ -1,0 +1,151 @@
+// ============================================================
+// agent 循环：消息 → 模型 → 工具 → 结果 → 循环；并行工具调用；轮次超时。
+// 蓝图 §3 src/loop。一个智能体一条工作时间线，串行由调用方（main 的
+// 队列排空）保证——本类只负责单次 run 的回合推进。
+// ============================================================
+
+import type {
+  ChatMessage,
+  ChatProvider,
+  ToolSpec,
+  Usage,
+} from "../provider/types.ts";
+
+export type RunEventType =
+  | "run-started"
+  | "assistant-message"
+  | "tool-call"
+  | "tool-result"
+  | "run-finished"
+  | "run-error";
+
+export interface RunEvent {
+  type: RunEventType;
+  runId: string;
+  tsMs: number;
+  data?: unknown;
+}
+
+export interface Tool {
+  spec: ToolSpec;
+  /** 入参为模型给的 JSON 文本；返回给模型的文本结果（错误也以文本返回，让模型自纠） */
+  execute(argsText: string): Promise<string>;
+}
+
+export interface LoopOptions {
+  /** 回合上限（防失控，默认 16） */
+  maxTurns?: number;
+  /** 单轮模型调用超时（默认 120s） */
+  turnTimeoutMs?: number;
+  onEvent?: (e: RunEvent) => void;
+}
+
+export interface RunOutcome {
+  reply: string;
+  turns: number;
+  usage: Usage;
+  /** 本次 run 追加的全部消息（按序，供会话 JSONL 追加落盘） */
+  newMessages: ChatMessage[];
+}
+
+export class LoopError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LoopError";
+  }
+}
+
+const DEFAULT_MAX_TURNS = 16;
+const DEFAULT_TURN_TIMEOUT_MS = 120_000;
+
+export class AgentLoop {
+  private readonly provider: ChatProvider;
+  private readonly tools: Tool[];
+  private readonly maxTurns: number;
+  private readonly turnTimeoutMs: number;
+  private readonly onEvent: (e: RunEvent) => void;
+
+  constructor(provider: ChatProvider, tools: Tool[], opts: LoopOptions = {}) {
+    this.provider = provider;
+    this.tools = tools;
+    this.maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
+    this.turnTimeoutMs = opts.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+    this.onEvent = opts.onEvent ?? (() => {});
+  }
+
+  specs(): ToolSpec[] {
+    return this.tools.map((t) => t.spec);
+  }
+
+  /**
+   * 跑一次 run：base 消息 + 用户文本，循环至模型不再要求工具调用。
+   * 抛错（LoopError/ProviderError）时事件 run-error 已发，由调用方落库。
+   */
+  async run(base: ChatMessage[], userText: string, runId: string): Promise<RunOutcome> {
+    const emit = (type: RunEventType, data?: unknown) =>
+      this.onEvent({ type, runId, tsMs: Date.now(), data });
+    emit("run-started", { userText });
+
+    const working: ChatMessage[] = [...base, { role: "user", content: userText }];
+    const usage: Usage = { promptTokens: 0, completionTokens: 0 };
+    let reply = "";
+
+    for (let turn = 1; turn <= this.maxTurns; turn++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.turnTimeoutMs);
+      let result;
+      try {
+        result = await this.provider.turn(
+          working,
+          this.specs(),
+          undefined,
+          controller.signal,
+        );
+      } catch (err) {
+        emit("run-error", { turn, error: String(err) });
+        throw err instanceof LoopError
+          ? err
+          : new LoopError(`第 ${turn} 轮模型调用失败：${String(err)}`);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      usage.promptTokens += result.usage?.promptTokens ?? 0;
+      usage.completionTokens += result.usage?.completionTokens ?? 0;
+      working.push(result.message);
+      emit("assistant-message", { turn, message: result.message });
+
+      const calls = result.message.tool_calls ?? [];
+      if (calls.length === 0) {
+        reply = result.message.content ?? "";
+        emit("run-finished", { turns: turn, reply });
+        return { reply, turns: turn, usage, newMessages: working.slice(base.length) };
+      }
+
+      // 并行执行全部工具调用，结果按调用序回填 tool 消息
+      const results = await Promise.all(
+        calls.map(async (call) => {
+          const tool = this.tools.find((t) => t.spec.name === call.function.name);
+          if (!tool) return `错误：未知工具 ${call.function.name}`;
+          try {
+            return await tool.execute(call.function.arguments);
+          } catch (err) {
+            return `错误：${String(err)}`;
+          }
+        }),
+      );
+      for (let i = 0; i < calls.length; i++) {
+        emit("tool-call", { turn, name: calls[i].function.name, arguments: calls[i].function.arguments });
+        emit("tool-result", { turn, name: calls[i].function.name, result: results[i] });
+        working.push({
+          role: "tool",
+          tool_call_id: calls[i].id,
+          name: calls[i].function.name,
+          content: results[i],
+        });
+      }
+    }
+    emit("run-error", { error: `超过回合上限 ${this.maxTurns}` });
+    throw new LoopError(`超过回合上限 ${this.maxTurns}`);
+  }
+}

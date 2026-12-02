@@ -1,0 +1,20 @@
+{
+  "name": "gah",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GAH (GoodyBox Agent Harness) — GoodyBox 自研 always-on 智能体内核（Node/TS 侧车，T-108 M0）",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

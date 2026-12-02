@@ -1,0 +1,49 @@
+// ============================================================
+// 提示词装配（蓝图 §3 src/prompt）：M0 = 人格 + AGENTS.md（家目录发现，
+// 语义对齐 DSH cwd 发现）+ MEMORY.md 前 200 行注入（五层装配的 ①+②，
+// §2.5）；技能摘要与主题记忆 JIT 属 M1。
+// ============================================================
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
+const AGENTS_CAP_BYTES = 32 * 1024;
+const MEMORY_LINES = 200; // 官方预算：MEMORY.md 前 200 行自动注入（always-on 计划 §3.4）
+
+export const DEFAULT_PERSONA =
+  "你是 GoodyBox 管家——一台 Windows 工具箱应用里的 always-on 个人智能体。" +
+  "你被事件唤醒工作，一次只处理交给你的事；回复用简体中文，简洁、直接、只说有用的。" +
+  "你能使用工作区文件工具（fs）；越界能力经 goodybox_* 域工具（M1 接入）。" +
+  "需要用户知道的事，写进工作区 outbox/ 目录（一事一文件）；其余安静做事。";
+
+export interface PromptContext {
+  home: string; // GAH 家目录（AGENTS.md / memory/MEMORY.md 发现根）
+  persona?: string;
+  /** 测试注入：读文件替身 */
+  readFile?: (p: string) => Promise<string>;
+}
+
+export async function buildSystemPrompt(ctx: PromptContext): Promise<string> {
+  const read = ctx.readFile ?? ((p: string) => fs.readFile(p, "utf8"));
+  const parts: string[] = [ctx.persona ?? DEFAULT_PERSONA];
+
+  const agentsPath = path.join(ctx.home, "AGENTS.md");
+  try {
+    const raw = await read(agentsPath);
+    const text = raw.length > AGENTS_CAP_BYTES ? raw.slice(0, AGENTS_CAP_BYTES) + "\n…[已截断]" : raw;
+    parts.push(`# 工作区指令（AGENTS.md）\n\n${text}`);
+  } catch {
+    // 无 AGENTS.md = 无追加指令
+  }
+
+  const memoryPath = path.join(ctx.home, "memory", "MEMORY.md");
+  try {
+    const raw = await read(memoryPath);
+    const lines = raw.split("\n").slice(0, MEMORY_LINES).join("\n");
+    parts.push(`# 记忆索引（MEMORY.md 前 ${MEMORY_LINES} 行，每轮刷新注入）\n\n${lines}`);
+  } catch {
+    // 无记忆文件 = 冷启动
+  }
+
+  return parts.join("\n\n");
+}

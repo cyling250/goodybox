@@ -1,0 +1,105 @@
+// ============================================================
+// 内置工具（M0 唯一一件）：fs —— 根目录围栏文件工具。
+// read_file / write_file / list_dir 三动作合一；围栏 = GAH 家目录
+// （工具层软围栏，蓝图 §7.3：v1 如实标注非 OS 级强制）。M1 再扩
+// str_replace/grep/bash+jobs。
+// ============================================================
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { Tool } from "../loop/loop.ts";
+import type { ToolSpec } from "../provider/types.ts";
+
+const READ_CAP_BYTES = 256 * 1024;
+const LIST_CAP_ENTRIES = 500;
+
+export class FenceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FenceError";
+  }
+}
+
+/** 解出围栏内绝对路径；越界抛 FenceError（Windows 大小写不敏感口径） */
+export function resolveWithin(root: string, rel: string): string {
+  const rootAbs = path.resolve(root);
+  const abs = path.resolve(rootAbs, rel);
+  const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const nAbs = norm(abs);
+  const nRoot = norm(rootAbs);
+  if (nAbs !== nRoot && !nAbs.startsWith(nRoot + path.sep)) {
+    throw new FenceError(`路径越界：${rel}（仅限工作区 ${rootAbs} 内）`);
+  }
+  return abs;
+}
+
+export function createFsTool(rootDir: string): Tool {
+  const spec: ToolSpec = {
+    name: "fs",
+    description:
+      "工作区文件工具（根目录围栏，路径相对工作区根）。动作：" +
+      "read_file 读文本文件 / write_file 写文本文件（自动建父目录）/ list_dir 列目录。",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["read_file", "write_file", "list_dir"] },
+        path: { type: "string", description: "相对工作区根的路径" },
+        content: { type: "string", description: "write_file 的文本内容" },
+      },
+      required: ["action", "path"],
+    },
+  };
+
+  async function execute(argsText: string): Promise<string> {
+    let args: { action?: string; path?: string; content?: string };
+    try {
+      args = JSON.parse(argsText) as typeof args;
+    } catch {
+      return "错误：入参不是合法 JSON";
+    }
+    if (!args.action || !args.path) return "错误：缺少 action 或 path";
+    let abs: string;
+    try {
+      abs = resolveWithin(rootDir, args.path);
+    } catch (err) {
+      return `错误：${String(err)}`;
+    }
+
+    switch (args.action) {
+      case "read_file": {
+        let buf: Buffer;
+        try {
+          buf = await fs.readFile(abs);
+        } catch {
+          return `错误：文件不存在或不可读：${args.path}`;
+        }
+        const truncated = buf.length > READ_CAP_BYTES;
+        const text = buf.subarray(0, READ_CAP_BYTES).toString("utf8");
+        return truncated ? `${text}\n…[已截断，原文件 ${buf.length} 字节]` : text;
+      }
+      case "write_file": {
+        const content = typeof args.content === "string" ? args.content : "";
+        await fs.mkdir(path.dirname(abs), { recursive: true });
+        await fs.writeFile(abs, content, "utf8");
+        return `已写入 ${Buffer.byteLength(content, "utf8")} 字节 → ${args.path}`;
+      }
+      case "list_dir": {
+        let entries: Array<{ isDirectory: () => boolean; name: string }>;
+        try {
+          entries = await fs.readdir(abs, { withFileTypes: true });
+        } catch {
+          return `错误：目录不存在或不可读：${args.path}`;
+        }
+        if (entries.length > LIST_CAP_ENTRIES) {
+          entries = entries.slice(0, LIST_CAP_ENTRIES);
+        }
+        const lines = entries.map((e) => (e.isDirectory() ? "d " : "  ") + e.name);
+        return lines.length > 0 ? lines.join("\n") : "（空目录）";
+      }
+      default:
+        return `错误：未知动作 ${args.action}`;
+    }
+  }
+
+  return { spec, execute };
+}

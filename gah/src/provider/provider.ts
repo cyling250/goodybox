@@ -1,0 +1,208 @@
+// ============================================================
+// OpenAI 兼容统一客户端：chat.completions SSE 流式 + 工具调用增量累积 +
+// 可重试（网络错/429/5xx）。蓝本 §3 src/provider； quirks 逐商覆盖 M3 再议。
+// ============================================================
+
+import type {
+  ChatMessage,
+  ChatProvider,
+  FinishReason,
+  ToolCall,
+  ToolSpec,
+  TurnResult,
+  Usage,
+} from "./types.ts";
+
+export interface ProviderOptions {
+  baseURL: string;
+  apiKey: string;
+  model: string;
+  /** 可重试错误（网络断/429/5xx）的重试次数，默认 2（退避 1s/5s） */
+  maxRetries?: number;
+  /** 测试注入：替身 fetch（默认全局 fetch = undici） */
+  fetchImpl?: typeof fetch;
+  /** 测试注入：退避等待（默认真实 sleep） */
+  sleepMs?: (ms: number) => Promise<void>;
+}
+
+interface SseChunk {
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        index: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
+    };
+    finish_reason?: FinishReason | null;
+  }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+}
+
+/** provider 层错误：带 HTTP 状态与是否可重试，loop 据此决定上报口径 */
+export class ProviderError extends Error {
+  readonly status: number | null;
+  readonly retryable: boolean;
+  constructor(message: string, status: number | null, retryable: boolean) {
+    super(message);
+    this.name = "ProviderError";
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+const DEFAULT_RETRIES = 2;
+const RETRY_DELAYS_MS = [1000, 5000];
+
+export class OpenAiCompatProvider implements ChatProvider {
+  private readonly baseURL: string;
+  private readonly apiKey: string;
+  private readonly model: string;
+  private readonly maxRetries: number;
+  private readonly fetchImpl: typeof fetch;
+  private readonly sleepMs: (ms: number) => Promise<void>;
+
+  constructor(opts: ProviderOptions) {
+    this.baseURL = opts.baseURL.replace(/\/+$/, "");
+    this.apiKey = opts.apiKey;
+    this.model = opts.model;
+    this.maxRetries = opts.maxRetries ?? DEFAULT_RETRIES;
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.sleepMs = opts.sleepMs ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  }
+
+  async turn(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
+    onDelta?: (text: string) => void,
+    signal?: AbortSignal,
+  ): Promise<TurnResult> {
+    let lastErr: ProviderError | null = null;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      if (attempt > 0) {
+        await this.sleepMs(RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)]);
+      }
+      try {
+        return await this.turnOnce(messages, tools, onDelta, signal);
+      } catch (err) {
+        if (err instanceof ProviderError) {
+          lastErr = err;
+          if (!err.retryable) throw err;
+          continue; // 退避后重试
+        }
+        throw err; // 编程错误不吞
+      }
+    }
+    throw lastErr ?? new ProviderError("unreachable", null, false);
+  }
+
+  private async turnOnce(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
+    onDelta: ((text: string) => void) | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<TurnResult> {
+    const body: Record<string, unknown> = {
+      model: this.model,
+      messages,
+      stream: true,
+      stream_options: { include_usage: true },
+    };
+    if (tools.length > 0) {
+      body.tools = tools.map((t) => ({
+        type: "function",
+        function: { name: t.name, description: t.description, parameters: t.parameters },
+      }));
+      body.tool_choice = "auto";
+    }
+
+    let resp: Response;
+    try {
+      resp = await this.fetchImpl(`${this.baseURL}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err; // 轮次超时/外部取消，原样上抛
+      throw new ProviderError(`网络错误：${String(err)}`, null, true);
+    }
+    if (!resp.ok || !resp.body) {
+      const text = await resp.text().catch(() => "");
+      const retryable = resp.status === 429 || resp.status >= 500;
+      throw new ProviderError(
+        `HTTP ${resp.status}：${text.slice(0, 500)}`,
+        resp.status || null,
+        retryable,
+      );
+    }
+
+    // ---- SSE 逐行解析：content 增量直通 onDelta；tool_calls 按 index 累积 ----
+    let content = "";
+    let finishReason: FinishReason | null = null;
+    let usage: Usage | null = null;
+    const toolAcc = new Map<number, ToolCall>();
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).replace(/\r$/, "");
+        buffer = buffer.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        let chunk: SseChunk;
+        try {
+          chunk = JSON.parse(payload) as SseChunk;
+        } catch {
+          continue; // 撕裂行容忍：跳过坏块
+        }
+        const choice = chunk.choices?.[0];
+        if (choice?.delta?.content) {
+          content += choice.delta.content;
+          onDelta?.(choice.delta.content);
+        }
+        for (const tc of choice?.delta?.tool_calls ?? []) {
+          const acc = toolAcc.get(tc.index) ?? {
+            id: "",
+            type: "function" as const,
+            function: { name: "", arguments: "" },
+          };
+          if (tc.id) acc.id = tc.id;
+          if (tc.function?.name) acc.function.name += tc.function.name;
+          if (tc.function?.arguments) acc.function.arguments += tc.function.arguments;
+          toolAcc.set(tc.index, acc);
+        }
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        if (chunk.usage) {
+          usage = {
+            promptTokens: chunk.usage.prompt_tokens ?? 0,
+            completionTokens: chunk.usage.completion_tokens ?? 0,
+          };
+        }
+      }
+    }
+
+    const toolCalls = [...toolAcc.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+    const message: ChatMessage = {
+      role: "assistant",
+      content: content || null,
+      ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+    };
+    return {
+      message,
+      finishReason: finishReason ?? (toolCalls.length > 0 ? "tool_calls" : "stop"),
+      usage,
+    };
+  }
+}

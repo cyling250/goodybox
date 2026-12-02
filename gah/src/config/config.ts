@@ -1,0 +1,59 @@
+// ============================================================
+// 配置：一个 JSON（蓝图 §3 src/config）。GAH 家目录 config.json 可选，
+// 缺省全走 DeepSeek 预设；两级浅合并（provider 整体覆盖）。
+// ============================================================
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { DEFAULT_PRESET_ID, PROVIDER_PRESETS } from "../provider/presets.ts";
+
+export interface ProviderConfig {
+  id: string;
+  baseURL: string;
+  model: string;
+  apiKeyEnv: string;
+  contextTokens: number;
+}
+
+export interface GahConfig {
+  /** 网关端口；0 = 临时端口（默认，免与 DSH 等冲突，地址走 stdout 捕获） */
+  gatewayPort: number;
+  maxTurns: number;
+  turnTimeoutMs: number;
+  provider: ProviderConfig;
+}
+
+function defaultConfig(): GahConfig {
+  const preset = PROVIDER_PRESETS[DEFAULT_PRESET_ID];
+  return {
+    gatewayPort: 0,
+    maxTurns: 16,
+    turnTimeoutMs: 120_000,
+    provider: {
+      id: preset.id,
+      baseURL: preset.baseURL,
+      model: preset.model,
+      apiKeyEnv: preset.apiKeyEnv,
+      contextTokens: preset.contextTokens,
+    },
+  };
+}
+
+export async function loadConfig(home: string): Promise<GahConfig> {
+  const config = defaultConfig();
+  let raw: string;
+  try {
+    raw = await fs.readFile(path.join(home, "config.json"), "utf8");
+  } catch {
+    return config; // 无配置文件 = 全默认
+  }
+  const overrides = JSON.parse(raw) as Partial<GahConfig>;
+  if (typeof overrides.gatewayPort === "number") config.gatewayPort = overrides.gatewayPort;
+  if (typeof overrides.maxTurns === "number") config.maxTurns = overrides.maxTurns;
+  if (typeof overrides.turnTimeoutMs === "number") config.turnTimeoutMs = overrides.turnTimeoutMs;
+  if (overrides.provider) {
+    // provider 级浅合并：给什么补什么，预设兜底
+    Object.assign(config.provider, overrides.provider);
+  }
+  return config;
+}
