@@ -1,6 +1,7 @@
 # GoodyBox Always-on 个人智能体重构清单
 
-> 状态：v1 待用户批准执行 · 2026-12-02 15:2x · Agent_20261202122000
+> **[2026-12-02 16:0x 已被自研路线取代——DSH 整装方案冻结，GoodyBox 侧骨架设计与验收 A1~A6 由 [20261202-agent-harness-blueprint.md](20261202-agent-harness-blueprint.md) 继承]**
+> 历史状态：v1 待用户批准执行 · 2026-12-02 15:2x · Agent_20261202122000
 > 需求决议：[requirements/20261202-personal-agent.md](../../requirements/20261202-personal-agent.md)（D1~D6 六决议）
 > 上位计划：[20261130-architecture-refactor-plan.md](20261130-architecture-refactor-plan.md)（本计划是其续篇，沿用其分层定调与判据，不与其 Phase 3/4 冲突）
 > 证据基础：①Anthropic always-on 文系（主文五原语 + agent memory/auto mode/hooks/MCP Apps/agent automations/context engineering 六篇细节）②DSH 自带 40 份子系统文档+config-catalog ③GoodyBox 代码盘点（file:line 实测，2026-12-02 工作树）。三份侦察底稿见文末附录 A。

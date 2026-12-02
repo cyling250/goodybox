@@ -181,10 +181,11 @@
 
 ## 当前任务
 
-**T-107 always-on 个人智能体重构计划（已出计划待用户批准执行——计划文档 [docs/design/20261202-always-on-refactor-plan.md](design/20261202-always-on-refactor-plan.md)，需求决议 [requirements/20261202-personal-agent.md](../requirements/20261202-personal-agent.md) D1~D6）**
-- 三路侦察已完成并沉淀计划附录 A：①Anthropic always-on 文系六篇（memory 预算 200 行/25KB、auto mode 3连/20累计停机、deferred call、automations bookmark/ledger/预算）②DSH API 精确面（session/create 带 workspaceId、prompt requestId 幂等、userQuestions.answer 唯一外部应答、审批 fail-closed 需查现口径）③GoodyBox 代码盘点（8 模块注册/清隐原型/版本链机制/角标零先例，全 file:line）
-- 16 条重构项分三期：P0 零 C++（R-01 审批口径核查先行→R-02 三任务 new_once 版本链→R-03/04 管家 AGENTS.md+memory 脚手架→R-05 网关干跑验证）；P1 C++ 骨架（core/agentharness 纯函数库+DshGatewayClient 抽离+Inbox/Outbox 两新模块+三事件源+死信角标）；P2（延迟决策卡/dreaming/噪声评估）
-- 执行顺序与铁律见计划 §9；最高风险=现会话审批口径未知（R-01 一票前置，决定 D4 收紧步调）
+**T-107 always-on 个人智能体——路线 A 自研 GAH 已裁决（蓝图待批准动工：[docs/design/20261202-agent-harness-blueprint.md](design/20261202-agent-harness-blueprint.md)；需求六决议 [requirements/20261202-personal-agent.md](../requirements/20261202-personal-agent.md) 全部存活）**
+- 用户批注推翻整装 DSH 路线：只取 harness 内核语义（模型接入/循环/工具/会话/压缩/审批/网关），甩掉插件/工作区/自动任务/工作模式；查实 @deepseek-ai 约 250 包/主包 91 依赖锁 0.2.2-rc.5/60 个 client-ui 单体——裁剪路线死穴=UI 耦合，自研可行（40 份子系统文档=现成规格书）
+- 交互模型已定（用户核心之问的答案）：**一个智能体、一条事件流、三个视图**——对话（分集 episode）/动态 Feed（自主产出）/任务（持久对象+状态机）；内核三唤醒 wake/chat.send/task.create 归一为轮次
+- Provider 层：OpenAI 兼容统一客户端，预设 DeepSeek/GLM/OpenAI/自定义云，按场景路由（自主轮便宜模型/对话轮强模型）；GAH 家目录 %LOCALAPPDATA%/GoodyBox/gah/，与 DSH 并存互不触碰
+- 里程碑 M0 行走骨架→M1 内核完备→M2 交互闭环→M3 切换打磨（A1~A6 验收后 DSH 退役决策交用户）；GoodyBox 侧骨架形状不变（收件表/事件源/通知/角标），清隐/schedule 版本链/cookie 舞/R-01 审批谜团全部消亡
 
 **T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
 - 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
@@ -419,6 +420,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 16:1x | Agent_20261202122000 | 当前任务(T-107 块改写路线 A) / 台账 / design(+agent-harness-blueprint.md，always-on-refactor-plan.md 标 superseded) / git(本笔提交推送) | 用户批注推翻整装 DSH（只取内核语义、甩掉插件/工作区/自动任务）→三问三答裁决路线 A 自研 GAH；交互模型定稿「一个智能体、一条事件流、三视图（对话/动态/任务）」；provider 层多 API（GLM/OpenAI/云预设）；里程碑 M0~M3 | 蓝图 ~110 行；六决议全存活；DSH 过渡期保留可回退 |
 | 2026-12-02 15:3x | Agent_20261202122000 | 当前任务(T-107 新块) / 台账 / design(+always-on-refactor-plan.md) / requirements(+20261202-personal-agent.md) / git(本笔提交推送) | T-107 立项：always-on 个人智能体——三路侦察（always-on 文系六篇/DSH API 面/代码盘点）综合成 16 条重构清单 P0/P1/P2，含网关调用清单、收件表 schema、审批口径风险与交接铁律；待用户批准执行 | 计划文档 ~160 行交接级；六决议 D1~D6 全部落款 |
 | 2026-12-02 13:1x | Agent_20261202122000 | 头部 / 快照(当前状态 build 句重写) / 当前任务(T-104 复验行+T-105/106 块头更正) / 踩坑记录(P-103) / 台账 / git(本笔提交推送) | 更正本智能体 12:2x 误记：12:20 拉起的 02:29 exe 不含会话清隐（特征扫描证伪，11:39「已编入」系误记）且抢锁致 t104b LNK1104；12:59 t104c 真重链 PID 25824 上线，清隐实测一拍归档 4 个、旧轮出清仅剩本轮 3 个 | 生产树 ctest Passed；三标记全中 |
 | 2026-12-02 12:2x | Agent_20261202122000 | 快照(当前状态 build 句) / 台账 / 本机(例行拉起 PID 32480+sidecar PID 11232) | 例行重启：fetch 确认本地=远程最新（2c2e96c 纯文档），exe 未重建直接 PowerShell 拉起；sidecar 由 DshModule 自动接管，3080 冷绑定约 2.5 分钟就绪（旧启动日志 11:15 的 EADDRINUSE 为 relay_t104b 时代旧事，勿误读）【13:1x 更正：本次拉起的 exe 不含清隐且阻断重链，见上行与 P-103】 | 3080 监听验证；mcp_server 按需拉起（新形态口径） |
