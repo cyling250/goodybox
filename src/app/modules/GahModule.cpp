@@ -57,7 +57,7 @@ const QRegularExpression kGatewayUrlRegex(
     QStringLiteral("gah gateway: (https?://127\\.0\\.0\\.1:\\d+/\\?token=\\S+)"));
 
 // GAH 源根（src/main.ts 所在包）：①GOODYBOX_GAH_ROOT 覆盖 ②开发树
-//（exe 在 build/Release，上三级=仓库根 /gah）③同目录 /gah（打包位预留）
+//（exe 在 build/Release，上两级=仓库根 /gah）③同目录 /gah（打包位预留）
 QString gahSourceRoot()
 {
     const QString overrideRoot = qEnvironmentVariable("GOODYBOX_GAH_ROOT");
@@ -65,7 +65,7 @@ QString gahSourceRoot()
         return overrideRoot;
     const QString appDir = QCoreApplication::applicationDirPath();
     const QStringList candidates{
-        QDir::cleanPath(appDir + QStringLiteral("/../../..") + QStringLiteral("/gah")),
+        QDir::cleanPath(appDir + QStringLiteral("/../..") + QStringLiteral("/gah")),
         appDir + QStringLiteral("/gah"),
     };
     for (const QString &candidate : candidates) {
