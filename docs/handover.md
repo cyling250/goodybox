@@ -181,6 +181,11 @@
 
 ## 当前任务
 
+**T-107 always-on 个人智能体重构计划（已出计划待用户批准执行——计划文档 [docs/design/20261202-always-on-refactor-plan.md](design/20261202-always-on-refactor-plan.md)，需求决议 [requirements/20261202-personal-agent.md](../requirements/20261202-personal-agent.md) D1~D6）**
+- 三路侦察已完成并沉淀计划附录 A：①Anthropic always-on 文系六篇（memory 预算 200 行/25KB、auto mode 3连/20累计停机、deferred call、automations bookmark/ledger/预算）②DSH API 精确面（session/create 带 workspaceId、prompt requestId 幂等、userQuestions.answer 唯一外部应答、审批 fail-closed 需查现口径）③GoodyBox 代码盘点（8 模块注册/清隐原型/版本链机制/角标零先例，全 file:line）
+- 16 条重构项分三期：P0 零 C++（R-01 审批口径核查先行→R-02 三任务 new_once 版本链→R-03/04 管家 AGENTS.md+memory 脚手架→R-05 网关干跑验证）；P1 C++ 骨架（core/agentharness 纯函数库+DshGatewayClient 抽离+Inbox/Outbox 两新模块+三事件源+死信角标）；P2（延迟决策卡/dreaming/噪声评估）
+- 执行顺序与铁律见计划 §9；最高风险=现会话审批口径未知（R-01 一票前置，决定 D4 收紧步调）
+
 **T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
 - 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
 - 注意：浏览器旧标签（手动排障期开的 3080 页）token 已失效，关掉重开即可
@@ -414,6 +419,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 15:3x | Agent_20261202122000 | 当前任务(T-107 新块) / 台账 / design(+always-on-refactor-plan.md) / requirements(+20261202-personal-agent.md) / git(本笔提交推送) | T-107 立项：always-on 个人智能体——三路侦察（always-on 文系六篇/DSH API 面/代码盘点）综合成 16 条重构清单 P0/P1/P2，含网关调用清单、收件表 schema、审批口径风险与交接铁律；待用户批准执行 | 计划文档 ~160 行交接级；六决议 D1~D6 全部落款 |
 | 2026-12-02 13:1x | Agent_20261202122000 | 头部 / 快照(当前状态 build 句重写) / 当前任务(T-104 复验行+T-105/106 块头更正) / 踩坑记录(P-103) / 台账 / git(本笔提交推送) | 更正本智能体 12:2x 误记：12:20 拉起的 02:29 exe 不含会话清隐（特征扫描证伪，11:39「已编入」系误记）且抢锁致 t104b LNK1104；12:59 t104c 真重链 PID 25824 上线，清隐实测一拍归档 4 个、旧轮出清仅剩本轮 3 个 | 生产树 ctest Passed；三标记全中 |
 | 2026-12-02 12:2x | Agent_20261202122000 | 快照(当前状态 build 句) / 台账 / 本机(例行拉起 PID 32480+sidecar PID 11232) | 例行重启：fetch 确认本地=远程最新（2c2e96c 纯文档），exe 未重建直接 PowerShell 拉起；sidecar 由 DshModule 自动接管，3080 冷绑定约 2.5 分钟就绪（旧启动日志 11:15 的 EADDRINUSE 为 relay_t104b 时代旧事，勿误读）【13:1x 更正：本次拉起的 exe 不含清隐且阻断重链，见上行与 P-103】 | 3080 监听验证；mcp_server 按需拉起（新形态口径） |
 | 2026-12-02 11:39 | Agent_20261202002700 | 快照(当前状态 build 句) / 当前任务(真机块头更新) / 台账 / 本机(build/Release 重链 4c47d13 合并产物+PowerShell 拉起 PID 14364) | 终态重链：网页版 DSH+会话清隐+T-106 运行 #3 全部编入，用户托盘退出触发；relay_t104b 先行的 node 链由 DshModule 孤儿接管，mcp_server 转按需拉起（新形态口径） | 生产树 ctest 116 全绿；剩余交互验证交用户 |
