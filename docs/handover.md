@@ -120,21 +120,9 @@
   QNAM+CookieJar 异步零阻塞）；积压 18 会话一次性清理 18/18 OK（含空壳投递
   残件）；relay_t104b 挂起等托盘退出重链；commit 01be68e
 
+> 更早：T-100（含追加）→ [handover/archive/tasks-100.md](handover/archive/tasks-100.md)
 > 更早：T-102~T-103 → [handover/archive/tasks-102-103.md](handover/archive/tasks-102-103.md)
-### T-100 追加：提醒设置下沉输入区 + 卡片胶囊改纯展示
-- **执行智能体**：Agent_20261201201000
-- **结果**：✅ 用户批注：卡片上的「全天/提醒」胶囊也改成在底部操作，行右键提醒菜单保留
-  不变。①卡片胶囊改纯展示（全局胶囊点击开菜单撤销，m_remindChips 命中表整表摘除）；
-  ②底部输入区第一行加**提醒钮**（显示当前提前量：全局/不提醒/提前X分，点击弹选项
-  菜单——选项与右键菜单同源；新增态作下一条的提前量默认，✏ 编辑态回填条目现值、
-  回车随确认落盘，提前量变更即复位 notified；Esc 取消回默认）；全天/定时与时分挤位
-  收窄（48/70）让位，提醒钮 68 宽。ctest 全绿；21:20 重链拉起。**追加修**：快捷键页五张
-  卡片标题/描述 QString::fromLatin1(中文) 按西文解 UTF-8 字节 → 界面成串乱码（P-094 同族），
-  改 fromUtf8，21:26 重链拉起
-- **相关坑**：— ｜ 需求：对话批注（无独立需求单）｜ 本条自足
-
 > 更早：T-101 → [handover/archive/tasks-101.md](handover/archive/tasks-101.md)
-> 更早：T-100 → [handover/archive/tasks-100.md](handover/archive/tasks-100.md)
 > ｜ T-099 → [handover/archive/tasks-099.md](handover/archive/tasks-099.md)
 > 更早：T-097~T-098 → [handover/archive/tasks-097-098.md](handover/archive/tasks-097-098.md)
 > ｜ T-095~T-096 → [handover/archive/tasks-095-096.md](handover/archive/tasks-095-096.md)
@@ -150,12 +138,13 @@
 
 ## 当前任务
 
-**GAH 可观测性批次（用户驱动「事件盒子与三件套调用必须可见」；代码完成已验证，待 commit）**
+**GAH 可观测性批次（e77b08a 已推 + v0.6.0 安装包已出）**
 - 目标：web 一站式看收件表/三件套频率内容报错/工具调用明细；「大模型 API」设置归位智能体页（用户质疑「key 凭什么在翻译页」）
 - 已完成：①gah/src/obs/obs.ts 新模块——feed 事件 JSONL 落盘（obs/ 目录，2MB 单代轮转）+ 工具统计（`错误：` 前缀口径）+ 三件套调度统计（scheduleKind 措辞判别）+ 重启回放重建；②gateway `GET /inbox`（wake 队列镜像，文本 4000 截断）/`GET /obs`（快照）+ `/events?replay=0`；③web 四视图：新增收件箱 tab（来源/状态/全文 `<details>` 展开）、动态页双统计表（15s 轻刷新）+ 事件行点击展开全文；④三件套 run 失败写 outbox `失败-<kind>-<runId8>.md` → 桌面 AgentOutboxModule 托盘气泡（成功静默，main.ts catch 块）；⑤C++：apiGroup 整组自 buildTranslatePage 移驻 buildGoodyPage 顶部（存储键不动零迁移），keyCard/gahKeepCard 文案改主家口径，「三视图」→「四视图」两处
 - 验证：vitest 82 绿（+9：obs 6 + gateway 3）+ tsc 干净；C++ Release 构建 + domain_tests 绿；test key（用户提供 DeepSeek）起临时 GAH_HOME 冒烟实例——真实 run 调 goodybox_system_info → /obs tools 计数 1、calls 带全参数结果、events.jsonl 7 行落盘、/events?replay=0 零回放
-- 待办：①commit 待用户令；②web 实机浏览器过一遍四视图（用户侧）；③失败气泡真机触发待演练（同 A6）
-- 运行位：GoodyBox PID 新实例 + GAH 侧车（新 TS）运行中；旧实例以 `--quit` 体面退出后重建
+- 待办：①web 实机浏览器过一遍四视图（用户侧）；②失败气泡真机触发待演练（同 A6）；③GitHub Release 是否发布待用户定
+- **GAH 随包分发补口（5fd7bed 已推，用户令「那不得修复吗」）**：此前安装包不带 gah/，装机后智能体起不来（发布级缺口）。GahModule::gahNodeExe 三级解析（GOODYBOX_GAH_NODE > appDir/gah-node/node.exe > PATH）+ temp_scripts/script_20261203_010916_pack_gah_runtime.py 铺装（gah 源+生产依赖 24MB + Node24 89MB）；真机实证侧车走随包 node；包 71→94MB，ISCC 日志核验 gah/web/node_modules/gah-node 全入包。**教训：`| tail` 会吞构建失败退出码（P-106），构建锁 exe 需先 --quit（P-075 同型）**
+- 运行位：GoodyBox 重启实例 + 侧车 PID 29176（build/Release/gah-node/node.exe 跑 E:/goodybox/gah/src/main.ts——随包 node 真机生效）；安装包 `dist/GoodyBox-Setup-0.6.0-20261203_0110.exe`
 
 **真机一周观察期（T-108 M3 收官后进入，2026-12-02 起；GAH 全里程碑 M0~M3 已落地，DSH 已退役）**
 - **观察期事件（22:26）**：Explorer 外壳崩溃重启（WER 实锤）+ GoodyBox 静默退出（P-105，根因未定，退出路径已加行车记录仪）——已重启恢复服务（GoodyBox PID 24056/GAH 31952），再发生按留痕定位
@@ -262,6 +251,11 @@
 
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
+
+### P-106 构建失败被 `| tail` 吞掉——exe 未更新却以为编入
+- **关联任务**：可观测性批次（GAH 随包分发）｜ 记录智能体：Agent_20261203004000
+- **现象**：改 GahModule.cpp 后 cmake --build 报 exit=0，但 exe 时间戳仍是旧值、二进制无新串——实际是 LNK1104（GoodyBox 在跑锁 exe），错误被管道尾巴吞掉、`$?` 取到的是 tail 的 0。
+- **解决**：构建输出重定向到文件再查退出码与错误行，或 `PIPESTATUS`；构建前先 `--quit` 体面退出（P-075 同型锁）。教训：管道链的 `$?` 只代表最后一段，关键命令的退出码必须显式取。
 
 ### P-105 GoodyBox 静默退出 + Explorer 外壳崩溃（根因未定，观测中）
 - **关联任务**：T-108 观察期 ｜ 记录智能体：Agent_20261202122000
@@ -492,3 +486,4 @@
 
 | 2026-12-03 01:1x | Agent_20261203004000 | 当前任务(可观测性批次) / gah(obs 新模块/gateway /inbox·/obs·replay/web 四视图/outbox 失败件/main 接线) / src(ui SettingsDialog apiGroup 移驻智能体页) / 未提交 | GAH 可观测性：收件箱视图+统计落盘回放+明细展开+三件套失败托盘气泡；「大模型 API」移驻智能体页 | vitest 82 绿；test key 冒烟端到端实证（/obs 计数/落盘/replay=0 全中）；未 commit |
 | 2026-12-03 01:2x | Agent_20261203004000 | 本机(GoodyBox.ini translate/apiKey 空键修复→test key 写入+重启) / 运行位(侧车 PID 36512) | 三件套 01:00 双 401 根因=ini apiKey 空（失败提醒链实战首秀：outbox 双失败件 01:00:32 已气泡送达）；key+deepseek-v4-flash 直测 200 通 | 下拍三件套 02:00 望转绿；用户 test key 仅存本机 ini（不入库不入包） |
+| 2026-12-03 01:2x | Agent_20261203004000 | gah 随包分发(5fd7bed) / src(GahModule gahNodeExe 三级) / temp_scripts(pack_gah_runtime) / packaging(包 71→94MB) / P-106 新坑 | GAH 随包：随包 node 优先 + gah 源/生产依赖铺进 Release；安装包重出并核验入包 | 真机侧车走 gah-node/node.exe；ISCC 全中；未发 GitHub Release |
