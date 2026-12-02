@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 03:4x（T-106 /optimize 运行 #3 ✅ 四批全验收零回滚：6B 回归修复（空标题提示重入残留→单飞定时器）+Esc 透传+descLines 缓存+downloader 父挂+搜索首行选中、core 修复（12/25 圣诞节/IconService 缓存收口/注释失真）+4 用例 116 全绿（OCR/翻译/划词/图标响应侧抽纯）、UI 等价重构（editSheet 收编/字体族收敛/热键表驱动）；T-105 已重链拉起，T-106 待下次托盘退出重链） · Agent_20261202002700
+> 最后更新：2026-12-02 03:5x（并行会话撞号结算——远端 T-104 DSH 网页版形态（桌面端退役 sidecar+浏览器，d640460）+ 本地让号重排：/optimize 运行 #2=T-105（八批，7e6fc52）、运行 #3=T-106（四批，1555546）、坑 P-099/P-100；116 用例全绿；T-104 网页版与 T-106 优化均待托盘退出重链） · Agent_20261202014500（远端）/ Agent_20261202002700（本地）
 
 ## 项目快照
 
@@ -14,7 +14,7 @@
 - **技术栈**：
   - C++17，代码统一在 `goodybox` 命名空间
   - Qt 6.8.3 LTS（LGPL 动态链接，本地免安装套件 `tools/qt/6.8.3/msvc2022_64`，不依赖全局 Qt）
-  - CMake + MSVC（本机现用 VS 2026（build/CMakeCache.txt 已核），VS 2022 亦可，见坑 P-001）
+  - CMake + MSVC（VS 2022，VS 2026 亦可，见坑 P-001）
   - OCR：RapidOCR-json v1.1.0（onnxruntime 静态单文件 16.8MB，hiroi-sora；QProcess 常驻子进程管道模式：stdin 发图片路径 JSON，stdout 读结果；协议与原 PaddleOCR-json 同构；简中配置启动（det v3/cls v3/rec v4 + dict_chinese，T-047 起 rec 切 v4——A/B 实测小字 CER 减半）；中/英模型随包，cht/japan/korean/cyrillic 四套未使用的 rec 已由 install_rapidocr.py 幂等裁剪（T-041，恢复 = 移除 TRIM_REC_MODELS 表重跑）；引擎 53MB 见 tools/rapidocr，空闲 3 分钟自动回收）
   - 翻译：大模型 API 双协议（设置 `translate/apiFormat`）——OpenAI 兼容 `/chat/completions` + Bearer（默认 DeepSeek，可换 Ollama 等）与 Anthropic `/v1/messages` + `x-api-key`（DeepSeek 兼容端点 / 官方 Claude）；`QNetworkAccessManager` 实现；请求显式关闭思考模式（`thinking` 字段，端点不支持时 400/422 降级重发），响应做 `<think>` 兜底清洗；提示词注入用户配置的翻译领域与专有名词术语表
   - 窗口/控件识别：Win32 窗口枚举（user32 + dwmapi）+ Windows UI Automation（UIA 控件树，系统组件无第三方依赖），实现见 `core/capture/SmartRectDetector`
@@ -26,7 +26,7 @@
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
   - 翻译流程：`Translator`（大模型 API，提示词=基础指令+领域/术语表；CaptureWindow 内嵌一例服务截图翻译，SelectionTranslateModule 内一例服务划词卡片，各自单消费者）→ OcrPanel（截图翻译）或 `TranslateCard`（划词翻译卡片，全局仅一张）；`SelectionTranslator` 负责模拟 Ctrl+C 抓取选中文本；目标语言在两处入口共享并持久化（`translate/targetLang`），切换即记忆；源语言不记忆，每次新任务重置为自动检测；语言显示名↔代码映射统一在 `core/translation/Languages.h`
-  - dsh 流程（T-074/T-078，旧 Goody 助手域已整体退役）：DshModule 后台服务——Ctrl+G 热键（T-087 固定常量，无自定义 UI）/设置页按钮唤起官方桌面端（未安装进 T-083 安装向导）+ MCP sidecar（goodybox_mcp_server 31 件工具（基础 7 + 域 24，T-088 起扩容）：活动数据/日报月报/**代办**/收纳盒/截图历史/翻译/系统设置）+ 官方桌面端编排（唤起/前置 + 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/**调度三件套（T-089：记录每小时/月报探查每天 4:00/待办自动管理每小时·设置开关）**五链幂等）；对话界面=官方 Electron 桌面端（不在本仓库）；悬浮球三件与心跳消费已退役（T-087），mcp.heartbeat 写入保留（协议身份）
+  - dsh 流程（T-074 起；**T-104 网页版形态**，桌面端形态退役、旧 Goody 助手域已整体退役）：DshModule 后台服务——Ctrl+G 热键（T-087 固定常量）/设置页按钮唤起**网页版 DSH**（tools/dsh CLI `bin.js web`，DSH_HOME=托管家注入，QProcess 持有捕获带 token 本机地址→默认浏览器打开）+ MCP sidecar（goodybox_mcp_server 30 件工具（T-088 起）：活动数据/日报月报/**代办**/收纳盒/截图历史/翻译/系统设置，经 profiles/web patch 挂进 sidecar）+ 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/**调度三件套（T-089：记录每小时/月报探查每天 4:00/待办自动管理每小时·设置开关）**五链幂等；60s 看门狗静默补拉（T-089 沿袭）+ 连退 shutdownOurWebDsh（T-093 契约沿袭）；悬浮球三件与心跳消费已退役（T-087），mcp.heartbeat 写入保留（协议身份）
   - 标注数据模型与渲染在 `core/annotation`（AnnotationCanvas / AnnotationItem / AnnotationPainter），UI 工具在 `ui/capture/tools`（ToolBase + ToolFactory + 各工具类）
 - **目录含义**：
   - `src/main.cpp` — 程序入口
@@ -36,12 +36,12 @@
   - `src/ui/` — 界面层按功能分库：`goodybox_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `goodybox_ui_capture`（截图画布+工具栏+OCR 面板）/ `goodybox_ui_pin`（贴图窗口）/ `goodybox_ui_translate`（划词翻译卡片）/ `goodybox_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`goodybox_ui_dsh`（T-083 安装向导 DshSetupWizard；悬浮球三件已退役，库名沿用）/ `goodybox_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/**代办面板 CalendarTodoPanel + 提醒弹窗 TodoAlertDialog**，T-054/T-088）/ `goodybox_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `goodybox_ui_search`（T-093 全盘秒搜：Spotlight 迷你搜索框 SearchWindow，引擎在 core/search）/ `goodybox_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `goodybox_ui`
   - `src/mcpserver/` — dsh 能力桥：MCP stdio 协议 exe `goodybox_mcp_server`（工具前缀仍钉 `goodybox_*`，见移交备忘⑦；McpTools 纯函数库可单测 + McpToolsDomain 24 件域工具（T-088 增代办域 5 件、T-093 增全盘秒搜 1 件 goodybox_search_files，注册表单表追加），由 dsh mcp-manager 经 stdio 拉起，T-074）
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `goodybox_calendar_hook` → `GoodyBoxCalendarHook.dll` 与 exe 同目录，T-054）
-  - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`GOODYBOX_BUILD_TESTS` 默认 ON）
+  - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`SNIPASTE_BUILD_TESTS` 默认 ON）
   - `src/resources/` — qrc 资源与图标：`app_icon.svg` 为应用图标源文件（「破框而出」设计，托盘/窗口图标直接引用，见 T-026）；`icons/` 为 24×24 工具条线性图标（svg）
-  - `scripts/` — 依赖与工具脚本（install_qt.py / install_rapidocr.py / install_zxing.py / install_dsh.py（Node 24 + dsh 运行时）/ install_webview2.py（WebView2 loader）/ pack_dsh_runtime.py（dsh 运行时发版 zip）/ make_ico.py（svg→多帧 ico）/ perf_baseline.py（性能基线采样）；install_paddleocr.py 为旧引擎遗留备查），下载类走本机代理 `127.0.0.1:17890`
-  - `tools/` — 第三方绿色套件（qt / rapidocr / zxing），不入库，由脚本生成（install_qt.py / install_rapidocr.py / install_zxing.py；install_paddleocr.py 为旧引擎遗留备查）
+  - `scripts/` — 第三方依赖一键下载脚本（install_qt.py / install_rapidocr.py / install_zxing.py / **install_dsh.py（T-104：Node 24 + @deepseek-ai/dsh CLI，网页 DSH 运行时）** / install_webview2.py / pack_dsh_runtime.py；install_paddleocr.py 为旧引擎遗留备查），走本机代理 `127.0.0.1:17890`
+  - `tools/` — 第三方绿色套件（qt / rapidocr / zxing / **node（T-104 网页 DSH 的 Node 24 运行时）** / **dsh（T-104 @deepseek-ai/dsh CLI 包树，profiles junction 源）**），不入库，由脚本生成
   - `packaging/` — Inno Setup 6 安装包脚本 `GoodyBox.iss`（T-086 改名；AppId 沿用发版历史 GUID 保证升级链连续），打包源为 `build/Release` 整目录，`Excludes` **逗号**分隔排除单测程序与开发/运行残留（`GoodyBox.ini` 含 API Key 严禁入包、webview2-data、tempGoodyBox、crash、`*.pdb`、调试日志、dsh_poc.exe；T-080 收口，P-078/P-079）；`GoodyBox.ico` 不再手工维护，由 `scripts/make_ico.py` 从 app_icon.svg 生成（Edge 渲染 512 主图 → Pillow 合成 7 帧，见 T-026）
-  - `dist/` — 安装包输出（已忽略；2026-12-02 ls 核实本机 dist/ 目录已不存在——0.5.1 旧品牌包与 v0.6.0 安装包本机均已无，线上旧仓 Release 已随删仓消失，重出包待用户决策）
+  - `dist/` — 安装包输出（已忽略；仅保留最新一个安装包，发新包后删旧包；本机现存旧品牌包 `GoodyBox-Setup-0.5.1-20261119_1618.exe`；v0.6.0 安装包本机与线上均已无——旧仓 Release 已随删仓消失，待重建后重出包）
   - `temp_scripts/` — 一次性脚本与中间产物（不入库）
   - `build/` — CMake 构建输出（已忽略；`build/Release/` 有完整可运行产物，含 Qt 运行库、rapidocr/ 引擎、`goodybox_mcp_server.exe`）
 - **性能红线（新增功能必查——本项目「卡」的根源是踩主线程红线，不是功能数量；基线实测：启动 54~66ms、主进程 ~35MB、OCR 子进程 ~775MB 懒启动 + 3 分钟空闲自动回收）**：
@@ -55,13 +55,13 @@
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
   - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**）
-  - 测试：`ctest -C Release --test-dir build --output-on-failure`（域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管三件套注入与开关同步**/托管任务升级/**全盘秒搜四用例（T-093：查询解析/索引快照往返/纯匹配/MCP 工具）**等，用例全清单见 tests/domain_tests.cpp 用例名；通过数以直跑 Totals 为准；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 测试：`ctest -C Release --test-dir build --output-on-failure`（89 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管三件套注入与开关同步**/托管任务升级/**全盘秒搜四用例（T-093：查询解析/索引快照往返/纯匹配/MCP 工具）**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/GoodyBox.exe`
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
-  - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
+  - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**本机（C 机）build/Release = 7e6fc52（T-105）产物运行中（2026-12-02 03:01 重链拉起 PID 30056，生产树 ctest 112 绿）；T-106 改动未编入，待下次托盘退出重链**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460：桌面端退役，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其终版接力重链已被本机 03:00 重链覆盖）**；本机 build/Release = T-105（/optimize 运行 #2）产物（桌面端旧形态二进制）运行中（03:01 拉起 PID 30056，生产树 ctest 112 绿）——T-104 网页版与 T-106（运行 #3）均未编入，待托盘退出重链**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
 
@@ -79,20 +79,82 @@
 - **结果**：✅ 8 批全验收零回滚（批 2 修改代理协议中断一次，主审接跑自测后照常独立验收），提交 `7e6fc52`（42 文件 +2358/−693，未推送）：+19 用例 93→112 全绿；秒搜引擎 5 缺陷（noUsn 活锁/整表回写/V2 越界/size UB/多点区间）、析构挂死 2s 上限、坏档 .bad 留证、DshProvision 坏档不覆写+种子标记后置+升级链去重 −18 行、MCP 协议帧抽纯+截图临时文件保留 10 张+日历外观字段、UI 三处失真文案+死 API+失败红字+空标题反馈+索引状态轮询+减少动效收编 FluentTheme；handover 484→316 压实、README 19 处修正
 - **相关坑**：P-099 ｜ 台账：[docs/optimization/ledger.md](optimization/ledger.md)（运行 #2 节：逐批明细、降级 16 项、待决策 11 项、运行 #3 续接入口）
 
+
+### T-104 DSH 网页版形态：桌面端退役改 sidecar+浏览器（全链纳管）
+- **执行智能体**：Agent_20261202014500
+- **结果**：✅ 双层根因（P-097 junction 悬空 + P-098 会话旧身份戳）。①内部 DSH
+  重装 tools/（install_dsh.py 相对路径，Node 24.23 + @deepseek-ai/dsh@0.2.2-rc.5；
+  npm 树缺 monorepo 工作区包——junction 按旧布局 204 链逐名复刻，react 等
+  前端栈为构建期依赖已预构建、运行时不需要）；②托管家 %LOCALAPPDATA%/
+  GoodyBox/dsh 单层（用户裁决「DSH 全部纳管」）：storages/sessions/profiles
+  全量迁入 + web profile MCP patch；③会话身份戳修复（zstd 解压 PopTools→
+  GoodyBox 同长替换 130 处归位，历史零损失）；④产品代码：Paths::dshHome
+  托管家口径 + DshModule 持有 sidecar QProcess（DSH_HOME 注入/
+  setCreateProcessArgumentsModifier CREATE_NO_WINDOW/stdout 捕获带 token
+  URL），Ctrl+G 开浏览器、60s 看门狗静默补拉恒 --no-open、孤儿接管重建、
+  连退 shutdownOurWebDsh 先母体后 server；patch 改 profiles/web；⑤实测网页版
+  全图激活+投递冲出+免重登录；终版接力自动完成（清宿主→删 ~/.dsh→重链→
+  拉起；冷启动穿 junction 绑定可达数分钟，路径认亲防重复拉起）；build-check
+  0 警 ctest 全绿，commit d640460
+- **相关坑**：P-097/P-098 ｜ 需求：[requirements/20261202-dsh-web.md](../requirements/20261202-dsh-web.md) ｜
+  本条自足（接力脚本 temp_scripts/relay_t104.sh）
+
 ### T-103 桌面日历外观设置：配色方案 + 底板透明度（用户点名）
 - **执行智能体**：Agent_20261201201000
-- **结果**：✅ 三段推进一终案：22:41 四套配色 token 化 + 底板透明度滑杆（AppearanceOpacity 20–100%）→ 23:10 对齐 Fluent acrylic 强模糊配方 + 曜石重铸「松烟」（Everforest 色板，obsidian 别名兼容）→ 23:11 磨砂取中 +「毛玻璃关=清晰透视桌面」双模式 → 用户复验裁决删毛玻璃，终案（23:4x）只留透明度、纯透明直透真实桌面（glassEffect 字段留 MCP schema 兼容不消费）；ctest 全绿重链拉起
-- **相关坑**：— ｜ 需求：计划确认 + 对话批注/裁决 ｜ 细档：[handover/t103_桌面日历外观.md](handover/t103_桌面日历外观.md)
-
+- **结果**：✅ 先列计划获用户开工确认。①设置键：AppearanceTheme（ink/obsidian/cloud/sand，
+  旧档缺键=ink 观感不变）+ AppearanceOpacity（20–100%，加载钳制）；②新 core/calendar/
+  CalendarTheme（四套 token：底板色+基准 alpha/文字三级/节气绿/链接/暖强调/网格/气泡/
+  代办等待色——浅色主题等待字改深灰保对比），渲染器硬编码 QColor 全部 token 化；透明度
+  只缩放底板 alpha（文字恒不透明），与毛玻璃开关正交；③设置 → 桌面日历页新增「外观」组：
+  配色下拉（底板色色卡图标）+ 透明度滑杆（实时 %），connectInstant 加 QSlider 分支，
+  commitSettings 沿用 calendarApplySettings → reloadSettings 即时生效链。ctest 94 全绿
+  （新增 calendar_settings_appearance：往返/缺键兼容/钳制/token 锚点/浅色等待字亮度）；
+  22:41 重链拉起。**用户批注追加**：①墨玉/曜石两套深色近乎同色 → 网上检索配色库
+  （Everforest 官方色板），曜石重铸为「松烟」绿灰系（id pine，obsidian 别名兼容），与墨玉
+  拉开色相；②毛玻璃糊成脏斑（壁纸金色花瓣大色块糊不开，低透明度下成不明黄斑）→ 对齐
+  Fluent acrylic 配方（Microsoft Learn「Acrylic material」）：降采样 1/4→1/8 + 半径 12×3 遍
+  强模糊（等效全尺寸 ~288px）+ 降饱和 30% + 提亮 6%，玻璃呈平滑色雾；Pillow 复刻配方
+  用真实壁纸出对照图验证（旧=脏色斑/新=柔和色雾）；23:10 重链拉起
+  。**再追加（用户复验仍不满意）**：几何排查证实玻璃与壁纸 1:1 对位无错（画布=整屏
+  物理像素，黄色居中/粉红左下/右侧暗与壁纸在面板背后布局吻合）——分歧在预期：用户要
+  「透明度=看清桌面」，强磨砂做不到。终案：磨砂力度取中（1/6 降采样 + 半径10×2 ≈
+  全尺寸 120px，雕塑轮廓可辨认，对齐 DesktopCal 磨砂观感）+ 降饱和 20%；「毛玻璃特效」
+  卡说明改「开=磨砂模糊壁纸；关=清晰透视桌面壁纸」——纯透明模式直透真实壁纸，滑杆
+  两模式都生效；23:11 重链拉起
+- **相关坑**：— ｜ 需求：计划确认后开工（本条含计划全文，无独立需求单）｜ 本条自足
 ### T-102 新 Logo「开盒惊喜」上线 + 图标管线 resvg 回退
 - **执行智能体**：Agent_20261201201000
-- **结果**：✅ 新 logo「开盒惊喜」（暗色玻璃方砖+琥珀开盒+盒口四芒星）app_icon.svg → make_ico.py 重出 7 帧 ico 全链生效（exe/安装器/qrc 托盘窗口图标），22:10 重链拉起；Edge headless 本机静默失效（退出码 0 无产物），make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境兜底）
-- **相关坑**：P-096 ｜ 需求：对话委托（无独立需求单）｜ 细档：[handover/t102_新Logo图标管线.md](handover/t102_新Logo图标管线.md)
+- **结果**：✅ 用户要求换 logo（旧图还是截图时代蓝色取景框语言，与暗色玻璃 UI 脱节）。设计两向
+  征集后用户未选，按推荐代决 A「开盒惊喜」：暗色玻璃方砖 + 琥珀开盒 + 掀盖 + 盒口四芒星
+  （Goody=好物惊喜的意象；配色与界面强调色同源；512 主图缩 16px 剪影验证过）。B「G 字弹盖」
+  SVG 留档 temp_scripts/logo_preview/ 可随时切换。工程：src/resources/app_icon.svg 替换 →
+  make_ico.py 重出 7 帧 ico（app.rc 嵌 exe 图标 + 安装器/快捷键引用 + qrc 托盘/窗口图标全链
+  生效）→ 重链 22:10 拉起。**管线修复**：Edge headless 在本机静默失效（退出码 0 无产物，连
+  仓库原管线都挂），make_ico.py 加 resvg 回退（Edge 先行、uv 临时环境 resvg 兜底）
+- **相关坑**：P-096 ｜ 需求：对话委托（无独立需求单）｜ 本条自足
 
+### T-103 再追加（终案）：删除毛玻璃特效，只保留透明度（用户裁决）
+- **执行智能体**：Agent_20261201201000
+- **结果**：✅ 用户复验两轮后裁决：毛玻璃不是重点，删。①CalendarRenderer 毛玻璃分支
+  整链摘除（壁纸绘制/渐变罩/玻璃开关分支），渲染只剩「主题底板色 × 用户透明度」直接
+  透出真实桌面壁纸（画布=整屏物理像素与桌面 1:1 对位，左下红瓣如实透出）；②CalendarPanel
+  壁纸重算机器全拆（30s 定时器/线程池踢发/成品回装/忙碌护栏），CalendarRenderer 壁纸
+  转发三件套与成员摘除；③设置页「毛玻璃特效」卡删除（instantControls/commitSettings/成员
+  同步），CalendarSettings.glassEffect 字段保留（MCP calendar_settings 工具 schema 兼容，
+  渲染不再消费）；DesktopWallpaperProvider 类保留（收纳盒 BoxRenderer 仍用）。透明度滑杆
+  即「看清楚桌面」的唯一权威：100% 实底、20% 全透。ctest 全绿；23:4x 重链拉起
+- **相关坑**：— ｜ 需求：对话裁决 ｜ 本条自足
 ### T-100 追加：提醒设置下沉输入区 + 卡片胶囊改纯展示
 - **执行智能体**：Agent_20261201201000
-- **结果**：✅ 卡片「全天/提醒」胶囊改纯展示（点击撤销菜单），提醒设置下沉底部输入区：提醒钮显当前提前量、弹选项菜单即选（新增态作下一条提前量默认，✏ 编辑态回填现值，变更即复位 notified），21:20 重链拉起；追加修快捷键页卡片标题/描述 QString::fromLatin1(中文) 界面乱码 → 改 fromUtf8，21:26 重链拉起
-- **相关坑**：— ｜ 需求：对话批注（无独立需求单）｜ 细档：[handover/t100_代办输入区提醒.md](handover/t100_代办输入区提醒.md)
+- **结果**：✅ 用户批注：卡片上的「全天/提醒」胶囊也改成在底部操作，行右键提醒菜单保留
+  不变。①卡片胶囊改纯展示（全局胶囊点击开菜单撤销，m_remindChips 命中表整表摘除）；
+  ②底部输入区第一行加**提醒钮**（显示当前提前量：全局/不提醒/提前X分，点击弹选项
+  菜单——选项与右键菜单同源；新增态作下一条的提前量默认，✏ 编辑态回填条目现值、
+  回车随确认落盘，提前量变更即复位 notified；Esc 取消回默认）；全天/定时与时分挤位
+  收窄（48/70）让位，提醒钮 68 宽。ctest 全绿；21:20 重链拉起。**追加修**：快捷键页五张
+  卡片标题/描述 QString::fromLatin1(中文) 按西文解 UTF-8 字节 → 界面成串乱码（P-094 同族），
+  改 fromUtf8，21:26 重链拉起
+- **相关坑**：— ｜ 需求：对话批注（无独立需求单）｜ 本条自足
 
 > 更早：T-101 → [handover/archive/tasks-101.md](handover/archive/tasks-101.md)
 > 更早：T-100 → [handover/archive/tasks-100.md](handover/archive/tasks-100.md)
@@ -111,8 +173,21 @@
 
 ## 当前任务
 
+**T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅）**
+- 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
+- 注意：浏览器旧标签（手动排障期开的 3080 页）token 已失效，关掉重开即可
+
+**T-105/T-106 /optimize 运行 #2+#3 真机验证（已提交；build/Release = T-105 产物运行中（03:01 重链拉起，生产树 ctest 112 绿），T-106 改动待下次托盘退出重链）**
+- T-105 待真机项：①改键失败红字/成功灰档；②空标题占位红 2s 反馈；③索引状态 1s 轮询；④系统关动画→开关/卡片直达终态；⑤提醒弹窗两行省略；⑥空简介占位变清晰；⑦关于弹窗与托盘启停/空盒文案；⑧秒搜多点区间与超大 size 报错；⑨重建期间仅脏卷落盘；⑩MCP「换云白主题/调透明度」生效
+- T-106 待真机项：①日历 12/25「圣诞节」；②非编辑态 Esc 关面板（语义新增）/编辑态取消不关窗；③空标题连按回车占位 2s 必还原（回归修复）；④内容搜索回车直达首条；⑤收纳盒翻页内存有界+离开条目重现图标恢复；⑥快捷键页五键等价重构真机抽查
+- 代码行为类已由 116 用例锁定（运行 #2 +19、运行 #3 +4）
+
+
 **在途一：T-074 DeepSeek Harness 全量照搬（M0-M3 全部落码，待用户真机验收）**
 - 验收手册 docs/20261122-t074-m3-acceptance.md 七项，待用户按步验收后结算（窗口形态以 T-078 后为准：唤起官方桌面端）；进度块全文 → [handover/archive/current-t074-progress-20261121-22.md](handover/archive/current-t074-progress-20261121-22.md) ｜ 相关坑：P-072/P-073/P-074/P-075
+
+**在途二：~~T-078 M2 安装器编排~~ 已由 T-083 应用内安装向导替代（2026-11-30 结算，不再做）**
+- iss 注释「本安装器不联网，桌面端改由 GoodyBox 应用内安装向导按需下载静默装」落字；悬浮球新形态用户另议；细档 [handover/t078_dsh_desktop_migration.md](handover/t078_dsh_desktop_migration.md)
 
 **真机验证（T-100 追加 + T-100 + T-099 + T-098 + T-097 + T-093 已重链上线 ✅ 2026-12-01 21:20：提醒设置下沉输入区（提醒钮）/代办卡片只读化 + ✏ 回填编辑 + 输入区两行（标题 ≤10 字/简介 4 行）/设置导航滚动条根修/托管任务每次投递新建会话（target=new+默认工作区+跑完删会话，三钉死旧会话已清理）/双目标带热键设置页/全组合最高优先级钩子/Ctrl+T·Ctrl+Q 新默认/秒搜托盘撤项+设置组，新实例运行中、保活看门狗拉回桌面端 ✅、五卷快照全载 ✅；剩余交互验证交用户日常使用）**
 - **已实机确认**：五卷快照（C 114MB/D 83MB/E 57MB/F 38MB 兼容模式 + G 357MB 全速）11:42~11:49
@@ -129,6 +204,7 @@
   跑完删除该会话（harness 对会话指令的遵从度观察，不遵从反馈给我）；⑭兼容模式卷的改名/新建
   要等快照重建才可见（已知限制非缺陷）
 - Phase 1/删球/T-088~T-096 验证项不变
+- Phase 1/删球/T-088~T-092 验证项不变
 
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 GoodyBox 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
@@ -137,15 +213,15 @@
 - 重链已完成：0 错 0 警，ctest 100%（build/Release 92 槽）；新版首启会自动执行托管链（待办 prompt v2 原位升级 + AGENTS.md 基线刷新，无需操作）
 - ①卡片形态（圆角卡 + `::` 把手 + 标题行时间/提醒胶囊）与三色描边/文字；②点标题 300ms 平滑展开/收起简介，展开后点简介行内编辑、失焦即存；③把手拖拽换位（别的项让位、松手落位、顺序重启保持）；④卡体横滑删除（过 40% 项宽飞出收高）与点 ×/右键删除同款动画；⑤系统关「在 Windows 中显示动画」→ 全部直达终态；⑥键盘 ↑↓ 选行 / 空格拿起·移动·放下 / Esc 取消 / Delete 删除；⑦MCP `todo_add(title,desc)` 写入卡片展示、格子画标题（≤10 字纪律随托管 prompt v2 自动升级）；⑧旧档无损（title 空回退 text、无简介不展开箭头语义）
 
-**本机（C 机）Phase 1 真机回归 + T-087 删球验证（build 根已迁 E:\goodybox 全新重建 ✅ 2026-12-01 T-094；build/Release 现 = 6bc1a34 产物运行中，T-105 改动待重链）**
+**真机验证（旧机：T-088~T-091 全量已重链 ✅ 2026-11-30 22:2x 并拉起：dev 实例运行中、看门狗拉起桌面端 ✅、AGENTS.md 托管基线已刷新含 25 字纪律 ✅；剩余交互验证交用户日常使用）**
+- **已实机确认（旧机）**：三件套入表（记录 0 * * * * / 月报 0 4 * * * / 待办 0 * * * * 全 active）+ 保活看门狗拉起桌面端 + 设置页两开关在位
+- **待用户逐项**：①桌面端「自动化任务」页看到三条；②双击格子出代办列表——输入行三件套（拖文本进输入框 / 「全天」点成「定时」选时分 / 回车添加）；③代办三色（白等待/勾选绿/往日未完成红/往日已完成绿）；④带时间代办到点弹置顶提醒窗（完成/稍后/关闭）；⑤设置页「默认提前提醒」改 0 不再弹、「待办自动管理」关→桌面端任务消失、再开→回来；⑥下个整点后本日日报被增量更新；月报只含本日之前
+- Phase 1/删球验证项不变：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等 + 日报任务 prompt 自动升级 + AGENTS.md 托管基线刷新
+
+**本机（C 机）Phase 1 真机回归 + T-087 删球验证（build 根已迁 E:\goodybox 全新重建 ✅ 2026-12-01 T-094；代码已拉到 4579af8 而 build/Release 系 40381ad 产物，未重链）**
 - 2026-12-01 已拉起核验：进程稳定、dsh patch 自愈指新根 exe、无崩溃产物、悬空自启键已删；**余项待用户真机过**：**Ctrl+G 唤起桌面端** + 设置页 dsh 页无球开关且「打开」按钮可用 + 四预置幂等不受拆分影响 + 日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（80 槽单测已兜底代码层；本机无 ini，翻译 API Key 需设置页重填——11-30 保全 ini 在旧机未随迁）
 
-**T-105/T-106 /optimize 运行 #2+#3 真机验证（已提交；build/Release = T-105 产物运行中（03:01 重链拉起，生产树 ctest 112 绿），T-106 改动待下次托盘退出重链）**
-- T-105 待真机项：①改键失败红字/成功灰档；②空标题占位红 2s 反馈；③索引状态 1s 轮询；④系统关动画→开关/卡片直达终态；⑤提醒弹窗两行省略；⑥空简介占位变清晰；⑦关于弹窗与托盘启停/空盒文案；⑧秒搜多点区间与超大 size 报错；⑨重建期间仅脏卷落盘；⑩MCP「换云白主题/调透明度」生效
-- T-106 待真机项：①日历 12/25「圣诞节」；②非编辑态 Esc 关面板（语义新增）/编辑态取消不关窗；③空标题连按回车占位 2s 必还原（回归修复）；④内容搜索回车直达首条；⑤收纳盒翻页内存有界+离开条目重现图标恢复；⑥快捷键页五键等价重构真机抽查
-- 代码行为类已由 116 用例锁定（运行 #2 +19、运行 #3 +4）
-
-**T-082 遗留（/optimize 运行 #1）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策与后置批见 [docs/optimization/ledger.md](../optimization/ledger.md)（运行 #1、#2 两节：待决策合计 11 项、降级 16 项）
+**T-082 遗留（/optimize）**：界面改动与两条异步路径（保存截图、截图历史 OCR）待用户真机验证；待用户决策 10 项与后置批（覆盖率工具、domain_tests 拆分、F1 主链线程池化等）见 [docs/optimization/ledger.md](../optimization/ledger.md)
 
 **候修**：T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+孤儿自卸载，见 P-080）；T-079 运行中换屏回归待用户下次换屏验证。
 
@@ -162,7 +238,7 @@
 
 **遗留候修（非阻塞，P3 级）**：R5-B3（PinWindow 数量上限）/ R5-B4（F3 剪贴板无图静默）；R6-C17/C18 缓议；SnapshotOcrPipeline 归属防护残余理论窗口；ClipboardListener 哈希口径；ChatSession 序列口径；流式光标"▍"；日历 DPR 变更/多屏未自适应（主屏物理一次构建，见细档 t054 §2——拓扑重建+矩形换算已由 T-079 根修，余 renderer 不随屏几何重建）
 
-**移交备忘**：①API Key：**本机（C 机）当前无 GoodyBox.ini**——11-30 由 D:\GoodyBox\GoodyBox.ini 原样复制保全的那份 ini 留在旧机，未随 T-088 fresh clone 迁来；翻译功能需在设置页重填 API Key（或从旧机拷 ini，未读内容口径不变）；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 GoodyBox.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=GoodyBox（数据根 %LOCALAPPDATA%\GoodyBox\GoodyBox）、GoodyBox.ini、tempGoodyBox、MCP 工具前缀 goodybox_*、serverInfo "goodybox"、窗口类名/mutex/共享段/hook DLL（GoodyBoxCalendarHook*）、CMake 中间库目标 goodybox_*、命名空间 goodybox、自启注册表键名 "GoodyBox"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempGoodyBox 残留清理，D:\GoodyBox 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 GoodyBox）。桌面端 host 家 = `~/.dsh`（Paths::dshHome，patch 在 ~/.dsh/profiles/desktop/cordis.patch.yml）；%LOCALAPPDATA%\GoodyBox\GoodyBox\dsh 是成文/种子数据（digestDir）——**别按 P-073 时代的 dsh-home 口径去 %LOCALAPPDATA% 找 patch**
+**移交备忘**：①API Key：**本机（C 机）当前无 GoodyBox.ini**——11-30 由 D:\GoodyBox\GoodyBox.ini 原样复制保全的那份 ini 留在旧机，未随 T-088 fresh clone 迁来；翻译功能需在设置页重填 API Key（或从旧机拷 ini，未读内容口径不变）；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 GoodyBox.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=GoodyBox（数据根 %LOCALAPPDATA%\GoodyBox\GoodyBox）、GoodyBox.ini、tempGoodyBox、MCP 工具前缀 goodybox_*、serverInfo "goodybox"、窗口类名/mutex/共享段/hook DLL（GoodyBoxCalendarHook*）、CMake 中间库目标 goodybox_*、命名空间 goodybox、自启注册表键名 "GoodyBox"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempGoodyBox 残留清理，D:\GoodyBox 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 GoodyBox）。**DSH 托管家（T-104）= `%LOCALAPPDATA%\GoodyBox\dsh` 单层**（Paths::dshHome，sidecar 以 DSH_HOME 注入，patch 在其 profiles/web/cordis.patch.yml；程序在 tools/node|dsh）；旧 `~/.dsh` 已随 T-104 授权删除；%LOCALAPPDATA%\GoodyBox\GoodyBox\dsh 是成文/种子数据（digestDir）——**别把托管家与 digestDir 混为一谈，也别按 P-073 时代的 dsh-home 口径去别处找 patch**
 
 ### 功能候选（未排期——下一会话可直接从表内挑活）
 
@@ -172,6 +248,7 @@
 
 | # | 功能 | 说明与实现要点 | 复用 | 体量 |
 |---|---|---|---|---|
+| 2026-12-01 23:15 | Agent_20261201201000 | 历史(T-103 再追加) / 台账 / ui(DesktopWallpaperProvider 磨砂 1/6+r10×2+降饱和20%+毛玻璃卡说明透视语义) / 本机(23:11 重链拉起) / git(本笔提交推送) | T-103 再追加：磨砂力度取中（轮廓可辨认）+「毛玻璃关=清晰透视桌面」双模式语义（几何排查对位无错，分歧在磨砂预期） | ctest 全绿 |
 | 1 | **窗口管理三件套**（置顶/半透明/移屏置中） | 热键作用于鼠标下窗口：`SetWindowPos` 置顶切换、`SetLayeredWindowAttributes` 透明度、跨屏居中（ScreenCapturer 多屏几何现成）。不依赖任何现有服务，是验证新模块接入 checklist 的最佳试验田 | GlobalHotKey + Win32 | S×3 |
 | 2 | **全局取色** | 不进截图模式，热键直接吸色（放大镜 + Hex 进剪贴板并气泡提示）。screenColorAt + 取色卡片绘制已存在，独立小热键即可 | 取色管线 | S |
 | 3 | **延时截图** | 托盘菜单「3 秒后截图」，截弹窗/悬停态；QTimer + startCapture 即可 | 截图管线 | S |
@@ -191,6 +268,29 @@
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
 
+### P-099 Git Bash 环境二连：裸调 build-check exe 报 127；后台代理 cwd 重置误落文件
+- **关联任务**：T-105 ｜ 记录智能体：Agent_20261202002700
+- **现象**：①`build-check/Release/goodybox_domain_tests.exe` 在 Git Bash 裸调 exit 127（Qt6Core.dll 在同目录仍拒载），ctest -V 同 exe 正常；②子代理构建命令因 cwd 重置+引号转义故障把日志/Testing/ 误写项目根
+- **原因**：①msys 加载器对 PATH/工作目录组合的 DLL 解析怪癖；②子代理长会话 shell cwd 不保（cd 不跨调用持久），相对路径重定向落错位置
+- **解决**：统计一律走 `ctest --test-dir build-check -C Release -V`；子代理工单强制日志绝对路径；误落文件由主审清理。教训：**验证命令给绝对路径模板，禁止相对重定向**
+
+### P-100 Edit 工具大文件多段编辑混入 LF 行尾
+- **关联任务**：T-106 ｜ 记录智能体：Agent_20261202002700
+- **现象**：R3-4 对 100% CRLF 的 SettingsDialog.cpp 多段 Edit 后，新增行成 LF 且既有孤立 CR 被归一化
+- **原因**：Edit 写入按 LF 生成新行，与既有 CRLF 混合（P-095 同族新变体，工具侧而非手术脚本侧）
+- **解决**：修改代理 Python 字节扫描（bareLF 计数）自检出并按快照还原字节形态，验收实证 100% CRLF。教训：**CRLF 文件大改后跑行尾扫描，混入即按快照还原**
+
+### P-097 profile node_modules junction 悬空整片：worker 插件图静默失效成「服务不可用」
+- **关联任务**：T-104 ｜ 记录智能体：Agent_20261202014500
+- **现象**：DSH 全部「workspaceController is unavailable」、三件套投递停摆；宿主进程在跑、无崩溃无显式报错日志
+- **原因**：~/.dsh/profiles/node_modules 242 个 junction 全指向已删除的 D:\dsh 内部运行时；cordis loader 带骨架上下文启动，插件图一片不载也不告警
+- **解决**：内部 DSH 重装 tools/（相对路径）+ 托管家 junction 按旧布局逐名复刻。教训：**junction 目标树属运行时基座，删目录前先查谁在链接它；「服务不可用」先查插件图是否整片没载**
+### P-098 会话 zstd 流内 cwd 戳不含目录改名：assertStoredIdentity 拒载级联罢工
+- **关联任务**：T-104 ｜ 记录智能体：Agent_20261202014500
+- **现象**：workspace 服务激活失败级联（workspaceController/sessionController pending），投递卡 pendingDelivery
+- **原因**：T-101 改名只迁 slug 目录与注册表；session.v4.jsonl.zstd 多帧流内部身份头仍记旧品牌路径，且两品牌同为 8 字节，字符串核对肉眼全过
+- **解决**：zstd 解压→字节替换 130 处→单帧重压缩归位（历史零损失）。教训：**数据迁移只改「文件名+注册表」不够，内容内嵌路径必须同批核对；洗名后字符串靠逐字节 dump 识破**
+
 ### P-083 任务编号并行抢占：落码注释全按被占用的编号写
 - **关联任务**：T-088 ｜ 记录智能体：Agent_20261130230500
 - **现象**：本会话落码期间按下一号 T-087 写注释，结算时发现删悬浮球会话已先入账
@@ -199,6 +299,14 @@
 - **解决**：sed 全仓 11 文件 T-087→T-088 一趟改净。教训：**并行会话开工时先
   `git log --oneline -1` + 读主档历史区顶条确认下一可用号再落笔**；编号出现在注释里
   属正常，但长任务开工前对号是零成本动作
+
+### P-084 任务编号二次抢占：改号后落码中途新号又被并行会话用掉
+- **关联任务**：T-093 ｜ 记录智能体：Agent_20261130222645
+- **现象**：按 P-083 教训改号 T-091→T-092 后继续落码，交付前 git log 复查发现并行
+  会话期间已提交 style T-092（胶囊紧凑化），被迫二次改号 T-093
+- **原因**：对号只在开工时做了一次；并行会话持续提交，长任务中途新号失守
+- **解决**：全量 T-092→T-093 二次改号（逐文件点名，历史区不动）。教训：**对号
+  不是一次性动作——commit/push 前必须重跑 git log --oneline 复核编号**
 
 ### P-092 声称「接力已挂」但实际未布防：用户退出后落空
 - **关联任务**：T-098 ｜ 记录智能体：Agent_20261130222645
@@ -261,49 +369,33 @@
 - 原因：Git Bash 吞掉空串参数，start 把 exe 路径当窗口标题，开了空 cmd 等输入。
 - 解决：GUI 拉起改 `powershell Start-Process -FilePath … -WorkingDirectory …`；教训：P-088 同族——Git Bash 直调 cmd 引号必拆，复杂参数走 PowerShell 或 .bat。
 
-### P-081 官方桌面端运行中锁 mcp_server exe：P-075 的清 sidecar 解法不可用
-- **关联任务**：T-084 ｜ 记录智能体：Agent_20261130172614
-- **现象**：Phase 1 增量构建 LNK1104（build/Release/goodybox_mcp_server.exe 被占）；tasklist 见 DeepSeek Harness.exe ×5 常驻——用户正开着官方桌面端
-- **原因**：dsh 桌面端 mcp-manager eager respawn 持有 server exe（P-075 同机理）；但 P-075 的「连 sidecar 一起杀」此刻等于杀用户正在用的桌面端，不可取
-- **解决**：旁路构建目录 build-check 全量验证＋ctest，不碰 build/Release；真要重建 build/Release 须等 dsh 关闭。教训：**验证产物与运行产物分离，别为构建动用户会话**
+### P-091 Qt 6.8.3 QStyleHints 无 showIsReducedMotion 属性（原记账 P-087，二次撞号终编 P-091）
+- 关联任务：T-095 ｜ 记录智能体：Agent_20261201111830
+- 现象：减少动态探测写 `styleHints()->showIsReducedMotion()`，C2039 非成员。
+- 原因：该属性 Qt 6.8.3 尚未提供，编译期才暴露。
+- 解决：走 Win32 `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`（windows.h 须 NOMINMAX/WIN32_LEAN_AND_MEAN 防宏污染）；教训：动效类系统语义优先查 Win32 权威开关。
 
-### P-080 强杀宿主后 explorer 孤儿钩子 DLL 延迟 fail-fast → 桌面闪退
-- **关联任务**：T-080、T-079 ｜ 记录智能体：Agent_20261129201800
-- **现象**：20:28:51 explorer 崩溃重启（c0000409 ntdll fail-fast，任务栏/桌面消失秒回），
-  时点=GoodyBox 被 taskkill /F 后 11 分钟（钩子 DLL 成孤儿仍子类化两个桌面窗口）；
-  同日 19:23:10 已有一次 c0000005 于 GoodyBoxCalendarHook.dll_unloaded（卸载后代码被执行）
-- **原因**：钩子 DLL 生命周期只有「正常 StopDock」一条优雅路径，宿主强杀/崩溃后的
-  孤儿态无自检与停机协议，驻留代码/子类化状态悬空（T-079 只根修了宿主侧重建拓扑）
-- **解决**：缓解=构建/强杀场景先走托盘优雅退出；根修列 T-081 候修（宿主死亡自检+
-  撤子类化+孤儿自卸载）。教训：**注入式 DLL 的停机协议必须覆盖宿主暴毙分支**
-
-### P-099 Git Bash 环境二连：裸调 build-check exe 报 127；后台代理 cwd 重置误落文件
-- **关联任务**：T-105 ｜ 记录智能体：Agent_20261202002700
-- **现象**：①`build-check/Release/goodybox_domain_tests.exe` 在 Git Bash 裸调 exit 127（Qt6Core.dll 在同目录仍拒载），ctest -V 同 exe 正常；②子代理构建命令因 cwd 重置+引号转义故障把日志/Testing/ 误写项目根
-- **原因**：①msys 加载器对 PATH/工作目录组合的 DLL 解析怪癖；②子代理长会话 shell cwd 不保（cd 不跨调用持久），相对路径重定向落错位置
-- **解决**：统计一律走 `ctest --test-dir build-check -C Release -V`；子代理工单强制日志绝对路径；误落文件由主审清理。教训：**验证命令给绝对路径模板，禁止相对重定向**
-
-### P-100 Edit 工具大文件多段编辑混入 LF 行尾
-- **关联任务**：T-106 ｜ 记录智能体：Agent_20261202002700
-- **现象**：R3-4 对 100% CRLF 的 SettingsDialog.cpp 多段 Edit 后，新增行成 LF 且既有孤立 CR 被归一化
-- **原因**：Edit 写入按 LF 生成新行，与既有 CRLF 混合（P-095 同族新变体，工具侧而非手术脚本侧）
-- **解决**：修改代理 Python 字节扫描（bareLF 计数）自检出并按快照还原字节形态，验收实证 100% CRLF。教训：**CRLF 文件大改后跑行尾扫描，混入即按快照还原**
+> 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
 
 > 更早热坑：P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md)
 
-> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md) ｜ P-062~P-071 → [handover/archive/pits-062-071.md](handover/archive/pits-062-071.md) ｜ P-072~P-079、P-082、P-084、P-091 → [handover/archive/pits-072-091.md](handover/archive/pits-072-091.md)
+> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md) ｜ P-062~P-071 → [handover/archive/pits-062-071.md](handover/archive/pits-062-071.md)
 
 ## 修改台账
 
 > 维护智能体：Agent_20261117004800
 
-> 更早台账（2026-11-01 ~ 11-30）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
+> 更早台账（2026-11-01 ~ 12-01）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 03:5x | Agent_20261202002700 | 头部 / 历史任务(T-105/T-106 并入) / 当前任务(真机块并入) / 踩坑记录(P-099/P-100 并入) / 台账 / 归档(删本地 pits-072-091.md——内容被远端 pits-072-082.md 与主档覆盖) / git(合并 origin/master 65f6d88) | 撞号结算：远端 d640460 已用 T-104/P-097/P-098，本地后结算让号（运行#2→T-105、运行#3→T-106、坑→P-099/P-100，四笔提交信息保留原号，映射以本行与 ledger 为准）；合并 DshProvision/SettingsDialog/domain_tests/handover 双方意图全保留 | 合并后全量构建+ctest 复验 |
 | 2026-12-02 03:4x | Agent_20261202002700 | 头部 / 历史任务(T-106) / 当前任务(T-105/T-106 真机块并档) / 踩坑记录(P-100 入坑+P-078/079 归档 pits-072-091+索引更新) / 台账 / core(ChineseCalendar/IconService/SnapshotOcrPipeline) / ocr+translation(三件抽纯) / ui(九文件三件等价重构+R3-1 四件) / tests(+4 用例 116) / git(本笔提交) | T-106 /optimize 运行 #3 四批结算（R3-1 回归+小修/R3-2 core/R3-3 测试补强/R3-4 UI 重构），修改→验收全闭环零回滚 | ctest 116 全绿（112+4）；降级复审：可动手 4 做完、维持 3、关闭 1；观感/交互类待真机 |
 | 2026-12-02 03:01 | Agent_20261202002700 | 快照(当前状态 build 句) / 台账 / 本机(build/Release 重链 T-105 产物 + PowerShell 拉起) | T-105 重链拉起：用户托盘退出条件满足，生产树 ctest 112 全绿，GoodyBox PID 30056 + mcp_server PID 33988 上线 | 观感类改动生效；PowerShell Start-Process 拉 GUI（P-090 口径） |
 | 2026-12-02 02:5x | Agent_20261202002700 | 头部 / 快照(当前状态 build 句) / 历史任务(T-105) / 当前任务(T-105 真机块+回归块 build 句) / 踩坑记录(P-099) / 台账 / 全仓代码(36 文件：search 引擎/DshProvision/Settings/CalendarSettings/SmartRectDetector/mcpserver 四件/UI 七件/CMake 两件) / tests(+19 用例) / docs(README 19 处+handover 压实 484→316+design 状态注+ledger 运行 #2) / git(本笔提交) | T-105 /optimize 运行 #2 八批结算（测试保护网/搜索引擎/小修集合/DshProvision/MCP/UI 6A/UI 6B/文档），修改→验收全闭环零回滚 | ctest 112 全绿（基线 93+19）；构建 0 错 0 新警告；观感类待真机 |
+| 2026-12-02 02:5x | Agent_20261202014500 | 头部 / 快照(dsh 流程 web 形态+scripts/tools 口径) / 历史任务(T-104) / 当前任务(T-104 真机验证块) / 踩坑记录(P-097/P-098 + P-072~P-082 归档 pits-072-082.md 原文剪切) / 台账 / requirements(20261202-dsh-web) / src 六文件(DshModule/DshProvision/Paths/SettingsDialog/domain_tests) / git(d640460 提交推送) / 本机(终版接力：删 ~/.dsh+build/Release 重链+新版拉起) | T-104 DSH 网页版形态：桌面端退役改 sidecar+浏览器，托管家单层纳管，双层根因排障+会话身份戳修复 130 处 | build-check 0 警 ctest 全绿；网页版全图激活投递冲出；主档 381→~430 行 |
+|---|---|---|---|---|
+| 2026-12-01 23:4x | Agent_20261201201000 / 历史(T-103 再追加终案) / ui(CalendarRenderer 玻璃分支摘除+CalendarPanel 壁纸机器全拆+SettingsDialog 毛玻璃卡删除) / 本机(重链拉起) / git(本笔提交推送) | T-103 终案：删毛玻璃特效只留透明度（纯透明直透桌面；glassEffect 字段留 MCP 兼容不消费；provider 类留收纳盒） | ctest 全绿 |
 | 2026-12-01 23:10 | Agent_20261201201000 / ui(DesktopWallpaperProvider 强模糊降饱和提亮) / core(CalendarTheme 曜石→松烟+obsidian 别名) / tests(别名断言) / 本机(23:10 重链拉起) / git(本笔提交推送) | T-103 追加：毛玻璃对齐 Fluent acrylic 配方（强模糊+降饱和提亮，脏斑→色雾）+ 曜石重铸松烟（Everforest） | ctest 全绿；新旧配方对照图验证 |
 | 2026-12-01 22:45 | Agent_20261201201000 | 头部 / 历史任务(T-103) / 台账 / core(CalendarSettings 新键+CalendarTheme 新模块+CMake) / ui(CalendarRenderer token 化+SettingsDialog 外观组) / tests(+calendar_settings_appearance) / 本机(22:41 重链拉起) / git(本笔提交推送) | T-103 桌面日历外观设置：四套配色方案（墨玉/曜石/云白/暖沙）+ 底板透明度滑杆（只降底板文字不透明），即时生效；旧档缺键观感不变 | ctest 94 全绿；用户数据与默认观感无损 |
 | 2026-12-01 22:10 | Agent_20261201201000 | 头部 / 历史任务(T-102) / 踩坑记录(P-096) / 台账 / resources(app_icon.svg 新 logo) / packaging(GoodyBox.ico 7 帧重出) / scripts(make_ico.py resvg 回退) / 本机(22:10 重链拉起) / git(本笔提交推送) | T-102 新 Logo「开盒惊喜」+ 图标管线 resvg 回退（Edge headless 本机静默失效） | ctest 全绿；7 帧 ico 校验过；B 方案 SVG 留档可切换 |
@@ -323,3 +415,37 @@
 | 2026-11-30 23:55 | Agent_20261130222645 | 头部 / 当前任务(在途三追加兼容模式) / 台账 / core/search(UsnJournal+enumerateByWalk、SearchEngine+degraded 三方法) / 细档 t092(兼容模式+三轮探针) / temp_scripts(探针×3+walk_probe+看门 v2) | T-093 真机排障：C/D/E/F 卷句柄非管理员被拒（疑 BitLocker/策略）→ 目录游走兼容模式（C 盘 62.7 万条 28.8s 实测）；首轮重链已完成（G 盘 $MFT 直读 20s/357MB 快照实证） | ctest 89 全绿；看门 v2 挂起待用户二次退出重链兼容模式补丁 |
 | 2026-11-30 22:55 | Agent_20261130222645 | 头部 / 快照(描述/模块清单/modules/core/ui/mcpserver/测试数) / 当前任务(在途三 T-093) / 台账 / core(search 五件新建)/ui(search 新建)/app(SearchModule+组合根+三 CMake)/mcpserver(+1 工具)/paths(+出口)/tests(+4 槽)/requirements 需求单/细档 t092 | T-093 全盘文件秒搜落码：$MFT 直读+USN 增量+快照持久化+Alt+Q 迷你框+MCP search_files；开源 fastfind/WinShun(MIT) 移植；build-check 全链路链接过 | ctest 89 全绿；build/Release 重链看门已挂待用户托盘退出；P-083 复刻改号 T-091→T-093 |
 | 2026-11-30 22:25 | Agent_20261130230500 | 头部 / 当前任务(验证块收敛) / 台账 / build/Release 重链 + 本机拉起 GoodyBox+桌面端 + ~/.dsh/AGENTS.md 实机确认 | T-091 收尾：全量重链上线（T-088~T-091），看门狗拉起桌面端 ✅、托管基线 25 字纪律刷新生效 ✅ | ctest 85 全绿；剩余交互验证交用户日常使用 |
+| 2026-11-30 22:20 | Agent_20261130230500 | 头部 / 历史任务(T-090) / 当前任务(真机验证块收敛) / 台账 / ui(TodoPanel 输入行三件套) / README(速记撤除) / build/Release 重链 + 本机拉起 GoodyBox+桌面端 / ~/.dsh schedule.json 实机确认 | T-090 结算：输入行拆分（可拖入文本框+全天/定时+时分选择器，速记撤除）；全量重链上线（T-088/T-089/保活/输入行） | schedule 三件套实机 active ✅；看门狗拉起桌面端 ✅；ctest 85 全绿；剩余交互验证待用户 |
+| 2026-11-30 22:05 | Agent_20261130230500 | 头部 / 历史任务(T-089 追加保活) / 台账 / Settings(+keepAlive) / DshModule(60s 看门狗+启动拉起+槽) / DshProvision(dshDesktopRunning 公开化) / AppServices(+槽) / 设置页(+保活开关卡) / README(两处) | T-089 批注追加：桌面端保活（随启动拉起+看门狗，用户拍板）——回应"DSH 没启动如何保证工作"；保活是三件套任务可靠执行的前提 | build-check 0 警告 ctest 85 全绿；build/Release 未重链 |
+| 2026-11-30 23:58 | Agent_20261130230500 | 头部 / 快照(dsh 流程/测试数) / 历史任务(T-089) / 当前任务(四段真机回归块) / 台账 / core(TodoScheduler+Settings) / ui(色表+格子面板三色+设置页开关) / dsh(Provision 三件套+Module/AppServices 槽) / tests(+2 槽) / README(三处) / requirements 需求单 | T-089 AI 自动化记录与待办管理结算：三件套调度（记录 v4 全天每小时/月报探查 4:00 只记本日之前/待办自动管理每小时·开关默认开）+ 代办三色；build-check 0 警告 ctest 85 全绿 | build/Release 未重链（PID 31284 运行中）；schedule 三件套待下次 GoodyBox 启动写入 |
+| 2026-11-30 23:22 | Agent_20261130230500 | 头部 / 快照(当前状态) / 当前任务(真机回归块) / 台账 / build/Release 增量重建 + 本机拉起 dev 实例 | T-088 收尾：用户托盘退出 GoodyBox+dsh 后重链 build/Release（GoodyBox.exe/mcp_server/hook DLL 全带 T-088；首跑遇 C1041 PDB 竞态重跑即过）；GoodyBox.exe PID 31284 运行中 | ctest 83 全绿；待用户真机验证（清单在当前任务块） |
+| 2026-11-30 23:12 | Agent_20261130230500 | 头部 / 快照(描述/dsh 流程/core/ui/mcpserver/测试数/当前状态) / 历史任务(T-088) / 当前任务(真机回归块+验证项) / 踩坑记录(P-083) / 台账 / core(TodoScheduler 新建+TaskStore/Settings 兼容字段) / ui(EventEditor 删→TodoPanel+Alert 弹窗新建+Panel 三槽+SettingsDialog 提醒卡) / app(CalendarModule 控制器) / mcpserver(todo 五件+settings 透传) / tests(+3 槽) / README(四处) / requirements 需求单 | T-088 桌面日历代办系统结算：双击改代办列表+提前量置顶提醒窗+MCP 五工具；build-check 旁路验证（P-081 纪律，不碰运行中 build/Release） | 0 编译警告 ctest 83 用例全绿；MCP 冒烟 8 步全过；build/Release 未重链待用户重启 |
+| 2026-11-30 21:05 | Agent_20261130202200 | 头部 / 快照(描述/dsh 流程/ui 库/测试数/构建命令) / 历史任务(T-087) / 当前任务(回归块) / 台账 / src 全域删码（球三件+DesktopStack+心跳链+设置卡）/ tests（五用例删）/ README 六处 / DshSetupWizard 文案 | T-087 删悬浮球+热键收简 Ctrl+G（用户批注裁定；AskUserQuestion 两答：Ctrl+G/心跳放弃）；mcp goody_vk 字段保留值改常量 | 编译 0 警告 ctest 绿 80 用例；GoodyBox.exe 重链待进程退出 |
+| 2026-11-30 20:42 | Agent_20261130202200 | 移交备忘①⑦ / 头部 / 台账 / 本机（静默卸载 D:\GoodyBox + 删悬空自启键 + 拉起 dev 实例） | 用户批注裁定：卸载安装版、拉起项目——ini 原样复制保全 API Key（未读内容）；D:\GoodyBox 全清；GoodyBox.exe 运行验证 + dsh patch 自动指新根目录 exe | 快照/移交备忘同步安装版退场与 dshHome=~/.dsh 口径 |
+| 2026-11-30 20:30 | Agent_20261130202200 | 头部 / 快照(29行exe名/44 dist/64 当前状态/移交备忘①⑦) / 当前任务(Phase 1 回归块) / 台账 / README+src 注释(8 处 exe 名漏网) / 远程接线与推送 / build/ 全新重建 | T-086 收尾：origin→cyling250/goodybox 推 master+8 tags；旧仓已删（v0.6.0 Release 随之消失）；build/ 随根目录改名消失后全新重建，首次含 Phase 1/2 | 0 编译警告 ctest 绿；开发实例 ini 待重填 API Key；重出包待用户决策 |
+| 2026-11-30 18:40 | Agent_20261130172614 | 头部 / 快照(项目名称/packaging/build/命令/移交备忘⑦) / 历史任务(T-086) / 台账 / 全仓品牌 sweep（CMake/src/iss/scripts/tests/README，31 文件） / packaging 两文件 git mv / git remote 移除 | T-086 品牌改名 GoodyBox→GoodyBox：exe/iss/文案全套 + 数据身份 pin + 托管标记兼容 + prompt v3，提交 60b8e40 | 0 警告 ctest 85 槽全绿；实机 dsh 已装自启、patch 自动刷新 |
+| 2026-11-30 18:05 | Agent_20261130172614 | 头部 / 踩坑记录(P-082) / 台账 / DshDesktopSetupService(三修 a9d6ee6) / 本机(卸载 dsh+重建 build/Release+重启 GoodyBox) | 向导下载收尾误报三修；.part SHA-512 实证无损；dsh 卸载重装流程交用户向导走 | build 0 警告 ctest 85 槽全绿；AGENTS.md/schedule v2 已实机生效 |
+| 2026-11-30 17:50 | Agent_20261130172614 | 头部 / 快照(当前状态/测试数) / 历史任务(T-085) / 当前任务 / 台账 / DshProvision+domain_tests(Phase 2) | T-085 结算：Phase 2 月报滚动更新提交 dd4f816（prompt v2/版本化升级/基线同步） | build-check 0 警告 ctest 85 槽全绿 |
+| 2026-11-30 17:30 | Agent_20261130172614 | 头部 / 项目快照 / 历史任务(T-083/T-084) / 当前任务 / 踩坑记录(P-081) / 台账 / README / docs(design 计划七条修订) / requirements / .gitignore / src+tests(P1-1/P1-2/P1-3) | 计划评审（三路取证、七条意见、用户采纳）；T-083 免验收提交 ff6f490；Phase 1 全落地 31ff32c/8700898 + P1-4 文档同步 | build-check 旁路 0 警告 ctest 84 槽全绿；build/Release 待 dsh 关闭后重建 |
+| 2026-11-30 14:06 | Agent_20261128115200 | 头部 / 项目快照 / 历史任务(T-082) / 当前任务 / 台账 / 归档 ledger-arch(11-20 两行) / docs(optimization ledger) | T-082 结算：/optimize 10 批提交 f5c47de；在途块移出，遗留项（真机验证、待用户决策 10 项、后置批）留当前任务 | 合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
+| 2026-11-30 | Agent_20261128115200 | 全文（合并 v0.6.0 后重做压实）/ 头部 / 项目快照 / 当前任务 / 踩坑记录 / 台账 / 归档×4（header-updates-002、tasks-078、pits-062-071 新建，ledger-arch 追加）/ 细档 t078 / src+tests+README（/optimize 批 1-9，未提交） | 拉取 4d36426（T-079 + v0.6.0）并与本地 /optimize 改动合并：代码零重叠；handover.md 与 ledger-arch.md 以远端为基底重做归档压实（T-074 进度块 / T-078 条目 / P-062~P-071 / 头部栈 / ≤11-19 台账行原文剪切，ledger-arch 取并集）；快照按 v0.6.0 与 T-078 后现状刷新 | /optimize 批 1-9 代码改动仍未提交（src/tests/README 等 41 文件）；合并后重建 0 错误 0 编译警告，ctest 79 槽全绿 |
+| 2026-11-29 20:42 | Agent_20261129201800 | 头部 / 历史任务(T-080 相关坑) / 踩坑记录 / 台账 / 头部栈压实归档 | 「桌面闪退」取证：explorer 20:28:51 c0000409（强杀宿主后孤儿钩子 DLL 触发）；关联同日 19:23:10 dll_unloaded c0000005；P-080 入账，根修列 T-081 候修 | 当前 explorer(20160)+GoodyBox(25620) 新构建双稳定，新 DLL 已注入 |
+| 2026-11-29 20:35 | Agent_20261129201800 | 头部 / 快照 / 历史任务 / 踩坑记录 / 台账 / packaging(iss) / requirements / temp_scripts(release 脚本) | T-080：v0.6.0 发版（推送 T-079+bump+iss 摘 dsh 死链下载+Excludes 收口）；Release 462333183+资产 55.3MB；P-078/P-079 入账 | 构建 ctest 绿；releases/latest 验证 0.6.0；本机 GoodyBox 已重启 |
+| 2026-11-29 19:25 | Agent_20261129190500 | 头部 / 历史任务 / 踩坑记录 / 台账 / 细档 t079 / host(DesktopSurfaceHost) + hook(calendar_hook) + panel(CalendarPanel) / temp_scripts 取证脚本 | T-079：换显示器日历消失根修 4 处（看门狗 StopDock 舞步/槽矩形钳画布/DLL 源矩形钳位图/dpr 换算收敛）+P-076/P-077 入账 | 构建 ctest 全绿；重启复验段 2560×1600 槽矩形正确；运行中换屏回归待用户下次换屏 |
+| 2026-11-23 01:15 | Agent_20261122011419 | 头部 / 历史任务 / 台账 / src 全域（模块改名+退役+重写）/ tests / CMake×3 | T-078 M1：后台化改造+goody→dsh 全局改名（40 文件）；三链迁移实测 PASS | 构建 0 编译警告 ctest 全绿；0185bcf；M2 安装器编排待做 |
+| 2026-11-22 23:40 | Agent_20261122011419 | 头部 / 历史任务 / 台账 / core update(+Downloader) / ui dsh(+UpdateService) / app(Main+Goody) / DshWindow.h | T-077 自动更新：Release 自装+dsh npm 编排+24h 定期+弹窗确认 | 数据面自证 npm/GitHub 通；6493e6f |
+| 2026-11-22 23:00 | Agent_20261122011419 | 头部 / 台账 / ui dsh 两文件 | T-076b：dsh sidecar 看门狗（自动重启指数退避+dsh-runtime.log） | 端到端实证杀进程 10s 内复活；f3be7ea |
+| 2026-11-22 04:05 | Agent_20261122011419 | 头部 / 历史任务 / 归档 tasks-066-073 / 台账 / ui goody（GoodyBallFx 新建+Ball 重写）/ CMake(ui) | T-076 动效全量批：GoodyBallFx 系统新建 18 项动效+窗体 88+主时钟 30fps；存量压实（T-066~T-073 剪切归档） | 构建 0 编译警告 ctest 全绿；待目测 |
+| 2026-11-22 02:55 | Agent_20261122011419 | 头部 / 历史任务 / 台账 / renderer | T-075 目测收口：首帧负坐标修 bdadf4d + 「有记录」日期标识 2b6b582 | 构建 0 编译警告 ctest 全绿；用户目测通过 |
+| 2026-11-22 02:20 | Agent_20261122011419 | 头部 / 历史任务 / 台账 / ui calendar 五文件 / core CalendarLayout 两文件 | T-075：摘要入口改道日程编辑器（格内链接撤除+编辑器标题行直弹 notepad） | 构建 0 编译警告 ctest 全绿；3315cfe；未目测 |
+| 2026-11-22 01:15 | Agent_20261122011419 | 头部 / 当前任务 / 踩坑记录 / 台账 / docs(验收手册) / mcpserver 两文件 | T-074 收口冲刺：提交态复验+MCP 25 件冒烟 13/13+截图历史 6/6+安装器走查；双缺陷修复（ocr_image 注册+box UAF）a6e2a59；P-074/P-075 入账；验收手册落 docs | 构建 0 编译警告 ctest 全绿；7 项真机验收待用户 |
+| 2026-11-22 01:55 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / packaging(iss) / scripts(pack) / pin / app(Box+CaptureHistory+Main) / mcpserver / CMake | T-074 M3：安装器联网装 dsh+截图历史层+收纳盒实时重载；ISCC 编译验证 | 构建 0 编译警告 ctest 54 绿；03ab228；全链路复验（mcp 子进程存活） |
+| 2026-11-22 01:05 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / mcpserver / app(Main+Watcher) / goody / settings / main / dsh-home AGENTS.md | T-074 M2.5：域工具 16 件（22 清单）+dirty 跨进程协议+心跳呼吸+单实例+日志撤离 | 构建 0 编译警告 ctest 54 绿；595aa07；打包决策点待用户 |
+| 2026-11-22 00:15 | Agent_20261121184000 | 头部 / 当前任务 / 踩坑记录 / 台账 / src(mcpserver) / CMake / tests / dsh-home 配置 | T-074 M2：MCP 服务器六工具+协议框架+dsh patch 注入+AGENTS.md 工作流+2 用例 | 构建 0 编译警告 ctest 54 绿；端到端实证（mcp 子进程存活）；P-073 入账 |
+| 2026-11-21 22:45 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / assistant+goody+settings+app 源码 / CMake / tests / dsh-home AGENTS.md | T-074 删除批：旧 Goody 域全量退役+domain_tests 手术+记忆迁移（空）+AGENTS.md 人格基线 | 构建 0 编译警告 ctest 52 用例全绿；bc9abb9+8270ab3 提交 |
+| 2026-11-21 21:40 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / settings 源码 / app 模块 / ui 源码 / CMake / 归档 | T-074 M1 融合批：DshWindow 常驻窗+GoodyModule 切路由+设置页收窄+WebView2Loader 部署；存量验收块 T-067~T-072 剪切归档；用户三拍板入账 | 构建 0 编译警告 ctest 99 绿；node 常驻实证待目测 |
+| 2026-11-21 21:10 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / scripts / tools / src(ui/dsh+dsh_poc) / CMake | T-074 M1：安装脚本两件+Node/dsh 落 tools+WebView2Host/DshRuntime/dsh_poc 落码+CMake gated 块；侧车冒烟出启动 URL 成功 | dsh_poc.exe 构建 0 编译警告已拉起待目测；interface 宏坑当场修 |
+| 2026-11-21 20:05 | Agent_20261121184000 | 头部 / 历史任务 / 当前任务 / 台账 / 需求单 / 设计文档 | T-074 M0：dsh 全量盘点（子代理重下载）+sidecar 定案+三文档落盘；T-073 入历史（UI 否决，行为修复保留） | npm/Node/WebView2 渠道全验证；M1 待开工 |
+| 2026-11-21 18:50 | Agent_20261121184000 | 头部 / 当前任务 / 台账 / ui(settings+goody) 源码 | T-073：界面美化精修（设置导航指示条/标题层次/留白 + Goody IME Enter 守卫/空态欢迎卡/行高 150%/消息间距/composer 焦点描边/细滚动条/过程行光环） | 构建 0 编译警告 ctest 99 绿；未提交待目测 |
+| 2026-11-21 01:35 | Agent_20261120005535 | 当前任务 / calendar 源码 / 台账 | T-072：日程编辑器撤工具条/页脚+窗高收缩+弹出位置格心居中（f4f0f4f，用户两截图批注） | 构建 0 警告 ctest 99 绿；新版已拉起待目测 |
+

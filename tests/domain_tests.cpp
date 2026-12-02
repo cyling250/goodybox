@@ -600,7 +600,8 @@ private slots:
                  QDir(base + QStringLiteral("/GoodyBox/calendar")).absolutePath());
         QCOMPARE(Paths::boxDir(),
                  QDir::fromNativeSeparators(base) + QStringLiteral("/GoodyBox/box"));
-        QCOMPARE(Paths::dshHome(), QDir::home().filePath(QStringLiteral(".dsh")));
+        QCOMPARE(Paths::dshHome(),
+                 QDir(base + QStringLiteral("/GoodyBox/dsh")).absolutePath());
 
         // 注入口：dataRoot 系跟随；单层 env 口径与 dsh 家不被牵连
         QTemporaryDir tmp;

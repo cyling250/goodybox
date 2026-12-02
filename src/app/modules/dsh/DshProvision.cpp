@@ -344,11 +344,11 @@ const QString kPatchHeader = QStringLiteral(
 // T-089 保活看门狗 60s 周期——快照量级与既有先例同源，不构成主线程红线问题）。
 // 实现体在匿名命名空间外（MSVC：成员函数禁止定义于无名命名空间，同前两函数）
 
-// 桌面端 host 家（shared profile runner 无 DSH_HOME 注入时用默认 ~/.dsh，
-// 即 Paths::dshHome()；P-073 口径：只认产品实际家）
-QString desktopPatchPath()
+// 网页 DSH（T-104 sidecar 宿主）patch：DSH_HOME=Paths::dshHome() 注入后，
+// CLI 按 $DSH_HOME/profiles/web 装载 profile，patch 即该目录 cordis.patch.yml
+QString webPatchPath()
 {
-    return Paths::dshHome() + QStringLiteral("/profiles/desktop/cordis.patch.yml");
+    return Paths::dshHome() + QStringLiteral("/profiles/web/cordis.patch.yml");
 }
 
 QString workspaceRegistryPath()
@@ -370,7 +370,8 @@ void ensureDefaultWorkspaceRegistered()
     const QString wsDir = CalendarSettings::dataDir() + QStringLiteral("/dsh-workspace");
     QDir().mkpath(wsDir);
     const QString canon = QDir(wsDir).canonicalPath();
-    if (canon.isEmpty() || DshProvision::dshDesktopRunning())
+    if (canon.isEmpty() || DshProvision::dshWebRunning()
+        || DshProvision::dshDesktopRunning())
         return;
 
     const QString registryPath = workspaceRegistryPath();
@@ -631,8 +632,9 @@ bool DshProvision::syncScheduledTasks(QJsonObject &doc, bool todoAutoManage,
 
 void DshProvision::ensureScheduledTasksOnDisk(bool todoAutoManage)
 {
-    if (DshProvision::dshDesktopRunning())
-        return; // 桌面端运行中：其内存注册表随后落盘会覆盖本次改写，下次再补
+    if (DshProvision::dshWebRunning() || DshProvision::dshDesktopRunning())
+        return; // DSH 宿主运行中（网页 sidecar 或桌面端）：其内存注册表随后
+                // 落盘会覆盖本次改写，下次再补
     const QString path = scheduleRegistryPath();
     const QString seededMarker =
         Paths::digestDir() + QStringLiteral("/dsh-schedule.seeded");
@@ -899,6 +901,72 @@ void DshProvision::shutdownOurDesktop(const QString &mcpServerPath)
 #endif
 }
 
+// ---- T-104 网页 DSH（sidecar 宿主；口径见头文件）----
+
+// tools/ 运行时定位：优先 <appDir>/tools（Phase 3 bundle 化后即命中），
+// 回退 <appDir>/../../tools（开发实例 build/Release 与 tools 同仓库层）
+static QString toolsRuntimePath(const QString &relative)
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    for (const QString &base : { appDir + QStringLiteral("/tools"),
+                                 appDir + QStringLiteral("/../../tools") }) {
+        const QString p = QDir::cleanPath(base + QLatin1Char('/') + relative);
+        if (QFileInfo::exists(p))
+            return p;
+    }
+    return QString();
+}
+
+QString DshProvision::webDshNodeExe()
+{
+    return toolsRuntimePath(QStringLiteral("/node/current/node.exe"));
+}
+
+QString DshProvision::webDshBinJs()
+{
+    return toolsRuntimePath(QStringLiteral(
+        "/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"));
+}
+
+// 我们 tools 树的 node sidecar 是否在跑（node.exe 快照 + 完整路径认亲——
+// 系统/其他应用的 node 一律不算，防误判在跑而跳过拉起）
+bool DshProvision::dshWebRunning()
+{
+#ifdef Q_OS_WIN
+    const QString node = webDshNodeExe();
+    return !node.isEmpty()
+           && !pidsOfImageAtPath(QStringLiteral("node.exe"), node).isEmpty();
+#else
+    return false;
+#endif
+}
+
+// 退出我们 tools 树的 sidecar 与其 mcp-server。node 无窗口无优雅通道，
+// taskkill 优雅段是空转 → 直接 /F（dsh 存储走 atomic-write，强杀安全）；
+// 先杀 sidecar（mcp-manager 母体，P-075：母体不杀 server 白杀）再收口
+// mcp-server 本体
+void DshProvision::shutdownOurWebDsh(const QString &mcpServerPath)
+{
+#ifdef Q_OS_WIN
+    auto killPids = [](const QVector<quint32> &pids) {
+        for (quint32 pid : pids) {
+            QProcess::startDetached(QStringLiteral("taskkill"),
+                                    { QStringLiteral("/PID"),
+                                      QString::number(pid),
+                                      QStringLiteral("/F") });
+        }
+    };
+    const QString node = webDshNodeExe();
+    if (!node.isEmpty())
+        killPids(pidsOfImageAtPath(QStringLiteral("node.exe"), node));
+    // 命令行引用我们 mcp-server 的 node 残留（自家复活母体，P-075）
+    killPids(pidsOfImageWithCmdline(QStringLiteral("node.exe"), mcpServerPath));
+    killPids(pidsOfImageAtPath(QStringLiteral("goodybox_mcp_server.exe"), mcpServerPath));
+#else
+    Q_UNUSED(mcpServerPath);
+#endif
+}
+
 // MCP patch 的 mcp-manager 条目文本（command 随当前 exe 形态生成）。
 // 全新写入与追加两条路径共用本函数，生成文本必须逐字符一致（批 6 去重）
 QString DshProvision::mcpPatchEntry(const QString &exePath)
@@ -1069,7 +1137,7 @@ void DshProvision::ensureDesktopIntegration()
     //    当前 exe 形态更新：开发树 build/Release vs 安装形态 {app}）
     const QString exe = QCoreApplication::applicationDirPath()
                         + QStringLiteral("/goodybox_mcp_server.exe");
-    const QString patchPath = desktopPatchPath();
+    const QString patchPath = webPatchPath();
     QDir().mkpath(QFileInfo(patchPath).absolutePath());
     QFile patchFile(patchPath);
     const QString entryHeader = QStringLiteral("- id: mcp-manager");

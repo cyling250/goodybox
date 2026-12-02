@@ -8,16 +8,18 @@
 namespace goodybox {
 
 // ============================================================
-// DshProvision：dsh 桌面端集成预置（P1-2 自 DshModule 拆出，D2 收口）。
+// DshProvision：dsh 集成预置（P1-2 自 DshModule 拆出，D2 收口）。
 // 只做幂等预置与数据迁移，不含任何 UI/服务接线：
-//   patch    ~/.dsh/profiles/desktop/cordis.patch.yml 的 mcp-manager 条目
-//   人格     ~/.dsh/AGENTS.md 托管基线（含「由 GoodyBox 维护」标记 = 可刷新；
-//            T-101 起不再保留旧品牌标记兼容）
-//   工作区   ~/.dsh/storages/workspace.json 空表注入默认工作区（T-083）
-//   调度     ~/.dsh/storages/schedule.json 空表注入日报 cron 任务（T-083）
+//   patch    $DSH_HOME/profiles/web/cordis.patch.yml 的 mcp-manager 条目
+//            （T-104 起宿主为网页 DSH sidecar；DSH_HOME=Paths::dshHome()
+//            托管家单层口径，旧 ~/.dsh 桌面端家已随 T-104 退役）
+//   人格     $DSH_HOME/AGENTS.md 托管基线（含「由 GoodyBox 维护」标记 =
+//            可刷新；T-101 起不再保留旧品牌标记兼容）
+//   工作区   $DSH_HOME/storages/workspace.json 空表注入默认工作区（T-083）
+//   调度     $DSH_HOME/storages/schedule.json 空表注入日报 cron 任务（T-083）
 //   迁移     旧 goody 数据目录改名、旧 sidecar 家 AGENTS.md 迁移链
 // 幂等语义：用户已有/已改造不覆盖；坏档不碰（交官方自愈）；种过留标记
-// 不复活；桌面端运行中跳过（其内存注册表随后落盘会覆盖本次改写）。
+// 不复活；DSH 宿主进程运行中跳过（其内存注册表随后落盘会覆盖本次改写）。
 //
 // JSON 构造抽为纯函数（P1-3）：uuid/时间戳/工作区目录由参数注入，
 // domain_tests 直测「空表注入/已有不覆盖/坏档不碰」；模板文本唯一归属
@@ -116,6 +118,21 @@ public:
     // 供 DshModule::shutdown 在应用退出路径调用（保活定时器已停，退出后
     // 不会有任何机制复活桌面端）
     static void shutdownOurDesktop(const QString &mcpServerPath);
+
+    // ---- T-104 网页 DSH（sidecar 宿主；桌面端形态退役后的执行宿主）----
+
+    // 网页 DSH 运行时定位（dev 口径：tools/ 与 build/ 同仓库层，优先
+    // <appDir>/tools 回退 <appDir>/../../tools；Phase 3 bundle 化后前者即命中）。
+    // 未部署返回空串（看门狗静默跳过，不弹任何向导）
+    static QString webDshNodeExe(); // tools/node/current/node.exe
+    static QString webDshBinJs();   // tools/dsh/.../dsh/lib/bin.js
+    // 我们 tools 树的 node sidecar 是否在跑（tlhelp32 快照 + node.exe 完整
+    // 路径认亲——系统其他 node 一律不算）
+    static bool dshWebRunning();
+    // 退出我们 tools 树的 sidecar 与其 mcp-server：node 无窗口无优雅通道，
+    // 直接 /F（dsh 存储走 atomic-write，断电安全）；随后按 P-075 镜像收口
+    // mcp-server。供 DshModule::shutdown 连退调用
+    static void shutdownOurWebDsh(const QString &mcpServerPath);
 
     // ---- 模板常量出口（D4：全部模板收进本类，禁再散布）----
 

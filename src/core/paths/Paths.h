@@ -36,7 +36,8 @@ public:
     static QString calendarDir(); // %LOCALAPPDATA%/GoodyBox/calendar
     static QString boxDir();      // %LOCALAPPDATA%/GoodyBox/box
 
-    // dsh 官方桌面端家（P-073 口径：只认产品实际家 ~/.dsh）
+    // dsh 托管家（T-104 单层 env 口径：网页 DSH sidecar 以 DSH_HOME 注入；
+    // profiles/storages/sessions 全在管家管理范围内，与用户个人 DSH 家隔离）
     static QString dshHome();
 
     // 单测注入：替换 dataRoot 系根（空串 = 恢复默认）

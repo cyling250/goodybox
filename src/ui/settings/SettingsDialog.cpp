@@ -220,7 +220,7 @@ void SettingsDialog::commitSettings()
     CalendarSettings cal = CalendarSettings::load();
     cal.showLunar = m_calLunarSwitch->isChecked();
     cal.showWeekNumbers = m_calWeekNumSwitch->isChecked();
-    cal.showEvents = m_calEventsSwitch->isChecked();
+    cal.showEvents = m_calEventsSwitch->isChecked();
     cal.showGuide = m_calGuideSwitch->isChecked();
     cal.hidden = !m_calListSwitch->isChecked();
     cal.fontScale = m_calFontSpin->value();
@@ -299,7 +299,7 @@ const HotkeySpec kHotkeySpecs[] = {
      [](quint32 vk, quint32 mods) {
          Settings::instance().setSelectionTranslateHotKey(vk, mods);
      }},
-    {"dsh", "唤起 DeepSeek 桌面端", "启动或前置 DeepSeek Harness", 0x47, 0x0002, // Ctrl+G
+    {"dsh", "唤起 DeepSeek Harness", "打开网页版 DeepSeek Harness", 0x47, 0x0002, // Ctrl+G
      [] { return Settings::instance().dshHotKeyVk(); },
      [] { return Settings::instance().dshHotKeyModifiers(); },
      [](quint32 vk, quint32 mods) { Settings::instance().setDshHotKey(vk, mods); }},
@@ -443,7 +443,7 @@ QWidget *SettingsDialog::buildHotkeysPage()
     // 恢复默认：五键回出厂组合（个别被占用失败者就地报错并保留现值）
     auto *resetCard = new SettingCard(
         QStringLiteral("恢复默认键位"),
-        QStringLiteral("F1 截图 · F3 贴图 · Ctrl+T 划词 · Ctrl+G 桌面端 · Ctrl+Q 秒搜"),
+        QStringLiteral("F1 截图 · F3 贴图 · Ctrl+T 划词 · Ctrl+G Harness · Ctrl+Q 秒搜"),
         page);
     auto *resetBtn = new QPushButton(QStringLiteral("恢复默认"), resetCard);
     connect(resetBtn, &QPushButton::clicked, page, [this] {
@@ -794,9 +794,9 @@ QWidget *SettingsDialog::buildGoodyPage()
     auto *openGroup = new SettingCardGroup(QStringLiteral("对话窗"), page);
     lay->addWidget(openGroup);
     auto *openCard = new SettingCard(
-        QStringLiteral("打开 DeepSeek Harness"),
-        QStringLiteral("呼出方式：Ctrl+G，或点右侧按钮。"
-                       "模型与权限等在管家的设置页内配置"), page);
+        QStringLiteral("打开 DeepSeek Harness（网页版）"),
+        QStringLiteral("呼出方式：Ctrl+G，或点右侧按钮——默认浏览器打开"
+                       "带令牌的本机页面；模型与权限等在管家页面内配置"), page);
     auto *openBtn = new QPushButton(QStringLiteral("打开"), openCard);
     connect(openBtn, &QPushButton::clicked, this, [this] {
         if (m_services && m_services->dshOpenChat)
@@ -825,14 +825,15 @@ QWidget *SettingsDialog::buildGoodyPage()
     todoCard->setTrailingWidget(m_dshTodoSwitch);
     autoGroup->addCard(todoCard);
 
-    // 桌面端保活（T-089 批注，用户拍板"随启动拉起+看门狗"）：三条托管定时
-    // 任务的执行宿主是桌面端——保活是它们的可靠性前提。同样自有持久化路径
+    // DSH 保活（T-089 批注，用户拍板"随启动拉起+看门狗"；T-104 宿主换网页版）：
+    // 三条托管定时任务的执行宿主是 DSH 进程——保活是它们的可靠性前提。
+    // 同样自有持久化路径
     auto *keepCard = new SettingCard(
-        QStringLiteral("桌面端随 GoodyBox 常驻"),
-        QStringLiteral("GoodyBox 启动时后台拉起 DeepSeek Harness 桌面端，"
-                       "之后每分钟检查一次、不在就自动拉回——记录归纳/月报探查/"
-                       "待办自动管理等定时任务只在桌面端运行时执行，"
-                       "关闭本开关后需要手动开桌面端"), page);
+        QStringLiteral("DSH 随 GoodyBox 常驻"),
+        QStringLiteral("GoodyBox 启动时后台拉起 DeepSeek Harness 网页版"
+                       "（本机 sidecar），之后每分钟检查一次、不在就自动拉回——"
+                       "记录归纳/月报探查/待办自动管理等定时任务只在 "
+                       "DSH 运行时执行，关闭本开关后需要手动唤起"), page);
     m_dshKeepAliveSwitch = new ToggleSwitch(keepCard);
     m_dshKeepAliveSwitch->setChecked(Settings::instance().dshDesktopKeepAlive());
     connect(m_dshKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
