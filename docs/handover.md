@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 02:5x（T-104 ✅——DSH 网页版形态：桌面端退役改 tools/dsh sidecar+浏览器，托管家 %LOCALAPPDATA%/GoodyBox/dsh 单层纳管，双层根因排障 junction 悬空+会话旧身份戳，实测全图激活投递冲出；终版接力已自动完成重链拉起+删 ~/.dsh；build-check 0 警 ctest 全绿 commit d640460） · Agent_20261202014500；并行会话撞号结算（本地）：/optimize 运行 #2=T-105（八批，7e6fc52）、运行 #3=T-106（四批，1555546），坑 P-101/P-102——116 用例全绿；T-104 网页版+会话清隐与 T-106 优化均待托盘退出重链 · 本地 Agent_20261202002700
+> 最后更新：2026-12-02 02:5x（T-104 ✅——DSH 网页版形态：桌面端退役改 tools/dsh sidecar+浏览器，托管家 %LOCALAPPDATA%/GoodyBox/dsh 单层纳管，双层根因排障 junction 悬空+会话旧身份戳，实测全图激活投递冲出；终版接力已自动完成重链拉起+删 ~/.dsh；build-check 0 警 ctest 全绿 commit d640460） · Agent_20261202014500；并行会话撞号结算（本地）：/optimize 运行 #2=T-105（八批，7e6fc52）、运行 #3=T-106（四批，1555546），坑 P-101/P-102——116 用例全绿；T-104 网页版+会话清隐与 T-106 优化均待托盘退出重链 · 本地 Agent_20261202002700；12:20 例行拉起（本地=远程最新，exe 未重建）Agent_20261202122000
 
 ## 项目快照
 
@@ -61,7 +61,7 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（11:39 重链拉起 PID 14364，生产树 ctest 116 绿；重链时 tray 退出干净，relay_t104b 先行的 node 链由 DshModule 孤儿接管，mcp_server 转按需拉起）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:20 例行拉起 PID 32480——11:39 实例已亡后重启，exe 仍为 4c47d13 产物未重建、生产树 ctest 116 绿；sidecar 由 DshModule 自动拉起 PID 11232，12:22:53 完成 3080 冷绑定约 2.5 分钟；mcp_server 转按需拉起）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
 
@@ -407,6 +407,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 12:2x | Agent_20261202122000 | 快照(当前状态 build 句) / 台账 / 本机(例行拉起 PID 32480+sidecar PID 11232) | 例行重启：fetch 确认本地=远程最新（2c2e96c 纯文档），exe 未重建直接 PowerShell 拉起；sidecar 由 DshModule 自动接管，3080 冷绑定约 2.5 分钟就绪（旧启动日志 11:15 的 EADDRINUSE 为 relay_t104b 时代旧事，勿误读） | 3080 监听验证；mcp_server 按需拉起（新形态口径） |
 | 2026-12-02 11:39 | Agent_20261202002700 | 快照(当前状态 build 句) / 当前任务(真机块头更新) / 台账 / 本机(build/Release 重链 4c47d13 合并产物+PowerShell 拉起 PID 14364) | 终态重链：网页版 DSH+会话清隐+T-106 运行 #3 全部编入，用户托盘退出触发；relay_t104b 先行的 node 链由 DshModule 孤儿接管，mcp_server 转按需拉起（新形态口径） | 生产树 ctest 116 全绿；剩余交互验证交用户 |
 | 2026-12-02 04:0x | Agent_20261202002700 | 头部 / 历史任务(T-106/T-105 并入) / 当前任务(真机块并入) / 踩坑记录(P-101/P-102 并入，第二轮让号) / 台账 / 归档(删本地 pits-072-091.md) / git(合并 origin/master 65f6d88+e9796f4) | 撞号结算（两轮）：远端已用 T-104/P-097~P-099，本地让号（运行#2→T-105、运行#3→T-106、坑→P-101/P-102，原号留在提交信息）；DshModule 清隐+网页版与本地优化双方意图全保留；远端贴歪的台账行归位 | 合并后全量构建+ctest 复验 116 绿 |
 | 2026-12-02 05:5x | Agent_20261202014500 | 历史(T-104 追加) / 当前任务(清隐接力挂起) / 踩坑记录(P-099) / 台账 / src(DshModule prunePreviousRunSessions+网关协议) / git(01be68e 提交推送) / 本机(积压 18 会话 gateway 归档 18/18 + relay_t104b 布防) | T-104 追加：会话清隐（产品侧每拍归档上一轮投递会话，网关协议实测破译） | build-check 0 警 ctest 全绿 |
