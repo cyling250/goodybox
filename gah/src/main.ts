@@ -13,6 +13,7 @@ import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
+import { McpManager } from "./mcp/client.ts";
 import { buildSystemPrompt } from "./prompt/prompt.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
 import { WakeInbox } from "./session/inbox.ts";
@@ -64,7 +65,29 @@ async function main(): Promise<void> {
     apiKey,
     model: config.provider.model,
   });
-  const loop = new AgentLoop(provider, [createFsTool(home)], {
+
+  // 工具面：内置 fs 围栏工具 + MCP 域工具（越界能力唯一通道，蓝图 §1）。
+  // server 路径三级解析：config.mcp.command → GAH_MCP_SERVER（GoodyBox 注入
+  // exe 同目录口径）→ 缺省不接入（启动日志明示）
+  const tools = [createFsTool(home)];
+  const mcpCommand = config.mcp.command || process.env.GAH_MCP_SERVER || "";
+  let mcpManager: McpManager | null = null;
+  if (mcpCommand) {
+    mcpManager = new McpManager({ command: mcpCommand });
+    try {
+      const mcpTools = await mcpManager.start();
+      tools.push(...mcpTools);
+      console.log(`gah mcp: ${mcpTools.length} 件域工具已接入（${mcpCommand}）`);
+    } catch (err) {
+      console.error(`gah mcp: 域工具接入失败（仅内置工具可用）：${String(err)}`);
+      await mcpManager.close().catch(() => {});
+      mcpManager = null;
+    }
+  } else {
+    console.error("gah mcp: 未配置 MCP server（GAH_MCP_SERVER / config.mcp.command）——仅内置工具可用");
+  }
+
+  const loop = new AgentLoop(provider, tools, {
     maxTurns: config.maxTurns,
     turnTimeoutMs: config.turnTimeoutMs,
     onEvent: (e) => feed.publish(e.type, e.runId, e.data),
@@ -125,6 +148,7 @@ async function main(): Promise<void> {
     } catch {
       // 已被并发收口
     }
+    void mcpManager?.close().catch(() => {});
     void gateway.close().finally(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);

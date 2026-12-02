@@ -236,6 +236,12 @@ void GahModule::ensureGah()
     m_gah->setWorkingDirectory(root);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GAH_HOME"), Paths::gahHome());
+    // MCP 域工具桥：goodybox_mcp_server.exe 与本 exe 同目录（打包位与开发
+    // 树口径一致——build/Release 含该产物）；GAH 侧三级解析的权威来源
+    const QString mcpServer = QCoreApplication::applicationDirPath()
+                              + QStringLiteral("/goodybox_mcp_server.exe");
+    if (QFileInfo::exists(mcpServer))
+        env.insert(QStringLiteral("GAH_MCP_SERVER"), mcpServer);
     // 凭据注入（蓝图 §4：经环境变量，不落 GAH 盘）：M0 复用翻译 key，
     // 按预设环境名双注入（DEEPSEEK/GLM），provider 按 config.json 的
     // apiKeyEnv 取用；独立 key 设置随 M3 落地

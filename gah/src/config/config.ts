@@ -15,12 +15,20 @@ export interface ProviderConfig {
   contextTokens: number;
 }
 
+export interface McpConfig {
+  /** goodybox_mcp_server 绝对路径；缺省依次取 GAH_MCP_SERVER 环境变量、
+   *  都没有则 MCP 不接入（仅内置工具），启动日志明示 */
+  command?: string;
+  args?: string[];
+}
+
 export interface GahConfig {
   /** 网关端口；0 = 临时端口（默认，免与 DSH 等冲突，地址走 stdout 捕获） */
   gatewayPort: number;
   maxTurns: number;
   turnTimeoutMs: number;
   provider: ProviderConfig;
+  mcp: McpConfig;
 }
 
 function defaultConfig(): GahConfig {
@@ -36,6 +44,7 @@ function defaultConfig(): GahConfig {
       apiKeyEnv: preset.apiKeyEnv,
       contextTokens: preset.contextTokens,
     },
+    mcp: {},
   };
 }
 
@@ -54,6 +63,9 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   if (overrides.provider) {
     // provider 级浅合并：给什么补什么，预设兜底
     Object.assign(config.provider, overrides.provider);
+  }
+  if (overrides.mcp) {
+    Object.assign(config.mcp, overrides.mcp);
   }
   return config;
 }
