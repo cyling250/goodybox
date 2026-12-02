@@ -38,20 +38,32 @@ export function createFsTool(rootDir: string): Tool {
     name: "fs",
     description:
       "工作区文件工具（根目录围栏，路径相对工作区根）。动作：" +
-      "read_file 读文本文件 / write_file 写文本文件（自动建父目录）/ list_dir 列目录。",
+      "read_file 读文本文件 / write_file 写文本文件（自动建父目录）/ " +
+      "list_dir 列目录 / str_replace 精确串替换（old 全部出现处替换为 new）。",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["read_file", "write_file", "list_dir"] },
+        action: {
+          type: "string",
+          enum: ["read_file", "write_file", "list_dir", "str_replace"],
+        },
         path: { type: "string", description: "相对工作区根的路径" },
         content: { type: "string", description: "write_file 的文本内容" },
+        old: { type: "string", description: "str_replace 的被替换串" },
+        new: { type: "string", description: "str_replace 的替换串" },
       },
       required: ["action", "path"],
     },
   };
 
   async function execute(argsText: string): Promise<string> {
-    let args: { action?: string; path?: string; content?: string };
+    let args: {
+      action?: string;
+      path?: string;
+      content?: string;
+      old?: string;
+      new?: string;
+    };
     try {
       args = JSON.parse(argsText) as typeof args;
     } catch {
@@ -95,6 +107,21 @@ export function createFsTool(rootDir: string): Tool {
         }
         const lines = entries.map((e) => (e.isDirectory() ? "d " : "  ") + e.name);
         return lines.length > 0 ? lines.join("\n") : "（空目录）";
+      }
+      case "str_replace": {
+        const oldStr = typeof args.old === "string" ? args.old : "";
+        const newStr = typeof args.new === "string" ? args.new : "";
+        if (!oldStr) return "错误：str_replace 需要 old（被替换串）";
+        let before: string;
+        try {
+          before = await fs.readFile(abs, "utf8");
+        } catch {
+          return `错误：文件不存在或不可读：${args.path}`;
+        }
+        const count = before.split(oldStr).length - 1;
+        if (count === 0) return `错误：old 未出现在 ${args.path} 中`;
+        await fs.writeFile(abs, before.split(oldStr).join(newStr), "utf8");
+        return `已替换 ${count} 处 → ${args.path}`;
       }
       default:
         return `错误：未知动作 ${args.action}`;

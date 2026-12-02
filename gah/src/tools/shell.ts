@@ -1,0 +1,112 @@
+// ============================================================
+// 内置工具：shell —— 工作区内命令执行。
+// 蓝图写 bash+jobs；Windows 现实=v1 用 ComSpec（cmd /c），GAH_SHELL 可指
+// bash；后台 jobs 管理随 M2+（先保证前台命令+超时+输出上限）。围栏口径：
+// cwd=工作区根（工具层软围栏，越界命令靠提示词禁令+审批权威兜底——蓝图
+// §7.3 如实标注非 OS 级强制）。
+// ============================================================
+
+import { spawn } from "node:child_process";
+import path from "node:path";
+import type { Tool } from "../loop/loop.ts";
+import type { ToolSpec } from "../provider/types.ts";
+
+const OUTPUT_CAP = 32 * 1024;
+const DEFAULT_TIMEOUT_MS = 60_000;
+const MAX_TIMEOUT_MS = 300_000;
+
+/** 解码子进程输出：UTF-8 优先，替换符占比高（GBK 控制台）回退 GBK */
+function decodeOutput(buf: Buffer): string {
+  const utf8 = buf.toString("utf8");
+  const bad = (utf8.match(/\uFFFD/g) ?? []).length;
+  if (bad > 0 && bad / Math.max(utf8.length, 1) > 0.05) {
+    try {
+      return new TextDecoder("gbk").decode(buf);
+    } catch {
+      return utf8;
+    }
+  }
+  return utf8;
+}
+
+export function createShellTool(rootDir: string): Tool {
+  const spec: ToolSpec = {
+    name: "shell",
+    description:
+      "在工作区根目录执行 shell 命令（Windows=cmd /c，GAH_SHELL 指定则用它）。" +
+      "返回退出码与标准输出/错误（合并，上限 32KB）；默认超时 60s（上限 300s）。",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "要执行的命令行" },
+        timeoutMs: { type: "number", description: "可选，超时毫秒（≤300000）" },
+      },
+      required: ["command"],
+    },
+  };
+
+  async function execute(argsText: string): Promise<string> {
+    let args: { command?: string; timeoutMs?: number };
+    try {
+      args = JSON.parse(argsText) as typeof args;
+    } catch {
+      return "错误：入参不是合法 JSON";
+    }
+    if (!args.command || !args.command.trim()) return "错误：缺少 command";
+    const timeoutMs = Math.min(
+      Math.max(Number(args.timeoutMs) || DEFAULT_TIMEOUT_MS, 1000),
+      MAX_TIMEOUT_MS,
+    );
+
+    const isWin = process.platform === "win32";
+    const shellOverride = process.env.GAH_SHELL;
+    const command = shellOverride
+      ? { file: shellOverride, args: ["-c", args.command] }
+      : isWin
+        ? { file: process.env.ComSpec ?? "cmd.exe", args: ["/c", args.command] }
+        : { file: "/bin/sh", args: ["-c", args.command] };
+
+    return new Promise<string>((resolve) => {
+      const child = spawn(command.file, command.args, {
+        cwd: path.resolve(rootDir),
+        windowsHide: true,
+      });
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let done = false;
+      const collect = (c: Buffer) => {
+        size += c.length;
+        if (size <= OUTPUT_CAP * 2) chunks.push(c); // 硬上限翻倍防失控
+      };
+      child.stdout.on("data", collect);
+      child.stderr.on("data", collect);
+
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        child.kill("SIGKILL");
+        resolve(`错误：命令超时（${timeoutMs}ms）已终止\n${decodeOutput(Buffer.concat(chunks)).slice(0, OUTPUT_CAP)}`);
+      }, timeoutMs);
+
+      child.on("error", (err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(`错误：无法启动命令：${String(err)}`);
+      });
+      child.on("close", (code) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        const output = decodeOutput(Buffer.concat(chunks));
+        const capped =
+          output.length > OUTPUT_CAP
+            ? output.slice(0, OUTPUT_CAP) + "\n…[已截断]"
+            : output;
+        resolve(`退出码 ${code ?? "无"}\n${capped}`);
+      });
+    });
+  }
+
+  return { spec, execute };
+}

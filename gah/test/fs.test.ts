@@ -75,4 +75,29 @@ describe("fs 工具 execute", () => {
       await tool.execute(JSON.stringify({ action: "write_file", path: "../evil.txt", content: "x" })),
     ).toContain("越界");
   });
+
+  it("str_replace 全部出现处替换并计数；未出现报错", async () => {
+    const root = await tmpRoot();
+    const tool = createFsTool(root);
+    await tool.execute(
+      JSON.stringify({
+        action: "write_file",
+        path: "doc.md",
+        content: "剪力墙A 剪力墙B 普通墙",
+      }),
+    );
+    const out = await tool.execute(
+      JSON.stringify({ action: "str_replace", path: "doc.md", old: "剪力墙", new: "框架柱" }),
+    );
+    expect(out).toContain("已替换 2 处");
+    const read = await tool.execute(JSON.stringify({ action: "read_file", path: "doc.md" }));
+    expect(read).toBe("框架柱A 框架柱B 普通墙");
+    const missing = await tool.execute(
+      JSON.stringify({ action: "str_replace", path: "doc.md", old: "不存在串", new: "x" }),
+    );
+    expect(missing).toContain("未出现");
+    expect(
+      await tool.execute(JSON.stringify({ action: "str_replace", path: "doc.md", old: "", new: "x" })),
+    ).toContain("需要 old");
+  });
 });

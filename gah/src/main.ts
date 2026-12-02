@@ -9,11 +9,14 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { ApprovalGate, withApproval } from "./approval/policy.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
+import { createGrepTool } from "./tools/grep.ts";
+import { createShellTool } from "./tools/shell.ts";
 import { buildSystemPrompt } from "./prompt/prompt.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
 import { WakeInbox } from "./session/inbox.ts";
@@ -66,17 +69,21 @@ async function main(): Promise<void> {
     model: config.provider.model,
   });
 
-  // 工具面：内置 fs 围栏工具 + MCP 域工具（越界能力唯一通道，蓝图 §1）。
+  // 工具面：内置围栏三件（fs/grep/shell）+ MCP 域工具（越界能力唯一通道，
+  // 蓝图 §1），全部过审批闸（M1 规则引擎：白名单放行，卡片应答 M2 接入）。
   // server 路径三级解析：config.mcp.command → GAH_MCP_SERVER（GoodyBox 注入
   // exe 同目录口径）→ 缺省不接入（启动日志明示）
-  const tools = [createFsTool(home)];
+  const approvalGate = new ApprovalGate();
+  const tools = [createFsTool(home), createGrepTool(home), createShellTool(home)].map(
+    (t) => withApproval(t, approvalGate),
+  );
   const mcpCommand = config.mcp.command || process.env.GAH_MCP_SERVER || "";
   let mcpManager: McpManager | null = null;
   if (mcpCommand) {
     mcpManager = new McpManager({ command: mcpCommand });
     try {
       const mcpTools = await mcpManager.start();
-      tools.push(...mcpTools);
+      tools.push(...mcpTools.map((t) => withApproval(t, approvalGate)));
       console.log(`gah mcp: ${mcpTools.length} 件域工具已接入（${mcpCommand}）`);
     } catch (err) {
       console.error(`gah mcp: 域工具接入失败（仅内置工具可用）：${String(err)}`);
