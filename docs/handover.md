@@ -1,14 +1,14 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-02 16:4x（T-108 M0+M1+M2 全绿收官——M2 三段：三原语内核（chat 分集/task 状态机/question 挂起回注+schedule_wake 延迟投递）/三视图单页/GoodyBox 收件表发件箱换接+手动指令卡+死信角标+三视图打开入口，vitest 61 绿+domain_tests 120 绿；验收全链实证：收件表事件→排空→agent 自排 schedule_wake→节拍器投递→提醒落账→outbox 气泡+sent 台账；生产树运行中） · Agent_20261202122000
+> 最后更新：2026-12-02 17:0x（**T-108 GAH 全里程碑收官**：M3 三件套接管+DSH 退役（commit 7fc4005）——定时器权威回归 GoodyBox、DshModule/DshProvision/ui_dsh 全链摘除、README GAH 化；真机验证：三单 3/3 done（监控关→按纪律空转）、DSH 清场零残留、perf 基线 361ms/969MB（秒搜索引常驻）；vitest 61 绿 + domain_tests 114 绿；**DSH 退役生效，GAH 进入真机一周观察期（A1/A2 待窗口）**） · Agent_20261202122000
 
 ## 项目快照
 
 > 维护智能体：Agent_20261116165900
 
 - **项目名称**：GoodyBox（T-086 定名；前身线：MySnipaste → Snipaste → GoodyBox；T-101 全库与数据身份统一洗名）
-- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ dsh 后台服务（T-074/T-078：Ctrl+G 唤起 + MCP sidecar + 官方桌面端编排）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
+- **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ GAH 自研智能体管家（T-108：always-on 侧车 + 三视图 + MCP 31 件域工具）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
 - **当前版本**：0.6.0。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`
 - **技术栈**：
@@ -26,7 +26,7 @@
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
   - 翻译流程：`Translator`（大模型 API，提示词=基础指令+领域/术语表；CaptureWindow 内嵌一例服务截图翻译，SelectionTranslateModule 内一例服务划词卡片，各自单消费者）→ OcrPanel（截图翻译）或 `TranslateCard`（划词翻译卡片，全局仅一张）；`SelectionTranslator` 负责模拟 Ctrl+C 抓取选中文本；目标语言在两处入口共享并持久化（`translate/targetLang`），切换即记忆；源语言不记忆，每次新任务重置为自动检测；语言显示名↔代码映射统一在 `core/translation/Languages.h`
-  - dsh 流程（T-074 起；**T-104 网页版形态**，桌面端形态退役、旧 Goody 助手域已整体退役）：DshModule 后台服务——Ctrl+G 热键（T-087 固定常量）/设置页按钮唤起**网页版 DSH**（tools/dsh CLI `bin.js web`，DSH_HOME=托管家注入，QProcess 持有捕获带 token 本机地址→默认浏览器打开）+ MCP sidecar（goodybox_mcp_server 30 件工具（T-088 起）：活动数据/日报月报/**代办**/收纳盒/截图历史/翻译/系统设置，经 profiles/web patch 挂进 sidecar）+ 预置链 P1-2 拆至 `DshProvision`：patch/AGENTS.md/数据迁移/工作区/**调度三件套（T-089：记录每小时/月报探查每天 4:00/待办自动管理每小时·设置开关）**五链幂等；60s 看门狗静默补拉（T-089 沿袭）+ 连退 shutdownOurWebDsh（T-093 契约沿袭）；悬浮球三件与心跳消费已退役（T-087），mcp.heartbeat 写入保留（协议身份）
+  - GAH 流程（T-108，M3 起 DSH 已退役）：GahModule 宿主——系统 node（≥24）拉起 gah/ 侧车（GAH_HOME=%LOCALAPPDATA%/GoodyBox/gah 独立家），stdout 捕获「gah gateway: <url>?token=」行，60s 看门狗+pidfile 孤儿收口；**凭据经环境变量注入不落盘**（DEEPSEEK/GLM 双名同值=translate/apiKey，用户决议同源）；**Ctrl+G 唤起三视图**（对话/动态/任务，浏览器），Ctrl+Alt+G 手动指令卡派活；agent 收件表（%LOCALAPPDATA%/GoodyBox/agent/inbox.json）60s 排空批≤4 投网关 /wake，失败退避 1m/5m/15m 三次进死信→托盘角标（D3）；发件箱 watcher（gah outbox/→防抖→安静时段+日上限节流→托盘气泡→sent/ 台账）；**三件套 GoodyBox 定时器接管**（每小时记录归纳/每日月报探查/每小时待办管理，判定纯函数agentharness::dueScheduledTasks，lastFired 持久 bookmarks 防重跑，prompt 模板唯一归属 AgentInboxModule常量区）；agent 经 goodybox_mcp_server（GAH 拉起，31 件域工具）写 digest 约定路径，桌面日历消费链不变；DSH 残留进程启动 5s 后台 sweep 清场（@deepseek-ai 标记认亲）
   - 标注数据模型与渲染在 `core/annotation`（AnnotationCanvas / AnnotationItem / AnnotationPainter），UI 工具在 `ui/capture/tools`（ToolBase + ToolFactory + 各工具类）
 - **目录含义**：
   - `src/main.cpp` — 程序入口
@@ -66,6 +66,12 @@
 - **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:59:11 relay_t104c 真重链拉起 PID 25824——exe 12:59:04 二进制特征扫描证实会话清隐编入，生产树 ctest Passed；清隐实测生效：每拍 4 个，13:0x 旧投递轮次全部出清、workspace 仅剩本轮 3 个受保护会话；sidecar 孤儿接管 3080 已监听，mcp_server 按需拉起；**12:20 曾误拉 02:29 旧 exe 并抢锁致 t104b LNK1104，见 P-103**）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
+## 历史任务
+
+### T-108 GAH 自研智能体全里程碑（M0~M3 一日四段落地，DSH 退役）
+- **执行智能体**：Agent_20261202122000
+- **结果**：✅ 蓝图 §6 四里程碑全部落地（M0 a6e7575+3b7b260 / M1 ef76d45·3d69c84·4c35261·8c84b5f / M2 84f0bc5·93e06f2·6cc7807·0307701 / M3 2fe432e·7fc4005）；vitest 61 绿 + domain_tests 114 绿；真机验证：M0 演示、M1 真调域工具、M2 收件表→自排延迟唤醒→outbox 全链、M3 三件套 3/3 done+DSH 清场零残留；**DSH 全链退役**（DshModule/DshProvision/ui_dsh 摘除，tools/dsh 数据备查不碰）；perf 基线 361ms/969MB（秒搜索引常驻）；进入真机一周观察期（见当前任务块）
+- **相关坑**：P-104 ｜ 细档：无（本块+蓝图+git 提交即全量交接，蓝图 docs/design/20261202-agent-harness-blueprint.md）
 
 ### T-107 always-on 个人智能体蓝图：路线 A 自研 GAH 裁决 + 三视图交互模型 + 上下文模型定稿
 - **执行智能体**：Agent_20261202122000
@@ -144,18 +150,12 @@
 
 ## 当前任务
 
-**T-108 GAH 自研智能体（M0+M1 ✅ 全绿收官 2026-12-02 16:1x；蓝图 §6 M0/M1；M0=a6e7575+3b7b260、M1=ef76d45/3d69c84/4c35261/8c84b5f；接力入口=本块+蓝图 §8）**
-- gah/ 内核（仓库顶层新包，Node/TS 零运行时依赖，Node≥24 原生跑 TS 免构建）：provider（OpenAI 兼容 SSE+工具调用跨块累积+退避重试；DeepSeek/GLM/OpenAI 预设）/loop（并行工具/轮次超时/回合上限）/fs 围栏工具（M0 唯一内置件，工具层软围栏）/JSONL 会话+durable wake 收件箱（撕裂行容忍、running→pending 冷恢复）/gateway（wake/feed/events SSE/health，单 token，仅绑 127.0.0.1，临时端口）/prompt（persona+AGENTS.md+MEMORY.md 前 200 行）；vitest 28 用例全绿（`cd gah && npx vitest run`）；`npx tsc --noEmit` 干净
-- GoodyBox 侧：GahModule（拉起/`gah gateway:` stdout 捕获/60s 看门狗+pidfile 孤儿收口 OpenProcess 查活/GOODYBOX_PROBE=1 探针 wake→5s 轮询 feed→托盘气泡）+ `Paths::gahHome()`（%LOCALAPPDATA%/GoodyBox/gah 独立家）+ goodybox_module_gah 目标+组合根注册；build-check 0 警 ctest 全绿
-- M0 验收演示 ✅（temp_scripts/script_20261202_154500_gah_m0_demo.py）：wake 探针事件 → deepseek-chat → fs 写 notes/hello.md「GAH M0 就绪」→ 回复入 feed → 产物核对一致；key 仅经环境变量注入不落盘（脚本零硬编码）
-- **真机验证 ✅（2026-12-02 15:2x）**：GahModule 自动拉起 GAH（node PID 实证）→ 探针 wake → deepseek-chat → hello.md 重写 → feed 轮询托盘气泡链全通；`--quit` 优雅退出实证连带收口 GAH 子进程、无 crash 残留；正常模式重启看门狗自动补拉、无探针残留。中途抓出源根解析层级 bug（P-104）已修重链
-- **设置页整页重写 ✅（2026-12-02 15:4x，用户点名「整页重写」档）**：导航「DeepSeek Harness」→「智能体」；GAH 管家主键区（总开关 gah/keepAlive 默认开·关=停看门狗+收口侧车 / 运行状态行 1s 轮询·搜索页同型 / 对话入口占位卡 M2 开放）；传统 DSH 管线收纳为过渡子区块（打开入口+待办自动管理+DSH 常驻三卡原样）；翻译页 API Key 说明补「同供 GAH 管家」。新增 Settings::gahKeepAlive、AppServices gahSetKeepAlive/gahEngineStatus 双槽、GahModule 接线（init 开关守卫+keepAlive 首行守卫+shutdownSidecar 共用收口）。页面观感待用户过目
-- **M1 内核完备 ✅（2026-12-02 16:0x，四段提交）**：①MCP 域工具接入——官方 SDK stdio 客户端拉起 goodybox_mcp_server，31 件适配 GAH Tool（isError 文本自纠/120s 上限），路径三级解析 config→GAH_MCP_SERVER（GahModule 注入 exe 同目录）→不接入；②围栏工具全套——fs 补 str_replace、grep 纯 TS 正则（三重上限/二进制跳过，ripgrep 零新二进制后置）、shell（ComSpec/GAH_SHELL，cwd=工作区，超时+GBK 回退解码）+审批规则引擎（内置围栏工具+goodybox_ 白名单放行，卡片应答 fallback 钩子留 M2，缺省拒绝）；③压缩 v1——token 压力制（读真实 usage/0.8×(窗口−65536−输出保留) 触发），先落盘（SAVE_PROMPT+fs 写 memory）后浓缩（checkpoint，保留近 16% 下限 4），session-compacted meta 折叠重置冷恢复同口径；**顺手修 M0 遗留真 bug：systemPrompt 算完未传 loop（人格注入死代码）**；④技能加载器——SKILL.md 目录格式兼容 DSH，提示词注入摘要段正文 JIT；vitest **51 用例全绿**（含真 server 集成）
-- **M1 验收 ✅（script_20261202_160800_gah_m1_demo.py）**：31 件域工具接入行实证 → wake → deepseek 真调 goodybox_system_info（feed 轨迹核对 ✅）→ 回复如实（agent 主动发现该工具仅含 GoodyBox 自身信息、提议 shell 补系统信息）；越界写被拒=fs 围栏+审批闸测试锁定；压缩触发=单元测试锁定（live 水位未到线）；断电恢复=折叠测试+M0 以来多轮真实重启会话延续实证
-- **M2 交互闭环 ✅（2026-12-02 16:2x~16:4x，三段+入口补丁五笔提交）**：①M2-a 三原语内核——chat.send（SSE 流式，chat.jsonl 分集，与自主时间线同锁互斥）/task 状态机（accepted→running→review→done/failed，task:<id> 唤醒桥）/question 挂起回注（ask_user 挂起无超时）/schedule_wake（durable 延迟投递+30s 节拍，A3 底座）；②M2-b 三视图单页（对话/动态/任务+提问应答，gateway GET / 伺服，token 走捕获链接）；③M2-c 换接——core/agentharness 纯函数库（domain_tests 四组）+AgentInboxModule（inbox.json QSaveFile/60s 排空批≤4/手动指令卡 Ctrl+Alt+G）+AgentOutboxModule（outbox watcher 防抖→安静时段+日上限节流→气泡→sent/ 台账）+托盘死信角标+三视图打开入口（gahOpenChat 槽+设置页按钮）
-- **M2 验收 ✅（生产链全真，无 token 外挂）**：预置收件表 manual 事件 → 60s 排空拍投递 → agent 调 schedule_wake 自排 0.2min 延迟唤醒（run1 done）→ 30s 节拍器投递 → run2 提醒落账（wake.jsonl「done schedule」）→ agent 写 outbox 喝水提醒.md → AgentOutboxModule 托盘气泡+移 sent/（20261202-163729-…-喝水提醒.md 实证）；A5 手动卡链路=同槽同路（卡 UI 待用户 Ctrl+Alt+G 实按）；A6 退避/死信判定=domain_tests 锁定，真机未触发死信场景（fail 路径留日常验证）
-- **待办**：①M3 按蓝图 §6（GLM/OpenAI 预设实测、性能红线自查、A1~A6 全清单、真机一周、DSH 退役决策交用户）；②**划词翻译改走 always-on Agent**（用户批注决议——M2 评估结论：翻译是毫秒级快路径、agent 轮是秒级异步，v1 不改路由，M3 结合任务原语再评估）；③**设置页「传统 DSH 管线」过渡组随 DSH 退役整组删**；④手动卡/热键设置页键卡、发件计数持久化、A6 死信真机演练随 M3 打磨；⑤M1 审批只挡未知工具名——内容级越界靠提示词禁令+围栏，OS ACL 后置（蓝图 §7.3 已声明）
-- 关键上下文：**key 已统一（用户批注）**：translate/apiKey=用户发的 DeepSeek key + apiBaseUrl https://api.deepseek.com/v1 + apiModel deepseek-chat（ini 不入库；翻译修复与 GAH 注入同源同一槽）；GAH_HOME/config.json 指 deepseek/deepseek-chat；node 用系统 PATH ≥24（避 tools/node 快照污染 dshWebRunning）；DSH 并存互不触碰（独立家目录/临时端口）；GOODYBOX_GAH_ROOT / GOODYBOX_GAH_NODE 可覆盖；**调试退出 CLI：`build/Release/GoodyBox.exe --quit`**（d811693）
+**真机一周观察期（T-108 M3 收官后进入，2026-12-02 起；GAH 全里程碑 M0~M3 已落地，DSH 已退役）**
+- **A1~A6 验收对照**：A1 会话垃圾归零 ✅（结构性满足——GAH 单时间线+分集，无会话爆炸面，待一周窗口确认）；A2 跨轮接续 ✅（MEMORY.md/主题文件/压缩 checkpoint，待一周窗口确认）；A3 follow-up ✅（schedule_wake durable 延迟投递，真机全链实证）；A4 围栏 ✅（fs 工具层围栏+审批白名单，测试锁定；OS ACL 后置）；A5 手动卡 ✅ 链路实证（收件表→排空→响应<60s；卡 UI 待用户 Ctrl+Alt+G 实按）；A6 ⚠️ 退避/死信判定=domain_tests 锁定，真机死信场景未演练
+- **性能红线自查（perf_baseline 17:0x 两轮）**：启动 361~441ms（历史 54~66ms——增量来自 T-093 秒搜与 M2 新模块，功能性增长无红线条款）；主进程 969MB（T-093 五卷秒搜内存索引 ~650MB 功能性常驻+基线 35MB，非泄漏）；OCR 子进程 0（懒启动未用）；拍回调全部毫秒级（排空/调度/看门狗均为进程快照+小文档，网络全异步 QNAM）
+- **待用户逐项**：①一周内日常使用观察 A1/A2（会话垃圾=0、跨轮「昨天说的」接得住）；②Ctrl+Alt+G 手动卡实按派活；③Ctrl+G / 设置页智能体「打开」进三视图聊天；④对管家说「两小时后提醒我××」验证 follow-up；⑤（可选）开启活动监控后看日报落盘；⑥若需 GLM/OpenAI 预设：提供有效 key 写 GAH_HOME/config.json（DeepSeek 已实测通）
+- **已知边界**：审批 seam 只挡未知工具名（内容级越界靠围栏+提示词禁令，OS ACL 后置）；发件日计数进程内存不持久；grep 为纯 TS 实现（ripgrep 后置可选）；`tools/dsh` 与 `scripts/install_dsh.py` 退役备查不入构建，托管家 dsh 数据目录原样保留（用户数据不碰）
+- **红线提醒**：`--quit` 是体面退出（托盘同链），taskkill 强杀 GoodyBox.exe 仍是 P-080 红线；perf_baseline 已改走 --quit
 
 **T-104 网页版 DSH 真机验证（终版接力已完成：清宿主→删 ~/.dsh→build/Release 重链→新版 GoodyBox 拉起 ✅；sidecar 由 DshModule 自动接管 ✅ 3080 监听 ✅ mcp_server 随启 ✅；会话清隐 relay_t104b 挂起等托盘退出——积压 18 已一次性清零 ✅）**
 - 待用户逐项：①Ctrl+G → 默认浏览器打开带 token 对话页（首次冷启动绑定可达数分钟，属正常）；②设置页 dsh 文案为网页版口径；③下个整点三件套投递（schedule.json deliveredAt 推进）+ daily/ 出现当日 .md；④旧 ~/.dsh 已删，桌面端 exe 不再被拉起（如手动开它，跑的是无 patch 的裸官方端，与我们无关）
@@ -395,6 +395,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-02 17:0x | Agent_20261202122000 | 头部 / 快照(dsh 流程段→GAH 段/目录含义/测试数 114) / 历史任务(T-108 结算) / 当前任务(真机一周观察块+A1~A6 对照) / 台账 / README(架构段 GAH 化) / scripts(perf_baseline --quit 化) / git(M3 两笔) / 本机(重链重启+三单 3/3+DSH 清场验证) | M3 收官+DSH 退役（用户裁决）：三件套接管（定时器权威回归 GoodyBox，调度纯函数+prompt 移植）/DshModule·DshProvision·ui_dsh 摘除/热键切 GAH/过渡组删；真机验证 3/3 done（监控关按纪律空转）+清场零残留；perf 361ms/969MB | vitest 61 绿；domain_tests 114 绿；build-check 0 警；生产树 M3 完全体运行中；真机一周观察期开启 |
 | 2026-12-02 16:4x | Agent_20261202122000 | 头部 / 快照(模块十一+gah/ 条目+测试数 120) / 当前任务(T-108 M2 收官+待办五项) / 台账 / git(M2 五笔) / 本机(生产链验收+重链重启) | M2 交互闭环三段+入口补丁：三原语内核（chat 分集/task 状态机/question 回注/schedule_wake 延迟投递）/三视图单页/收件表发件箱换接（手动卡 Ctrl+Alt+G/排空批≤4/死信角标/outbox 节流气泡+sent 台账）；验收：预置事件→排空→agent 自排延迟唤醒→节拍投递→提醒+outbox 全链实证 | vitest 61 绿；domain_tests 120 绿；build-check 0 警；生产树运行中（侧车+三视图入口）；M3 待批 |
 | 2026-12-02 16:1x | Agent_20261202122000 | 头部 / 当前任务(T-108 M1 收官+待办五项) / 台账 / git(五笔 M1 提交) / 本机(--quit→双树重链→M1 验收演示→正常拉起) | M1 内核完备四段：MCP 31 件域工具（SDK stdio+GAH_MCP_SERVER 注入）/围栏工具全套+审批 seam（卡片钩子留 M2）/压缩 v1（先落盘后浓缩+折叠重置，修 systemPrompt 断线真 bug）/技能加载器（DSH 格式兼容）；M1 验收：真模型调 goodybox_system_info 全链过、31 件接入行实证 | vitest 51 绿；build-check 0 警 ctest 绿；生产树侧车带域工具运行中；M2 待批 |
 | 2026-12-02 15:4x | Agent_20261202122000 | 头部 / 当前任务(T-108 追加设置页重写) / 台账 / settings(Settings gahKeepAlive+Dialog 整页重写+翻译页说明) / app(AppServices 双槽+GahModule 接线) / git(本笔) / 本机(--quit→重链→重启 GAH 补拉实证) | 设置页跟进 GAH：「DeepSeek Harness」页整页重写为「智能体」页（用户三档选重写档）——GAH 主键区（总开关/状态行/入口占位）+DSH 传统管线过渡组+翻译页 key 说明补「同供 GAH 管家」 | build-check 0 警 ctest 绿；重链后 GAH 看门狗自动补拉实证；页面观感待用户过目 |
