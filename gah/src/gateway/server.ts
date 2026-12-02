@@ -24,6 +24,8 @@ export interface GatewayHandlers {
   chat(text: string, onDelta: (t: string) => void): Promise<{ reply: string; runId: string }>;
   /** 唤醒入箱（task 创建 / question 回注的桥） */
   enqueueWake(source: string, text: string): Promise<{ id: string }>;
+  /** 状态看板（GET /status，用户知情权：接下来要干什么/干的怎么样） */
+  status(): Record<string, unknown>;
 }
 
 export interface Gateway {
@@ -100,6 +102,12 @@ export async function startGateway(opts: {
       "";
     if (given !== token) {
       json(res, 401, { error: "unauthorized" });
+      return;
+    }
+
+    // 状态看板（用户知情权：队列/排定/任务/记忆）
+    if (route === "GET /status") {
+      json(res, 200, handlers.status());
       return;
     }
 

@@ -49,6 +49,7 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
         return { reply: "你好", runId: "chat-run-1" };
       },
       enqueueWake: (source, text) => inbox.enqueue(source, text),
+      status: () => ({ pending: 1, scheduled: 2, tasks: { review: 1 }, questionsPending: 0, memoryLines: 12, model: "test-model", uptimeMs: 5 }),
     },
   });
   gateways.push(gw);
@@ -75,6 +76,18 @@ describe("gateway", () => {
     expect(noAuth.status).toBe(401);
     const badToken = await post(gw, "/wake", { text: "x" }, "wrong");
     expect(badToken.status).toBe(401);
+  });
+
+  it("GET /status 状态看板（用户知情权）", async () => {
+    const gw = await start(new Feed(), await testInbox());
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/status?token=${gw.token}`);
+    const st = (await resp.json()) as Record<string, unknown>;
+    expect(st.pending).toBe(1);
+    expect(st.scheduled).toBe(2);
+    expect(st.memoryLines).toBe(12);
+    expect(st.model).toBe("test-model");
+    const noAuth = await fetch(`http://127.0.0.1:${gw.port}/status`);
+    expect(noAuth.status).toBe(401);
   });
 
   it("GET / 伺服三视图单页（页面零数据，API 另行鉴权）", async () => {

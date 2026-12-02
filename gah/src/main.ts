@@ -17,6 +17,8 @@ import { Feed } from "./feed/feed.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
+import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
+import { writeOutboxReply } from "./outbox/reply.ts";
 import { QuestionStore } from "./questions/questions.ts";
 import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
 import { createGrepTool } from "./tools/grep.ts";
@@ -61,6 +63,11 @@ async function main(): Promise<void> {
         `蓝图 §4 凭据不落盘）——网关照常起服，模型调用将失败`,
     );
   }
+
+  // 记忆脚手架（仅缺才建）：先于提示词装配——首启即有自我定位与看板指引
+  const memorySeeded = ensureMemorySeed(home);
+  if (memorySeeded)
+    console.log("gah memory: 已播种 memory/MEMORY.md 种子（已有记忆永不触碰）");
 
   const skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
   const systemPrompt = await buildSystemPrompt({ home, skills });
@@ -168,6 +175,19 @@ async function main(): Promise<void> {
         await tasks.setStatus(taskId, "review", { result: outcome.reply.slice(0, 2000) });
         feed.publish("task-review", taskId, { reply: outcome.reply.slice(0, 500) });
       }
+      // 用户知情权闭环：手动派活/回注续办的答复自动写 outbox → 托盘气泡
+      //（用户不必守着网页才知道「干的怎么样」；task 源走任务页不双通道打扰）
+      if (
+        (item.source === "manual" || item.source === "answer") &&
+        outcome.reply.trim()
+      ) {
+        try {
+          const name = writeOutboxReply(home, item.id, item.source, outcome.reply);
+          feed.publish("outbox-reply", item.id, { file: name });
+        } catch (err) {
+          console.error(`gah: outbox 回复落盘失败：${String(err)}`);
+        }
+      }
       console.log(
         `gah: run ${item.id.slice(0, 8)} 完成（${outcome.turns} 轮，` +
           `${outcome.usage.promptTokens}+${outcome.usage.completionTokens} tok）：` +
@@ -225,6 +245,8 @@ async function main(): Promise<void> {
 
   await processQueue(); // 冷恢复的 pending 立即补跑
 
+  // 状态看板提供方（GET /status）：队列/排定/任务/提问/记忆——用户知情权
+  const bootMs = Date.now();
   const gateway = await startGateway({
     port: config.gatewayPort,
     feed,
@@ -234,6 +256,27 @@ async function main(): Promise<void> {
     handlers: {
       chat: runChat,
       enqueueWake: (source, text) => inbox.enqueue(source, text),
+      status: () => {
+        const now = Date.now();
+        const delayed = [...inbox.all()].filter(
+          (i) => i.status === "pending" && i.deliverAtMs && i.deliverAtMs > now,
+        );
+        const byStatus = { accepted: 0, running: 0, review: 0, done: 0, failed: 0 };
+        for (const t of tasks.all()) byStatus[t.status] = (byStatus[t.status] ?? 0) + 1;
+        const nextWake = delayed
+          .map((i) => i.deliverAtMs!)
+          .reduce<number | null>((min, m) => (min === null || m < min ? m : min), null);
+        return {
+          pending: inbox.pendingCount(),
+          scheduled: delayed.length,
+          nextWakeAtMs: nextWake ?? null,
+          tasks: byStatus,
+          questionsPending: questions.pending().length,
+          memoryLines: memoryLineCount(home),
+          model: config.provider.model,
+          uptimeMs: now - bootMs,
+        };
+      },
     },
   });
   console.log(`gah gateway: ${gateway.url}`);
