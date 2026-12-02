@@ -8,9 +8,11 @@
 #endif
 #include <windows.h> // 孤儿判定：OpenProcess / GetExitCodeProcess
 
+#include <QDate>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileSystemWatcher>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -98,6 +100,52 @@ GahModule::GahModule(QObject *parent)
 void GahModule::init(AppServices &services)
 {
     m_services = &services;
+
+    // DSH 退役清场（T-108 M3，一次性后台分离执行）：上一代遗留的 tools/dsh
+    // web sidecar 收口（@deepseek-ai 标记认亲——我们的 GAH node 无此标记不
+    // 误伤）。幂等，每次启动扫一遍把退役进程清干净
+    QTimer::singleShot(5000, this, [] {
+        QProcess::startDetached(QStringLiteral("powershell.exe"),
+            {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+             QStringLiteral("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
+                            "Where-Object { $_.CommandLine -like '*@deepseek-ai*' } | "
+                            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")});
+    });
+
+    // Ctrl+G 唤起三视图（T-087 热键保留，T-108 M3 语义切 GAH；键位沿用 dsh
+    // 配置键与注册名，快捷键设置卡 rebind 兼容不变）
+    services.registerHotKey(
+        Settings::instance().dshHotKeyVk(),
+        Settings::instance().dshHotKeyModifiers(),
+        [this] {
+            QTimer::singleShot(0, QCoreApplication::instance(), [this] {
+                if (m_services && m_services->gahOpenChat)
+                    m_services->gahOpenChat();
+            });
+        },
+        QStringLiteral("dsh"));
+
+    // 工作摘要查询槽与落盘监听（自 DshModule 移植，T-108 M3 接管）：GAH
+    // agent 经 goodybox_* 域工具写 digest 约定路径，桌面日历照旧消费
+    services.dshDailyDigestPath = [](int y, int m, int d) {
+        const QDate date(y, m, d);
+        if (!date.isValid())
+            return QString();
+        const QString p = Paths::digestDir() + QStringLiteral("/daily/")
+                          + date.toString(QStringLiteral("yyyy-MM-dd"))
+                          + QStringLiteral(".md");
+        return QFile::exists(p) ? p : QString();
+    };
+    services.dshMonthlyDigestPath = [](int y, int m) {
+        const QDate date(y, m, 1);
+        if (!date.isValid())
+            return QString();
+        const QString p = Paths::digestDir() + QStringLiteral("/monthly/")
+                          + date.toString(QStringLiteral("yyyy-MM"))
+                          + QStringLiteral(".md");
+        return QFile::exists(p) ? p : QString();
+    };
+    ensureDigestWatcher();
 
     // 探针自检（诊断探针门控口径同 MainWindow）：仅 GOODYBOX_PROBE=1 时，
     // 网关就绪后自动 wake 一声并轮询回复——M0 验收演示路径，常态零打扰
@@ -395,6 +443,29 @@ void GahModule::pollFeed()
             m_services->notify(QStringLiteral("GAH 管家"), finalReply);
         m_probeRunId.clear();
         m_probePollsLeft = 0; // 停拍
+    });
+}
+
+
+// 工作摘要落盘监听（自 DshModule 移植）：GAH agent 在独立进程写
+// digest/daily|monthly，无跨进程通知；QFileSystemWatcher 非递归监听叶子
+// 目录，防抖 500ms 后广播 dshSummariesChanged（CalendarModule 刷新摘要）
+void GahModule::ensureDigestWatcher()
+{
+    auto *digestWatcher = new QFileSystemWatcher(this);
+    for (const QString &sub : {QStringLiteral("daily"), QStringLiteral("monthly")}) {
+        const QString dir = Paths::digestDir() + QStringLiteral("/") + sub;
+        QDir().mkpath(dir);
+        digestWatcher->addPath(dir);
+    }
+    auto *digestDebounce = new QTimer(this);
+    digestDebounce->setSingleShot(true);
+    digestDebounce->setInterval(500);
+    connect(digestWatcher, &QFileSystemWatcher::directoryChanged, this,
+            [digestDebounce] { digestDebounce->start(); });
+    connect(digestDebounce, &QTimer::timeout, this, [this] {
+        if (m_services)
+            emit m_services->dshSummariesChanged();
     });
 }
 

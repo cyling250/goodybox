@@ -124,20 +124,6 @@ target_include_directories(goodybox_ui_translate PUBLIC "${CMAKE_CURRENT_SOURCE_
 
 # ---- DeepSeek Harness 安装向导（T-083；悬浮球三件已随「删球留热键」
 # 裁决退役，本库只剩向导，库名沿用） ----
-add_library(goodybox_ui_dsh STATIC
-    dsh/DshSetupWizard.cpp
-    dsh/DshSetupWizard.h
-)
-target_link_libraries(goodybox_ui_dsh PUBLIC
-    goodybox_core
-    goodybox_ui_theming
-    goodybox_ui_shared
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Widgets
-)
-target_include_directories(goodybox_ui_dsh PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-
 # ---- 桌面日历（照搬 rlqd 复刻；注入通道/画布/覆盖层 T-059 起在 ui/shared） ----
 add_library(goodybox_ui_calendar STATIC
     calendar/CalendarRenderer.cpp
@@ -251,7 +237,6 @@ target_link_libraries(goodybox_ui INTERFACE
     goodybox_ui_translate
     goodybox_ui_calendar
     goodybox_ui_box
-    goodybox_ui_dsh
     goodybox_ui_search
     goodybox_ui_settings
     goodybox_ui_shared

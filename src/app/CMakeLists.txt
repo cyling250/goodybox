@@ -89,19 +89,6 @@ target_link_libraries(goodybox_module_activitymonitor PUBLIC
     goodybox_app_infra
 )
 
-# ---- 功能模块：DeepSeek Harness 后台服务（热键+桌面端唤起；悬浮球已退役） ----
-add_library(goodybox_module_dsh STATIC
-    modules/DshModule.cpp
-    modules/DshModule.h
-    modules/dsh/DshProvision.cpp
-    modules/dsh/DshProvision.h
-)
-target_link_libraries(goodybox_module_dsh PUBLIC
-    goodybox_app_infra
-    goodybox_ui_dsh
-    
-)
-
 # ---- 功能模块：全盘文件秒搜（T-093：$MFT 直读索引 + Alt+Q 搜索框） ----
 add_library(goodybox_module_search STATIC
     modules/SearchModule.cpp
@@ -149,7 +136,6 @@ target_link_libraries(goodybox_modules INTERFACE
     goodybox_module_activitymonitor
     goodybox_module_calendar
     goodybox_module_box
-    goodybox_module_dsh
     goodybox_module_gah
     goodybox_module_agentinbox
     goodybox_module_agentoutbox

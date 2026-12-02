@@ -25,6 +25,46 @@ namespace goodybox {
 namespace {
 constexpr int kDrainBatch = 4;          // 每拍最多投递条数（防突发，清隐同口径）
 constexpr qint64 kDueImmediateMs = 0;   // nextAttemptMs<=now 即到期（0=立即可试）
+
+// ---- 三件套 prompt 模板（T-108 M3 自 DshProvision 末版移植：日报 v6/月报
+// v3/待办 v4 逐字保域内步骤，仅去「删除本会话」句——GAH 单时间线无会话
+// 生命周期，长上下文由压缩 v1 兜底）----
+const QString kDigestPrompt = QStringLiteral(
+    "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
+    "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
+    "2) 调 goodybox_read_daily_digest 读今天已有的日报（如有）；\n"
+    "3) 合并归纳后调 goodybox_write_daily_digest 写回今天日期的日报——本任务"
+    "每小时执行一次，每次都是对本日记录的增量更新（保留原有条目，把最新的键入"
+    "与活动补充进去）。\n"
+    "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、增量修订），"
+    "不存在才新建；禁止改名或另存副本。本小时没有新活动数据时只回一句「本小时"
+    "无新增活动」，不要改写文件。\n"
+    "完成后用一句话说明本次增量即可，不要提问。");
+const QString kMonthlyPrompt = QStringLiteral(
+    "这是 GoodyBox 预置的月报探查任务（每天一次）。请：\n"
+    "1) 调 goodybox_digest_list 列出本月本日之前的全部日报与当月月报；\n"
+    "2) 调 goodybox_read_monthly_digest 读当月月报，对照检查是否收录了本日之前"
+    "每个有日报的日子的要点；\n"
+    "3) 有缺漏就把缺的日报要点增量并入当月月报（goodybox_write_monthly_digest，"
+    "单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
+    "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的记录由"
+    "每小时归纳任务负责。\n"
+    "完成后用一句话说明结果即可，不要提问。");
+const QString kTodoPrompt = QStringLiteral(
+    "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
+    "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_read_daily_digest"
+    " 读今天的记录，从中找出隐含的待办线索（用户说过要做、要记住、要跟进的事）；\n"
+    "2) 调 goodybox_todo_list 看今天起未来 7 天的已有代办；\n"
+    "3) 增删改查：新线索用 goodybox_todo_add 写入（自行推断它是某年某月某日要做"
+    "的事——今天、明天或未来某天；能确定时刻就写 HH:mm，不确定就不写 time 当全天"
+    "代办）；记录显示已经做掉的用 goodybox_todo_complete 标记完成；已作废或写错的"
+    "用 goodybox_todo_edit / goodybox_todo_delete 修正。\n"
+    "纪律：宁少勿滥——只动有证据的代办（用户明确说过或记录明确指向），推断不出"
+    "日期的不要硬写；先查已有代办避免重复添加；单次执行新增不超过 5 条；每条代办"
+    "标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意长度，卡片展开可见），超长"
+    "的先归纳压缩再写标题（硬约束，桌面日历格子空间有限）；本小时没有可动的就只回"
+    "一句「无代办变化」。\n"
+    "完成后用一句话说明结果即可，不要提问。");
 } // namespace
 
 AgentInboxModule::AgentInboxModule(QObject *parent)
@@ -48,6 +88,14 @@ void AgentInboxModule::init(AppServices &services)
     m_drainTimer->setInterval(60000);
     connect(m_drainTimer, &QTimer::timeout, this, [this] { drain(); });
     m_drainTimer->start();
+
+    // 三件套调度拍（T-108 M3）：60s 一拍判定（纯函数），到期即入收件表踢
+    // 排空；首拍 3s 补跑（init 只装配，红线 6）
+    m_scheduleTimer = new QTimer(this);
+    m_scheduleTimer->setInterval(60000);
+    connect(m_scheduleTimer, &QTimer::timeout, this, [this] { scheduleTick(); });
+    m_scheduleTimer->start();
+    QTimer::singleShot(3000, this, [this] { scheduleTick(); });
 
     // 手动指令卡（事件源①）：全局热键唤起，提交入收件表
     m_card = new ManualCommandCard();
@@ -73,6 +121,10 @@ void AgentInboxModule::shutdown()
     if (m_drainTimer) {
         m_drainTimer->stop();
         m_drainTimer = nullptr;
+    }
+    if (m_scheduleTimer) {
+        m_scheduleTimer->stop();
+        m_scheduleTimer = nullptr;
     }
     if (m_services) {
         m_services->submitAgentEvent = nullptr; // 能力槽撤销防悬垂
@@ -205,6 +257,31 @@ void AgentInboxModule::updateBadge()
     }
     if (m_services && m_services->agentSetDeadLetterBadge)
         m_services->agentSetDeadLetterBadge(dead);
+}
+
+// 三件套调度一拍（T-108 M3）：判定走 agentharness 纯函数；lastFired 持久
+// 在收件表 bookmarks（跨重启不重跑本时段）；到期即入收件表并踢排空
+void AgentInboxModule::scheduleTick()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const auto due = agentharness::dueScheduledTasks(
+        now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage());
+    bool fired = false;
+    const auto fire = [&](const QString &kind, const QString &text) {
+        m_inbox.bookmarks.insert(kind, now);
+        enqueue(QStringLiteral("schedule"), text);
+        fired = true;
+    };
+    if (due.digest)
+        fire(QStringLiteral("digest"), kDigestPrompt);
+    if (due.monthly)
+        fire(QStringLiteral("monthly"), kMonthlyPrompt);
+    if (due.todo)
+        fire(QStringLiteral("todo"), kTodoPrompt);
+    if (fired) {
+        persistLocked();
+        QTimer::singleShot(200, this, [this] { drain(); }); // 即时踢排空
+    }
 }
 
 } // namespace goodybox

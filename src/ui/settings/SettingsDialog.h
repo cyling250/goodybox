@@ -105,11 +105,10 @@ private:
     QSpinBox *m_monIdleSpin = nullptr;
     QSpinBox *m_monRetentionSpin = nullptr;
 
-    // 智能体页（T-108 整页重写）：GAH 管家为主键区（开关+状态行，模型/key
-    // 统一跟随翻译页配置——用户决议）；传统 DSH 管线收纳为过渡子区块
+    // 智能体页（T-108 M3 起 GAH 独立键区：开关/状态/入口/待办自动管理；
+    // 模型与 key 统一跟随翻译页配置——用户决议；DSH 过渡组已随退役摘除）
     ToggleSwitch *m_gahKeepAliveSwitch = nullptr; // GAH 管家随 GoodyBox 常驻（gah/keepAlive，自有持久化不经 commit）
-    ToggleSwitch *m_dshTodoSwitch = nullptr;    // 待办自动管理（T-089，自有持久化不经 commit）
-    ToggleSwitch *m_dshKeepAliveSwitch = nullptr; // 桌面端随 GoodyBox 常驻（T-089 批注，同上）
+    ToggleSwitch *m_agentTodoSwitch = nullptr;  // 待办自动管理（agent/todoAutoManage，每小时任务开关）
 
     // 桌面日历（CalendarSettings JSON 存储；T-056 起日历面版只留翻页+调整）
     ToggleSwitch *m_calDutySwitch = nullptr;    // 桌面日历总开关（T-069b，即时槽不走 commit）

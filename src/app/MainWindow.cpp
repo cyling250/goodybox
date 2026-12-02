@@ -26,7 +26,6 @@
 #include "modules/BoxModule.h"
 #include "modules/CalendarModule.h"
 #include "modules/CaptureModule.h"
-#include "modules/DshModule.h"
 #include "modules/GahModule.h"
 #include "modules/PinModule.h"
 #include "modules/SearchModule.h"
@@ -104,7 +103,6 @@ MainWindow::MainWindow(QObject *parent)
     m_registry.add(std::make_unique<PinModule>());
     m_registry.add(std::make_unique<SelectionTranslateModule>());
     m_registry.add(std::make_unique<ActivityMonitorModule>());
-    m_registry.add(std::make_unique<DshModule>());
     m_registry.add(std::make_unique<GahModule>()); // T-108 GAH 智能体宿主（拉起/保活自研侧车）
     m_registry.add(std::make_unique<AgentInboxModule>()); // T-108 M2 收件表（手动卡/排空/死信）
     m_registry.add(std::make_unique<AgentOutboxModule>()); // T-108 M2 发件箱（outbox watcher/节流）

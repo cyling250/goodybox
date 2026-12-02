@@ -138,6 +138,10 @@ public:
     int agentQuietStartHour() const; // 默认 -1=不启用
     int agentQuietEndHour() const;   // 默认 -1=不启用
     int agentDailyNotifyLimit() const; // 默认 200
+    // 待办自动管理（T-108 M3，每小时任务开关；旧键 dsh/todoAutoManage 迁移
+    // fallback——DSH 退役后语义由 GoodyBox 定时器接管，用户开关值不丢）
+    bool agentTodoAutoManage() const;
+    void setAgentTodoAutoManage(bool on);
 
     // ---- 更新自查 ----
     // 用户选择"跳过此版本"的 Release 版本号（如 "v0.5.0"）；启动自动检查时

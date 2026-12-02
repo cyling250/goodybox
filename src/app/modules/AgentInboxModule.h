@@ -23,6 +23,10 @@ class ManualCommandCard;
 //   * 死信每拍重试一次，成功即除名并减角标
 //   * 手动指令卡（事件源①）：全局热键 Ctrl+Alt+G 唤起小卡提交（A5：
 //     提交→入箱→即时踢排空→<60s 响应）
+//   * 三件套接管（T-108 M3，DSH 退役）：定时器权威回归 GoodyBox——记录
+//     归纳每小时/月报探查每日/待办自动管理每小时（开关 agentTodoAutoManage，
+//     旧 dsh 键迁移），prompt 模板移植自 DshProvision 末版（去会话指令）；
+//     判定=agentharness::dueScheduledTasks 纯函数，lastFired 持久 bookmarks
 // 模块零 include 他人，只走 AppServices 能力槽；跨模块纪律沿用。
 // ============================================================
 class AgentInboxModule : public QObject, public IFeatureModule
@@ -42,13 +46,14 @@ private:
     void postWake(agentharness::AgentEvent &event, const QString &origin,
                   const QString &token);
     void updateBadge();                // 死信计数 → 组合根角标槽
+    void scheduleTick();               // 三件套调度一拍（判定走纯函数）
 
     AppServices *m_services = nullptr;
     agentharness::InboxDocument m_inbox;
-    QTimer *m_drainTimer = nullptr;    // 60s 排空拍（parent=this）
+    QTimer *m_drainTimer = nullptr;      // 60s 排空拍（parent=this）
+    QTimer *m_scheduleTimer = nullptr;   // 60s 三件套调度拍（parent=this）
     QNetworkAccessManager *m_nam = nullptr;
     ManualCommandCard *m_card = nullptr; // 手动指令卡（全局单例，热键唤起）
-    int m_sentTodayCount = 0;          // （占位：发件计数在 OutboxModule，此模块不管）
 };
 
 } // namespace goodybox

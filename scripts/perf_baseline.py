@@ -51,11 +51,24 @@ class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
 
 def kill_existing():
     """结束现有实例（冷启动基线需要；P-008：主进程与 OCR 子进程都要杀）。
-    R5-D1：引擎已迁移 RapidOCR-json.exe（RapidOcrService.cpp 启动名），
-    只杀旧名会让上一会话的 OCR 子进程变孤儿（~770MB 常驻）跨轮累积；
-    /T 杀进程树；旧名 PaddleOCR-json.exe 保留兜底清理。进程不存在时
-    taskkill 非零退出，check=False 静默容错"""
-    for name in ("GoodyBox.exe", "RapidOCR-json.exe", "PaddleOCR-json.exe"):
+    T-108 M3 起主进程改走 `GoodyBox.exe --quit` 优雅退出（P-080：强杀会让
+    日历钩子 DLL 成孤儿数分钟后可致 explorer 闪退，托盘同链确定性反装配），
+    10s 内不退才兜底 taskkill；OCR 子进程无钩子仍直接杀（引擎 RapidOCR-json，
+    只杀旧名会让上一会话 OCR 子进程变孤儿跨轮累积；旧名 PaddleOCR-json 兜底）"""
+    exe = os.path.join(ROOT, "build", "Release", "GoodyBox.exe")
+    if os.path.exists(exe):
+        subprocess.run([exe, "--quit"], capture_output=True, check=False)
+        for _ in range(20):
+            time.sleep(0.5)
+            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq GoodyBox.exe"],
+                               capture_output=True, check=False)
+            out = (r.stdout or b"").decode("utf-8", errors="replace")
+            if "GoodyBox.exe" not in out:
+                break
+        else:
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "GoodyBox.exe"],
+                           capture_output=True, check=False)
+    for name in ("RapidOCR-json.exe", "PaddleOCR-json.exe"):
         subprocess.run(["taskkill", "/F", "/T", "/IM", name],
                        capture_output=True, check=False)
     time.sleep(0.6)

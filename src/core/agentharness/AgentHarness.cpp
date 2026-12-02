@@ -1,5 +1,6 @@
 #include "AgentHarness.h"
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -106,6 +107,26 @@ QByteArray wakeRequestBody(const QString &source, const QString &text)
     body[QStringLiteral("source")] = source;
     body[QStringLiteral("text")] = text;
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
+}
+
+ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
+                                   const QHash<QString, qint64> &lastFired,
+                                   bool todoEnabled)
+{
+    ScheduledTaskDue due;
+    const QDateTime now = QDateTime::fromMSecsSinceEpoch(nowMs);
+    const auto dueFor = [&now, &lastFired](const QString &kind, const QString &fmt) {
+        const auto it = lastFired.constFind(kind);
+        if (it == lastFired.constEnd())
+            return true; // 从未跑过（首启补跑）
+        return now.toString(fmt)
+               != QDateTime::fromMSecsSinceEpoch(it.value()).toString(fmt);
+    };
+    due.digest = dueFor(QStringLiteral("digest"), QStringLiteral("yyyyMMddHH"));
+    due.todo = todoEnabled && dueFor(QStringLiteral("todo"), QStringLiteral("yyyyMMddHH"));
+    due.monthly =
+        dueFor(QStringLiteral("monthly"), QStringLiteral("yyyyMMdd")) && now.time().hour() >= 4;
+    return due;
 }
 
 } // namespace agentharness

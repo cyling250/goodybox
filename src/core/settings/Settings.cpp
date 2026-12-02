@@ -466,6 +466,20 @@ int Settings::agentDailyNotifyLimit() const
     return m_s.value("agent/dailyNotifyLimit", 200).toInt();
 }
 
+bool Settings::agentTodoAutoManage() const
+{
+    // 旧键迁移：DSH 时代写过 dsh/todoAutoManage 的装机原值续用（缺省开）
+    if (m_s.contains("agent/todoAutoManage"))
+        return m_s.value("agent/todoAutoManage", true).toBool();
+    return m_s.value("dsh/todoAutoManage", true).toBool();
+}
+
+void Settings::setAgentTodoAutoManage(bool on)
+{
+    m_s.setValue("agent/todoAutoManage", on);
+    syncChecked();
+}
+
 // T-074 M2.5：MCP 服务器进程改写 ini 后触发（ExternalSyncWatcher → dirty 文件）。
 // QSettings 的 sync 会把磁盘上的外部变更合并进本实例，随后各 getter 读到新值
 void Settings::syncExternal()

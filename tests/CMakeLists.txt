@@ -10,7 +10,6 @@ target_link_libraries(goodybox_domain_tests PRIVATE
     goodybox_app_infra  # AppServices/FeatureRegistry（链接库目标，不再手抄源文件）
     goodybox_core
     goodybox_ui_theming # FluentTheme/ThemeColors（主题 token 用例直接依赖）
-    goodybox_module_dsh # DshProvision（预置 JSON 纯函数用例，P1-3）
     goodybox_mcpserver  # MCP 能力桥工具（活动数据/日报月报落盘用例）
     Qt6::Core
     Qt6::Gui

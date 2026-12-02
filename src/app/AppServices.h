@@ -66,14 +66,6 @@ public:
     std::function<QString(int year, int month, int day)> dshDailyDigestPath;
     // 指定月份的月报文件路径（dsh/monthly/<yyyy-MM>.md）；无则空串
     std::function<QString(int year, int month)> dshMonthlyDigestPath;
-    // T-069b 菜单精简：唤起 DeepSeek Harness（设置页「打开」入口）
-    std::function<void()> dshOpenChat;
-    // T-089：设置页「待办自动管理」开关切换后同步托管 schedule.json（开=注入
-    // 任务、关=移除；桌面端运行中静默跳过，下次 GoodyBox 启动补同步）
-    std::function<void()> dshSyncTodoAutoManage;
-    // T-089 批注：设置页「桌面端随 GoodyBox 常驻」开关切换后启停保活看门狗
-    //（开=启动周期检测并立即保活一拍，关=停止）
-
     // ---- 贡献点：GAH 智能体（GahModule 发布；设置页/收件表模块消费，T-108） ----
     // 「GAH 管家随 GoodyBox 常驻」开关切换：开=启看门狗并立即保活一拍；
     // 关=停看门狗并收口侧车（自研 agent 不在跑即完全停摆，无手动唤起面）
@@ -93,7 +85,6 @@ public:
     // ---- 托盘死信角标（组合根发布；AgentInboxModule 置数，T-108 M2/D3） ----
     // n>0: 托盘图标合成角标+tooltip；n=0: 还原底图
     std::function<void(int)> agentSetDeadLetterBadge;
-    std::function<void(bool)> dshSetDesktopKeepAlive;
 
     // ---- 贡献点：收纳盒（BoxModule 发布；设置页消费，T-069b 菜单精简） ----
     std::function<void()> boxOpenManager;        // 打开收纳盒管理对话框
