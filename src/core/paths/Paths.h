@@ -36,12 +36,8 @@ public:
     static QString calendarDir(); // %LOCALAPPDATA%/GoodyBox/calendar
     static QString boxDir();      // %LOCALAPPDATA%/GoodyBox/box
 
-    // dsh 托管家（T-104 单层 env 口径：网页 DSH sidecar 以 DSH_HOME 注入；
-    // profiles/storages/sessions 全在管家管理范围内，与用户个人 DSH 家隔离）
-    static QString dshHome();
-
-    // GAH 家目录（T-108 蓝图 §7.6：独立端口与独立家目录，与 DSH 互不触碰；
-    // 单层 env 口径对齐 dshHome）——GAH_HOME 注入 sidecar，fs 围栏根
+    // GAH 家目录（T-108 蓝图 §7.6：独立家目录与 DSH 隔离；单层 env 口径
+    // 与 calendar/box 同源）——GAH_HOME 注入 sidecar，fs 围栏根
     static QString gahHome();
 
     // agent 收件表目录（T-108 M2 单层 env 口径：%LOCALAPPDATA%/GoodyBox/agent，

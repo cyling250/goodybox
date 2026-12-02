@@ -581,7 +581,7 @@ private slots:
     }
 
     // ---- Paths 单一出口（P1-1）：收口不改值——各出口与历史口径逐一相等；
-    //      override 注入只影响 dataRoot 系，calendar/box/dshHome 不受牵连 ----
+    //      override 注入只影响 dataRoot 系，calendar/box 不受牵连 ----
     void paths_outlets_match_legacy()
     {
         const QString legacyRoot =
@@ -600,8 +600,6 @@ private slots:
                  QDir(base + QStringLiteral("/GoodyBox/calendar")).absolutePath());
         QCOMPARE(Paths::boxDir(),
                  QDir::fromNativeSeparators(base) + QStringLiteral("/GoodyBox/box"));
-        QCOMPARE(Paths::dshHome(),
-                 QDir(base + QStringLiteral("/GoodyBox/dsh")).absolutePath());
 
         // 注入口：dataRoot 系跟随；单层 env 口径与 dsh 家不被牵连
         QTemporaryDir tmp;

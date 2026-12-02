@@ -50,13 +50,6 @@ QString Paths::boxDir()
     return QDir::fromNativeSeparators(envDataBase()) + QStringLiteral("/GoodyBox/box");
 }
 
-QString Paths::dshHome()
-{
-    // T-104 托管家单层 env 口径（2026-12-02 用户裁决「DSH 全部纳管」）：
-    // 程序在 tools/node|dsh、家在 %LOCALAPPDATA%/GoodyBox/dsh，与用户个人
-    // DSH 家彻底隔离；对齐 calendar/box 单层 env 拼法
-    return QDir(envDataBase() + QStringLiteral("/GoodyBox/dsh")).absolutePath();
-}
 
 QString Paths::gahHome()
 {
