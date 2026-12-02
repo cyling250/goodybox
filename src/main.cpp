@@ -9,6 +9,7 @@
 #include "app/MainWindow.h"
 
 #ifdef Q_OS_WIN
+#include <QWinEventNotifier>
 #include <windows.h>
 #endif
 
@@ -18,9 +19,34 @@ int main(int argc, char *argv[])
     // exe 旁 crash/ 落 MiniDump + 符号化栈日志
     goodybox::CrashReporter::install();
 
+#ifdef Q_OS_WIN
+    HANDLE quitEvent = nullptr; // --quit 接球面句柄（常驻实例创建，见下）
+#endif
+
+#ifdef Q_OS_WIN
+    // ---- 优雅退出 CLI（T-108 追加）：GoodyBox.exe --quit（/quit 同认）----
+    // 调试换 exe 用（P-080 强杀红线的体面替代）：本进程不启 UI，向在跑
+    // 实例发命名事件即退；实例侧 QWinEventNotifier 收到后 QApplication::
+    // quit()——与托盘「退出」完全同链（~MainWindow 确定性反装配）。必须
+    // 先于单实例互斥体处理，否则会被互斥体拦成「已在运行」弹窗
+    for (int i = 1; i < argc; ++i) {
+        const QString arg = QString::fromLocal8Bit(argv[i]);
+        if (arg == QLatin1String("--quit") || arg == QLatin1String("/quit")) {
+            HANDLE evt = OpenEventW(EVENT_MODIFY_STATE, FALSE,
+                                    L"GoodyBox.GracefulQuit.Event");
+            if (!evt) {
+                MessageBoxW(nullptr, L"GoodyBox 未在运行。", L"GoodyBox",
+                            MB_OK | MB_ICONINFORMATION);
+                return 1;
+            }
+            SetEvent(evt);
+            CloseHandle(evt);
+            return 0;
+        }
+    }
+
     // 单实例守卫（T-074 M3）：dsh sidecar 绑定 127.0.0.1:3080，双实例第二份
     // 启动必然 EADDRINUSE 失败（实测）；命名互斥体在崩溃时由 OS 释放
-#ifdef Q_OS_WIN
     {
         HANDLE guard = CreateMutexW(nullptr, TRUE, L"GoodyBox.SingleInstance.Mutex");
         if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -30,6 +56,9 @@ int main(int argc, char *argv[])
                                      QStringLiteral("GoodyBox 已在运行（托盘图标处）"));
             return 0;
         }
+        // 常驻实例接球面：auto-reset 命名事件（在 QWinEventNotifier 挂监听前
+        // 到达的 SetEvent 不会丢——事件保持有信号态，挂监听即触发）
+        quitEvent = CreateEventW(nullptr, FALSE, FALSE, L"GoodyBox.GracefulQuit.Event");
     }
 #endif
 
@@ -68,6 +97,18 @@ int main(int argc, char *argv[])
         QApplication::styleHints()->setColorScheme(
             forcedScheme == QLatin1String("dark") ? Qt::ColorScheme::Dark
                                                   : Qt::ColorScheme::Light);
+
+    // --quit 事件监听（QApplication 就绪后挂；触发=托盘「退出」同链 quit）
+#ifdef Q_OS_WIN
+    if (quitEvent) {
+        auto *quitNotifier = new QWinEventNotifier(quitEvent, &app);
+        QObject::connect(quitNotifier, &QWinEventNotifier::activated, &app,
+                         [quitNotifier](HANDLE) {
+                             quitNotifier->setEnabled(false); // 一次性，退出即收
+                             QCoreApplication::quit();
+                         });
+    }
+#endif
 
     goodybox::MainWindow w;
     // MainWindow 为纯 QObject（托盘 + 热键），无需显示窗口
