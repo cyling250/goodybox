@@ -57,6 +57,7 @@ private:
     QWidget *buildCapturePage();
     QWidget *buildTranslatePage();
     QWidget *buildMonitorPage();
+    QWidget *buildSearchPage(); // 全盘秒搜（T-112 独立成页：索引/重建/快照目录）
     QWidget *buildGoodyPage();
     QWidget *buildCalendarPage();
     void updateAutoStartButton();

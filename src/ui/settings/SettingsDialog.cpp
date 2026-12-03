@@ -95,12 +95,13 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->setObjectName("settingsNavList");
     m_nav->setFrameShape(QFrame::NoFrame);
     m_nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_nav->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // 7 个固定分类永不需滚
+    m_nav->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // 8 个固定分类永不需滚
     m_nav->addItem(QStringLiteral("通用"));
     m_nav->addItem(QStringLiteral("快捷键"));
     m_nav->addItem(QStringLiteral("截图与贴图"));
     m_nav->addItem(QStringLiteral("翻译"));
     m_nav->addItem(QStringLiteral("活动监控"));
+    m_nav->addItem(QStringLiteral("全盘秒搜"));
     m_nav->addItem(QStringLiteral("智能体"));
     m_nav->addItem(QStringLiteral("桌面日历"));
 
@@ -120,6 +121,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_pages->addWidget(wrapInScroll(buildCapturePage()));
     m_pages->addWidget(wrapInScroll(buildTranslatePage()));
     m_pages->addWidget(wrapInScroll(buildMonitorPage()));
+    m_pages->addWidget(wrapInScroll(buildSearchPage()));
     m_pages->addWidget(wrapInScroll(buildGoodyPage()));
     m_pages->addWidget(wrapInScroll(buildCalendarPage()));
 
@@ -470,7 +472,22 @@ QWidget *SettingsDialog::buildHotkeysPage()
     resetCard->setTrailingWidget(resetBtn);
     group->addCard(resetCard);
 
-    // ---- 全盘秒搜（T-097：入口仅 Ctrl+Q 热键——托盘项已撤，设置收口在此） ----
+    m_hotkeyStatus = makeHint(QStringLiteral(
+        "点击键位按钮后按下新组合即生效；Esc 取消录入；冲突会被拒绝并回滚原键位。"));
+    lay->addWidget(m_hotkeyStatus);
+    lay->addStretch();
+    return page;
+}
+
+// 全盘秒搜页（T-112 归位：T-097 曾把引擎设置收进「快捷键」页——当时入口仅
+// Ctrl+Q 热键，托盘项已撤；用户裁决独立成页，索引/重建/快照目录与键位录入
+// 是两件事。搜索的键位仍在「快捷键」页录入）
+QWidget *SettingsDialog::buildSearchPage()
+{
+    auto *page = newPage(QStringLiteral("全盘秒搜"));
+    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
+    Q_ASSERT(lay);
+
     auto *searchGroup = new SettingCardGroup(QStringLiteral("全盘秒搜"), page);
     lay->addWidget(searchGroup);
 
@@ -527,9 +544,6 @@ QWidget *SettingsDialog::buildHotkeysPage()
     dirCard->setTrailingWidget(dirBtn);
     searchGroup->addCard(dirCard);
 
-    m_hotkeyStatus = makeHint(QStringLiteral(
-        "点击键位按钮后按下新组合即生效；Esc 取消录入；冲突会被拒绝并回滚原键位。"));
-    lay->addWidget(m_hotkeyStatus);
     lay->addStretch();
     return page;
 }
