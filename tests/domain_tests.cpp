@@ -4144,6 +4144,20 @@ private slots:
         QVERIFY(!dueScheduledTasks(early.toMSecsSinceEpoch(), hourOld, true).monthly);
         const QDateTime onTime(QDate(2026, 12, 2), QTime(4, 0));
         QVERIFY(dueScheduledTasks(onTime.toMSecsSinceEpoch(), hourOld, true).monthly);
+
+        // 间隔可调（T-109 批3）：digest 间隔 2 小时——1 小时后未到期，2 小时后到期
+        const qint64 hourMs = 3600'000;
+        QHash<QString, qint64> justRun;
+        justRun.insert(QStringLiteral("digest"), now - hourMs);
+        const goodybox::agentharness::ScheduleIntervals iv2{2, 4, 1};
+        QVERIFY(!dueScheduledTasks(now, justRun, true, iv2).digest);
+        QVERIFY(dueScheduledTasks(now + hourMs, justRun, true, iv2).digest);
+        // 月报时刻可调：monthlyHour=6 → 6:00 整才发（4 点闸被覆盖）
+        const goodybox::agentharness::ScheduleIntervals iv6{1, 6, 1};
+        const QDateTime six(QDate(2026, 12, 2), QTime(6, 0));
+        QVERIFY(dueScheduledTasks(six.toMSecsSinceEpoch(), hourOld, true, iv6).monthly);
+        const QDateTime five(QDate(2026, 12, 2), QTime(5, 0));
+        QVERIFY(!dueScheduledTasks(five.toMSecsSinceEpoch(), hourOld, true, iv6).monthly);
     }
 };
 
