@@ -9,6 +9,7 @@
 
 import type { ChatMessage, ChatProvider } from "../provider/types.ts";
 import { executeToolCalls, type Tool } from "../loop/loop.ts";
+import { sanitizeToolPairing } from "../session/sanitize.ts";
 
 export interface CompactionConfig {
   contextTokens: number;
@@ -96,8 +97,12 @@ export class Compactor {
       body.length,
       Math.max(RETAIN_FLOOR, Math.floor(body.length * this.cfg.retainRatio)),
     );
-    const recent = body.slice(-retainCount);
-    const old = body.slice(0, body.length - retainCount);
+    // 边界不拆配对（P-107 修复）：保留侧若以 tool 开头，其发起方 assistant
+    // 被切进浓缩段 → 基线带毒（悬空 tool 消息，provider 400）。回退纳入发起方
+    let start = body.length - retainCount;
+    while (start > 0 && body[start]?.role === "tool") start--;
+    const recent = body.slice(start);
+    const old = body.slice(0, start);
 
     if (old.length > 0) {
       // ①落盘轮：agent 先把状态写进文件记忆（工具全走 fs 围栏）
@@ -132,7 +137,8 @@ export class Compactor {
           "（更早的逐轮历史已浓缩为此摘要；持久状态见 memory/ 文件）",
       };
       return {
-        messages: [...systemPrefix, checkpointMsg, ...recent],
+        // 基线再净化（P-107 双保险）：保证发出去/落盘的序列满足协议不变量
+        messages: sanitizeToolPairing([...systemPrefix, checkpointMsg, ...recent]),
         checkpoint,
         saveTurns: 0,
         droppedCount: old.length,

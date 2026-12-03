@@ -5,6 +5,7 @@
 // ============================================================
 
 import { isContextOverflow, spillLargeToolResults } from "../compaction/spill.ts";
+import { sanitizeToolPairing } from "../session/sanitize.ts";
 import type {
   ChatMessage,
   ChatProvider,
@@ -119,11 +120,14 @@ export class AgentLoop {
     emit("run-started", { userText });
 
     const prefixOffset = this.systemPrompt ? 1 : 0;
+    // base 先净化（P-107）：磁盘历史/压缩基线可能含悬空 tool 消息（协议
+    // 400），净化只动 base——新增消息索引不受偏移影响
+    const safeBase = sanitizeToolPairing(base);
     const working: ChatMessage[] = [
       ...(this.systemPrompt
         ? [{ role: "system", content: this.systemPrompt } as ChatMessage]
         : []),
-      ...base,
+      ...safeBase,
       { role: "user", content: userText },
     ];
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
@@ -177,7 +181,7 @@ export class AgentLoop {
           reply,
           turns: turn,
           usage,
-          newMessages: working.slice(base.length + prefixOffset),
+          newMessages: working.slice(safeBase.length + prefixOffset),
         };
       }
 
