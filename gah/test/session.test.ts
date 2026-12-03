@@ -96,6 +96,21 @@ describe("WakeInbox", () => {
     expect(c.all()[0].status).toBe("pending");
   });
 
+  it("tombstone 删除：折叠消失、文件留审计、重复删不计", async () => {
+    const file = await tmpFile("wake.jsonl");
+    const a = new WakeInbox(file);
+    const x = await a.enqueue("manual", "会被删的");
+    const y = await a.enqueue("manual", "留下来的");
+    expect(await a.deleteIds([x.id, x.id, "不存在"])).toBe(1); // 重复删不计
+    expect(a.pendingCount()).toBe(1);
+
+    const b = new WakeInbox(file);
+    await b.load();
+    expect(b.all().find((i) => i.id === x.id)?.deleted).toBe(true); // 文件审计保留
+    expect(b.pendingCount()).toBe(1); // 折叠视图已排除
+    expect(await b.deleteIds([x.id])).toBe(0); // 已删不重复计数
+  });
+
   it("onEnqueued 回调在 enqueue 时触发", async () => {
     const file = await tmpFile("wake.jsonl");
     const inbox = new WakeInbox(file);

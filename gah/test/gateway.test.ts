@@ -53,6 +53,11 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
       },
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       status: () => ({ pending: 1, scheduled: 2, tasks: { review: 1 }, questionsPending: 0, memoryLines: 12, model: "test-model", uptimeMs: 5 }),
+      runEvents: (runId) =>
+        runId === "run-1"
+          ? [{ tsMs: 1, type: "run-started", data: { note: 1 } }]
+          : [],
+      deleteWakes: (ids) => inbox.deleteIds(ids),
     },
   });
   gateways.push(gw);
@@ -79,6 +84,30 @@ describe("gateway", () => {
     expect(noAuth.status).toBe(401);
     const badToken = await post(gw, "/wake", { text: "x" }, "wrong");
     expect(badToken.status).toBe(401);
+  });
+
+  it("POST /wake/delete 批量 tombstone；GET /run-events 工作流（鉴权口径同源）", async () => {
+    const inbox = await testInbox();
+    const gw = await start(new Feed(), inbox);
+    const a = await post(gw, "/wake", { source: "manual", text: "甲" }, gw.token);
+    const b = await post(gw, "/wake", { source: "manual", text: "乙" }, gw.token);
+    const idA = ((await a.json()) as { id: string }).id;
+    const idB = ((await b.json()) as { id: string }).id;
+
+    const del = await post(gw, "/wake/delete", { ids: [idA, idB] }, gw.token);
+    expect(((await del.json()) as { deleted: number }).deleted).toBe(2);
+    expect(inbox.pendingCount()).toBe(0);
+    const list = await (await fetch(`http://127.0.0.1:${gw.port}/inbox?token=${gw.token}`)).json();
+    expect((list as { items: unknown[] }).items).toHaveLength(0);
+
+    const noIds = await post(gw, "/wake/delete", {}, gw.token);
+    expect(noIds.status).toBe(400);
+
+    const ev = await fetch(`http://127.0.0.1:${gw.port}/run-events?runId=run-1&token=${gw.token}`);
+    const evBody = (await ev.json()) as { events: unknown[] };
+    expect(evBody.events.length).toBeGreaterThan(0);
+    const evNoAuth = await fetch(`http://127.0.0.1:${gw.port}/run-events?runId=run-1`);
+    expect(evNoAuth.status).toBe(401);
   });
 
   it("POST /wake 带 dedupKey 幂等：同键未完条目不重复入箱", async () => {

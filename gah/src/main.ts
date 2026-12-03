@@ -149,7 +149,10 @@ async function main(): Promise<void> {
     maxTurns: config.maxTurns,
     turnTimeoutMs: config.turnTimeoutMs,
     spillDir: path.join(home, "spill"), // 单轮超窗兜底（架构核对 A-2）
-    onEvent: (e) => feed.publish(e.type, e.runId, e.data),
+    onEvent: (e) => {
+      feed.publish(e.type, e.runId, e.data);
+      captureRunEvent(e.runId, e.tsMs, e.type, e.data); // 收件条目工作流（/run-events）
+    },
   });
   const compactor = new Compactor({ contextTokens: config.provider.contextTokens }, [
     createFsTool(home),
@@ -159,6 +162,29 @@ async function main(): Promise<void> {
   // 轮同锁互斥；工作会话压缩只对自主时间线（对话集整体归档不经压缩）
   let chain: Promise<void> = Promise.resolve();
   let lastSchedule: { kind: string; reply: string; tsMs: number } | null = null;
+
+  // per-run 事件环（收件条目工作流视图，T-109）：runId=收件条目 id 天生一对一；
+  // 保留最近 50 个 run × 每件 500 条，超期条目前端显示终态
+  const RUN_EVENT_RUNS_CAP = 50;
+  const RUN_EVENTS_CAP = 500;
+  const runEventLog = new Map<string, Array<{ tsMs: number; type: string; data?: unknown }>>();
+  const captureRunEvent = (
+    runId: string,
+    tsMs: number,
+    type: string,
+    data?: unknown,
+  ): void => {
+    let arr = runEventLog.get(runId);
+    if (!arr) {
+      if (runEventLog.size >= RUN_EVENT_RUNS_CAP) {
+        runEventLog.delete(runEventLog.keys().next().value!); // 最旧 run 出环
+      }
+      arr = [];
+      runEventLog.set(runId, arr);
+    }
+    arr.push({ tsMs, type, data });
+    if (arr.length > RUN_EVENTS_CAP) arr.splice(0, arr.length - RUN_EVENTS_CAP);
+  };
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
     const p = chain.then(job, job);
     chain = p.then(
@@ -304,10 +330,16 @@ async function main(): Promise<void> {
     handlers: {
       chat: runChat,
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
+      runEvents: (runId) => runEventLog.get(runId) ?? [],
+      deleteWakes: (ids) => inbox.deleteIds(ids),
       status: () => {
         const now = Date.now();
         const delayed = [...inbox.all()].filter(
-          (i) => i.status === "pending" && i.deliverAtMs && i.deliverAtMs > now,
+          (i) =>
+            !i.deleted &&
+            i.status === "pending" &&
+            i.deliverAtMs &&
+            i.deliverAtMs > now,
         );
         const byStatus = { accepted: 0, running: 0, review: 0, done: 0, failed: 0 };
         for (const t of tasks.all()) byStatus[t.status] = (byStatus[t.status] ?? 0) + 1;

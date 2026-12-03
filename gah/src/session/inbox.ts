@@ -23,6 +23,8 @@ export interface WakeItem {
   deliverAtMs?: number;
   /** 幂等键（GoodyBox 收件事件 id 贯穿投递链）：同键 pending/running 存在即拒新入箱 */
   dedupKey?: string;
+  /** 删除墓碑（T-109 增删查）：折叠后条目从列表消失，文件层审计保留 */
+  deleted?: boolean;
 }
 
 interface StatusPatch {
@@ -91,7 +93,10 @@ export class WakeInbox {
     // 即返回原条目——重复投递（重拍/重启重投）不再引发重复 run（月报 4 连跑实锤）
     if (dedupKey) {
       const existing = this.ordered.find(
-        (i) => i.dedupKey === dedupKey && (i.status === "pending" || i.status === "running"),
+        (i) =>
+          i.dedupKey === dedupKey &&
+          !i.deleted &&
+          (i.status === "pending" || i.status === "running"),
       );
       if (existing) return existing;
     }
@@ -115,8 +120,31 @@ export class WakeInbox {
   hasDue(): boolean {
     const now = Date.now();
     return this.ordered.some(
-      (i) => i.status === "pending" && (!i.deliverAtMs || i.deliverAtMs <= now),
+      (i) =>
+        !i.deleted &&
+        i.status === "pending" &&
+        (!i.deliverAtMs || i.deliverAtMs <= now),
     );
+  }
+
+  /** tombstone 删除（谁都不许改，只许删）：追加 deleted 快照；支持批量。
+   *  返回实际删除的条数（不存在/已删的不计）。 */
+  async deleteIds(ids: string[]): Promise<number> {
+    let n = 0;
+    for (const id of ids) {
+      const item = this.byId.get(id);
+      if (!item || item.deleted) continue;
+      item.deleted = true;
+      await this.appendSnapshot(item);
+      n++;
+    }
+    if (n > 0) this.onEnqueued?.();
+    return n;
+  }
+
+  /** 折叠视图里的条目是否已删（gateway /inbox 过滤用） */
+  isDeleted(id: string): boolean {
+    return this.byId.get(id)?.deleted ?? false;
   }
 
   async setStatus(id: string, patch: StatusPatch): Promise<void> {
@@ -130,12 +158,15 @@ export class WakeInbox {
   takeNextPending(): WakeItem | undefined {
     const now = Date.now();
     return this.ordered.find(
-      (i) => i.status === "pending" && (!i.deliverAtMs || i.deliverAtMs <= now),
+      (i) =>
+        !i.deleted &&
+        i.status === "pending" &&
+        (!i.deliverAtMs || i.deliverAtMs <= now),
     );
   }
 
   pendingCount(): number {
-    return this.ordered.filter((i) => i.status === "pending").length;
+    return this.ordered.filter((i) => !i.deleted && i.status === "pending").length;
   }
 
   all(): readonly WakeItem[] {

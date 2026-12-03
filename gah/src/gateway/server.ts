@@ -32,6 +32,10 @@ export interface GatewayHandlers {
   enqueueWake(source: string, text: string, dedupKey?: string): Promise<{ id: string }>;
   /** 状态看板（GET /status，用户知情权：接下来要干什么/干的怎么样） */
   status(): Record<string, unknown>;
+  /** per-run 事件序列（收件条目工作流视图；空数组=已过保留期） */
+  runEvents(runId: string): Array<{ tsMs: number; type: string; data?: unknown }>;
+  /** tombstone 删除（谁都不许改，只许删；支持批量）；返回实际删除数 */
+  deleteWakes(ids: string[]): Promise<number>;
 }
 
 export interface Gateway {
@@ -117,6 +121,41 @@ export async function startGateway(opts: {
     // 状态看板（用户知情权：队列/排定/任务/记忆）
     if (route === "GET /status") {
       json(res, 200, handlers.status());
+      return;
+    }
+
+    // 收件条目工作流（T-109 增删查的「查」：per-item 事件时间线）
+    if (route === "GET /run-events") {
+      const runId = url.searchParams.get("runId") ?? "";
+      if (!runId) {
+        json(res, 400, { error: "runId required" });
+        return;
+      }
+      json(res, 200, { runId, events: handlers.runEvents(runId) });
+      return;
+    }
+
+    // 删除（谁都不许改，只许删）：tombstone 追加，单删/批量皆可
+    if (route === "POST /wake/delete") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 64 * 1024);
+          const parsed = JSON.parse(body) as { id?: string; ids?: string[] };
+          const ids = Array.isArray(parsed.ids)
+            ? parsed.ids.filter((x) => typeof x === "string" && x)
+            : typeof parsed.id === "string"
+              ? [parsed.id]
+              : [];
+          if (ids.length === 0) {
+            json(res, 400, { error: "id(s) required" });
+            return;
+          }
+          const deleted = await handlers.deleteWakes(ids);
+          json(res, 200, { deleted });
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
       return;
     }
 
@@ -266,7 +305,7 @@ export async function startGateway(opts: {
     // 投递失败场景侧车往往不在——那时本页也开不了，托盘死信角标兜底）
     if (route === "GET /inbox") {
       json(res, 200, {
-        items: inbox.all().map((i) => ({
+        items: inbox.all().filter((i) => !i.deleted).map((i) => ({
           ...i,
           text:
             i.text.length > INBOX_TEXT_CAP

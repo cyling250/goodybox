@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<!-- GAH 四视图（蓝图 §2 极简版，M2 基础上可观测性扩展）：对话/动态/收件箱/任务+提问应答。
-     动态页含三件套与工具调用统计面板（/obs，落盘持久化，重启可查历史频率与报错）；
-     事件行点击展开全文（去 160 字符截断）。收件箱 = wake 队列一站式视图。
+<!-- GAH 三视图（T-109 用户裁决：动态页整页删除，收件箱=第一操作面）：
+     对话 / 收件箱（增删查+多选批量删+每条目专属工作流时间线）/ 任务+提问应答。
+     事件收件箱（wake 队列）就是 always-on 的核心机制；**谁都不许改**——
+     只增（派活）、删（tombstone，文件审计保留）、查（列表+工作流）。
      单文件零依赖；token 从 URL query 取（stdout 捕获链接直开）。功能冻结
      清单：不做 markdown 编辑器/主题/插件（蓝图 §7.4），先能用再好看。 -->
 <html lang="zh-CN">
@@ -24,30 +25,28 @@
   .msg { padding:8px 12px; border-radius:8px; white-space:pre-wrap; word-break:break-word; }
   .msg.user { background:#243447; align-self:flex-end; }
   .msg.agent { background:#20262e; align-self:flex-start; }
-  .row { display:flex; gap:8px; margin-top:10px; }
+  .row { display:flex; gap:8px; margin-top:10px; align-items:center; }
   textarea, input { flex:1; background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
   button.act { background:var(--accent); color:#151515; border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
-  #feed { font-size:13px; display:flex; flex-direction:column; gap:4px; max-height:48vh; overflow-y:auto; }
-  .ev { padding:4px 8px; border-left:2px solid var(--line); }
-  .ev b { color:var(--accent); font-weight:600; }
-  .ev.err { border-left-color:#ff7f7f; }
-  .ev.err b { color:#ff7f7f; }
-  .ev pre { margin:6px 0 2px; padding:8px; background:#12161b; border-radius:6px;
-    font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; max-height:40vh; overflow-y:auto; }
-  .ev summary { cursor:pointer; list-style:none; }
-  table.stats { width:100%; border-collapse:collapse; font-size:12px; margin-top:6px; }
-  table.stats th, table.stats td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
-  table.stats th { color:var(--dim); font-weight:600; }
-  td.num { text-align:right; font-variant-numeric:tabular-nums; }
-  .errcell { color:#ff7f7f; }
+  button.danger { background:#3a1f1f; color:#ff9f9f; border:1px solid #6b3030; border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
+  button.danger:disabled { opacity:.4; cursor:default; }
   .task { padding:8px 0; border-bottom:1px solid var(--line); }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#2a2f37; color:var(--dim); }
-  .tag.running { color:#7fb2ff; } .tag.review { color:var(--accent); } .tag.done { color:#7fd08a; } .tag.failed { color:#ff7f7f; }
+  .tag.running { color:#7fb2ff; } .tag.review { color:var(--accent); } .tag.done, .tag.ok { color:#7fd08a; } .tag.failed { color:#ff7f7f; }
   .q { padding:8px 0; border-bottom:1px solid var(--line); }
-  .inbox-item { padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .inbox-item { padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .inbox-item summary { cursor:pointer; list-style:none; display:flex; gap:8px; align-items:baseline; }
+  .inbox-item summary .sel { flex:none; }
   .inbox-item pre { margin:6px 0 0; padding:8px; background:#12161b; border-radius:6px;
-    font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-word; max-height:32vh; overflow-y:auto; }
+    font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-word; max-height:28vh; overflow-y:auto; }
+  .wf { margin:8px 0 2px; border-left:2px solid var(--line); padding-left:10px; display:flex; flex-direction:column; gap:3px;
+    max-height:36vh; overflow-y:auto; font-size:12px; }
+  .wf .wev { padding:2px 6px; }
+  .wf .wev b { color:var(--accent); font-weight:600; }
+  .wf .wev.err b, .wf .wev.err { color:#ff7f7f; }
+  .wf .wev pre { margin:4px 0 0; padding:6px; background:#12161b; border-radius:6px;
+    font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; max-height:24vh; overflow-y:auto; }
+  .selbar { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -55,7 +54,6 @@
   <h1>GAH 管家</h1>
   <nav>
     <button id="tab-chat" class="active">对话</button>
-    <button id="tab-feed">动态</button>
     <button id="tab-inbox">收件箱</button>
     <button id="tab-task">任务</button>
   </nav>
@@ -69,16 +67,25 @@
       <button class="act" id="chatSend">发送</button>
     </div>
   </section>
-  <section id="view-feed" hidden>
-    <div class="panel"><div class="muted">工作状态</div><div id="statusStrip" class="muted">加载中…</div>
-      <div class="muted" style="margin-top:10px">定时三件套（落盘统计，重启不丢）</div><div id="scheduleStats">加载中…</div>
-      <div class="muted" style="margin-top:10px">工具调用统计（频率 / 报错）</div><div id="toolStats">加载中…</div>
-    </div>
-    <div class="panel"><div class="muted">自主工作事件流（实时；点事件行展开全文）</div><div id="feed"></div></div>
-  </section>
   <section id="view-inbox" hidden>
-    <div class="panel"><div class="muted">收件箱（wake 队列：手动派活 / 三件套定时 / 任务与回注）</div>
-      <div id="inboxList">加载中…</div></div>
+    <div class="panel"><div class="muted">工作状态</div><div id="statusStrip" class="muted">加载中…</div></div>
+    <div class="panel">
+      <div class="muted">增：派活给管家（进收件表，按队列自动执行）</div>
+      <div class="row">
+        <textarea id="wakeInput" rows="2" placeholder="一句话派活…（Enter 发送）"></textarea>
+        <button class="act" id="wakeSend">派活</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="selbar">
+        <span class="muted">收件箱（wake 队列：手动派活 / 三件套定时 / 任务与回注）——只增删查，谁都不许改</span>
+        <span>
+          <label class="muted">全选 <input type="checkbox" id="selAll"></label>
+          <button class="danger" id="batchDelete" disabled>删除选中</button>
+        </span>
+      </div>
+      <div id="inboxList">加载中…</div>
+    </div>
   </section>
   <section id="view-task" hidden>
     <div class="panel">
@@ -96,10 +103,18 @@ const api = (path, opt = {}) => fetch(path, {
   headers: { "content-type": "application/json", authorization: "Bearer " + token },
 });
 const $ = (id) => document.getElementById(id);
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+const TYPE_LABEL = { "run-started": "开工", "run-finished": "完成", "run-error": "出错",
+  "tool-call": "调用工具", "tool-result": "工具结果", "spill": "超窗落盘",
+  "chat-started": "对话开始", "chat-finished": "对话结束", "task-review": "任务待确认",
+  "task-failed": "任务失败", "compaction-started": "压缩开始", "compaction-finished": "压缩完成",
+  "outbox-reply": "回信落 outbox", "chat-archived": "对话集归档" };
 
 // ---- 视图切换 ----
-const views = ["chat", "feed", "inbox", "task"];
-const refreshers = { feed: refreshObs, inbox: refreshInbox, task: refreshTasks };
+const views = ["chat", "inbox", "task"];
+const refreshers = { inbox: refreshInbox, task: refreshTasks };
 for (const v of views) {
   $("tab-" + v).onclick = () => {
     views.forEach((x) => { $("view-" + x).hidden = x !== v; $("tab-" + x).classList.toggle("active", x === v); });
@@ -147,84 +162,7 @@ $("chatSend").onclick = sendChat;
 $("chatInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
 });
-addMsg("agent", "管家已就绪。下面的对话是有始有终的一集；自主工作在「动态」里。");
-
-// ---- 动态：统计（GET /obs，落盘持久化） + 事件流（/events SSE） ----
-const TYPE_LABEL = { "run-started": "开工", "run-finished": "完成", "run-error": "出错",
-  "tool-call": "调用工具", "tool-result": "工具结果", "chat-started": "对话开始",
-  "chat-finished": "对话结束", "task-review": "任务待确认", "task-failed": "任务失败",
-  "compaction-started": "压缩开始", "compaction-finished": "压缩完成" };
-const ERR_TYPES = new Set(["run-error", "task-failed"]);
-// 出错的工具结果（「错误：」前缀 = 全项目工具文本约定）也算错误行
-const isErrEvent = (evt) => ERR_TYPES.has(evt.type) ||
-  (evt.type === "tool-result" && typeof evt.data?.result === "string" && evt.data.result.startsWith("错误："));
-
-function fmtTime(ms) { return new Date(ms).toTimeString().slice(0, 8); }
-function fmtAgo(ms) {
-  if (!ms) return "—";
-  const m = Math.round((Date.now() - ms) / 60000);
-  return m <= 0 ? "刚刚" : m < 60 ? m + " 分钟前" : (m / 60).toFixed(1) + " 小时前";
-}
-
-// 事件行：<details> 折叠，展开即全文（去旧版 160 字符截断）
-function addEvent(evt) {
-  const det = document.createElement("details");
-  det.className = "ev" + (isErrEvent(evt) ? " err" : "");
-  const data = evt.data ? JSON.stringify(evt.data) : "";
-  det.innerHTML =
-    `<summary><span class="muted">${fmtTime(evt.tsMs)}</span> <b>${TYPE_LABEL[evt.type] ?? evt.type}</b> ` +
-    `<span class="muted">${esc(data.slice(0, 120))}</span></summary>` +
-    (evt.data ? `<pre>${esc(JSON.stringify(evt.data, null, 2))}</pre>` : "");
-  $("feed").prepend(det);
-}
-function esc(s) {
-  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-}
-
-function renderStats(snap) {
-  const rows = (arr, cols) => arr.map(cols).join("");
-  if (snap.schedules.length === 0) {
-    $("scheduleStats").innerHTML = '<div class="muted">（三件套尚无运行记录）</div>';
-  } else {
-    $("scheduleStats").innerHTML =
-      '<table class="stats"><tr><th>任务</th><th class="num">次数</th><th class="num">失败</th><th>最近</th><th>最近结果</th></tr>' +
-      rows(snap.schedules, (s) =>
-        `<tr><td>${esc(s.kind)}</td><td class="num">${s.runs}</td>` +
-        `<td class="num ${s.errors ? "errcell" : ""}">${s.errors}</td>` +
-        `<td class="muted">${fmtAgo(s.lastErrorMs && (!s.lastRunMs || s.lastErrorMs > s.lastRunMs) ? s.lastErrorMs : s.lastRunMs)}</td>` +
-        `<td class="${s.lastError ? "errcell" : "muted"}">${esc((s.lastError ?? s.lastReply ?? "").slice(0, 80))}</td></tr>`) +
-      "</table>";
-  }
-  if (snap.tools.length === 0) {
-    $("toolStats").innerHTML = '<div class="muted">（尚无工具调用记录）</div>';
-  } else {
-    $("toolStats").innerHTML =
-      '<table class="stats"><tr><th>工具</th><th class="num">调用</th><th class="num">报错</th><th>最近调用</th><th>最近报错</th></tr>' +
-      rows(snap.tools, (t) =>
-        `<tr><td>${esc(t.name)}</td><td class="num">${t.calls}</td>` +
-        `<td class="num ${t.errors ? "errcell" : ""}">${t.errors}</td>` +
-        `<td class="muted">${fmtAgo(t.lastCallMs)}</td>` +
-        `<td class="${t.lastError ? "errcell" : "muted"}">${esc((t.lastError ?? "").slice(0, 80))}</td></tr>`) +
-      "</table>";
-  }
-}
-
-async function refreshObs() {
-  try {
-    const snap = await (await api("/obs")).json();
-    renderStats(snap);
-    // 历史回填（只在首回）：/obs 的持久化事件 + replay=0 的 SSE 推新，零重叠
-    if (!historyLoaded) {
-      historyLoaded = true;
-      const seen = new Set();
-      for (const evt of [...snap.events].reverse()) {
-        seen.add(evt.seq);
-        addEvent(evt);
-      }
-      historySeen = seen;
-    }
-  } catch {}
-}
+addMsg("agent", "管家已就绪。每次对话是有始有终的一集；自主工作的全过程在「收件箱」里逐条可查。");
 
 // ---- 状态条（GET /status，5s 轮询——用户知情权：接下来要干什么/干的怎么样） ----
 function fmtDur(ms) {
@@ -248,52 +186,156 @@ async function refreshStatus() {
 setInterval(refreshStatus, 5000);
 refreshStatus();
 
-let historyLoaded = false;
-let historySeen = new Set();
+// ---- SSE（连接指示 + 收件箱/工作流实时刷新触发；不再整页铺事件） ----
+let inboxDirty = false;
+let openRunIds = new Set();
 const es = new EventSource("/events?token=" + encodeURIComponent(token) + "&replay=0");
 es.onopen = () => { $("conn").textContent = "已连接"; };
 es.onerror = () => { $("conn").textContent = "连接断开（重试中）"; };
 es.onmessage = (m) => {
+  inboxDirty = true;
   try {
     const evt = JSON.parse(m.data);
-    if (historySeen.has(evt.seq)) return; // 历史回填与 SSE 推新的重叠窗口去重
-    addEvent(evt);
+    if (evt.runId && openRunIds.has(evt.runId)) appendWfEvent(evt.runId, evt);
   } catch {}
 };
 
-// ---- 收件箱（GET /inbox：wake 队列一站式） ----
+// ---- 收件箱（增删查；谁都不许改） ----
 const INBOX_TAG = { pending: "待执行", running: "执行中", done: "完成", failed: "失败" };
-const SOURCE_LABEL = { schedule: "定时三件套", manual: "手动派活", answer: "提问回注", gateway: "网关" };
+const SOURCE_LABEL = { schedule: "定时三件套", manual: "手动派活", answer: "提问回注", gateway: "网关", task: "任务", probe: "探针" };
+function fmtTime(ms) { return new Date(ms).toTimeString().slice(0, 8); }
+
+// 增
+async function sendWake() {
+  const input = $("wakeInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  await api("/wake", { method: "POST", body: JSON.stringify({ source: "manual", text }) });
+  refreshInbox();
+}
+$("wakeSend").onclick = sendWake;
+$("wakeInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWake(); }
+});
+
+// 查（列表；per-item 工作流展开时按 runId 拉取）
+const WF_TYPES_OK = new Set(); // 全类型都可进时间线
+function wfRow(evt) {
+  const div = document.createElement("div");
+  div.className = "wev";
+  const data = evt.data ? JSON.stringify(evt.data) : "";
+  div.innerHTML =
+    `<span class="muted">${fmtTime(evt.tsMs)}</span> <b>${TYPE_LABEL[evt.type] ?? evt.type}</b> ` +
+    `<span class="muted">${esc(data.slice(0, 110))}</span>` +
+    (evt.data ? `<details><summary class="muted" style="cursor:pointer">全文</summary>` +
+      `<pre>${esc(JSON.stringify(evt.data, null, 2))}</pre></details>` : "");
+  return div;
+}
+async function loadWorkflow(runId, container) {
+  container.textContent = "加载工作流…";
+  try {
+    const { events } = await (await api("/run-events?runId=" + encodeURIComponent(runId))).json();
+    container.textContent = "";
+    if (events.length === 0) {
+      container.innerHTML = '<div class="muted">（该条目早于工作流记录上线，或事件已过保留期——仅显示终态）</div>';
+      return;
+    }
+    for (const evt of events) container.appendChild(wfRow(evt));
+    openRunIds.add(runId);
+  } catch (e) { container.textContent = "加载失败：" + e; }
+}
+function appendWfEvent(runId, evt) {
+  const container = document.querySelector(`.wf[data-runid="${runId}"]`);
+  if (container) container.appendChild(wfRow(evt));
+}
+
 async function refreshInbox() {
   try {
     const { items } = await (await api("/inbox")).json();
+    const keep = openRunIds;
     $("inboxList").innerHTML = "";
     if (items.length === 0) {
-      $("inboxList").innerHTML = '<div class="muted">（收件箱为空）</div>';
+      $("inboxList").innerHTML = '<div class="muted">（收件箱为空——派活或等定时任务入箱）</div>';
+      $("batchDelete").disabled = true;
       return;
     }
     for (const it of items) {
       const det = document.createElement("details");
       det.className = "inbox-item";
+      det.dataset.id = it.id;
       const src = it.source.startsWith("task:") ? "任务" : (SOURCE_LABEL[it.source] ?? it.source);
       det.innerHTML =
-        `<summary><span class="tag ${it.status}">${INBOX_TAG[it.status] ?? it.status}</span>` +
+        `<summary><input type="checkbox" class="sel" data-id="${it.id}">` +
+        `<span class="tag ${it.status}">${INBOX_TAG[it.status] ?? it.status}</span>` +
         `<b>${esc(src)}</b> <span class="muted">${new Date(it.createdAtMs).toLocaleString()}</span>` +
         `<span class="muted">${esc(it.text.slice(0, 60))}</span></summary>` +
         `<pre>${esc(it.text)}${it.error ? "\n\n[错误] " + it.error : ""}` +
         (it.deliverAtMs && it.status === "pending" ? "\n\n[延迟投递] " + new Date(it.deliverAtMs).toLocaleString() : "") +
-        "</pre>";
+        `</pre><div class="wf" data-runid="${it.id}"></div>` +
+        `<div class="row" style="justify-content:flex-end"><button class="danger" data-del="${it.id}">删除</button></div>`;
       $("inboxList").appendChild(det);
     }
+    // 展开时按需拉工作流（lazy）
+    $("inboxList").querySelectorAll("details.inbox-item").forEach((det) => {
+      det.addEventListener("toggle", () => {
+        if (det.open) {
+          const runId = det.dataset.id;
+          const wf = det.querySelector(".wf");
+          if (wf && !wf.dataset.loaded) { wf.dataset.loaded = "1"; loadWorkflow(runId, wf); }
+        } else {
+          openRunIds.delete(det.dataset.id);
+        }
+      });
+    });
+    // 单删
+    $("inboxList").querySelectorAll("[data-del]").forEach((b) => {
+      b.onclick = async () => {
+        await api("/wake/delete", { method: "POST", body: JSON.stringify({ id: b.dataset.del }) });
+        refreshInbox();
+      };
+    });
+    // 多选状态保持 + 全选/批量删可用性
+    $("inboxList").querySelectorAll(".sel").forEach((cb) => {
+      cb.checked = selectedIds.has(cb.dataset.id);
+      cb.onclick = (e) => {
+        if (cb.checked) selectedIds.add(cb.dataset.id); else selectedIds.delete(cb.dataset.id);
+        $("batchDelete").disabled = selectedIds.size === 0;
+      };
+    });
+    $("selAll").checked = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+    $("batchDelete").disabled = selectedIds.size === 0;
   } catch (e) { $("inboxList").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
 }
 
-// 动态/收件箱打开期间 15s 一拍轻刷新（本地请求，代价可忽略）
+// 删（批量多选；选择权在用户）
+$("selAll").onclick = () => {
+  const on = $("selAll").checked;
+  $("inboxList").querySelectorAll(".sel").forEach((cb) => { cb.checked = on; });
+  syncSelected();
+  $("batchDelete").disabled = selectedIds.size === 0;
+};
+$("inboxList").addEventListener("change", syncSelected);
+function syncSelected() {
+  selectedIds = new Set([...$("inboxList").querySelectorAll(".sel:checked")].map((cb) => cb.dataset.id));
+  $("batchDelete").disabled = selectedIds.size === 0;
+}
+let selectedIds = new Set();
+$("batchDelete").onclick = async () => {
+  const ids = [...selectedIds];
+  if (ids.length === 0) return;
+  await api("/wake/delete", { method: "POST", body: JSON.stringify({ ids }) });
+  selectedIds = new Set();
+  refreshInbox();
+};
+
+// 实时刷新：SSE 事件到达 → 3s 节流刷列表（本地请求，代价可忽略）
+let inboxRefreshTimer = null;
 setInterval(() => {
-  if (!$("view-feed").hidden) refreshObs();
-  if (!$("view-inbox").hidden) refreshInbox();
-}, 15000);
-refreshObs();
+  if (inboxDirty && !$("view-inbox").hidden) { inboxDirty = false; refreshInbox(); }
+}, 3000);
+setInterval(() => { if (!$("view-inbox").hidden) refreshInbox(); }, 60000);
+refreshInbox();
 
 // ---- 任务与提问 ----
 async function refreshTasks() {
