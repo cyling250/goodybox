@@ -254,6 +254,12 @@
 > 每条坑必须链接到产生它的历史任务条目。
 > 维护智能体：Agent_20261117004800
 
+### P-108 提示词缺当前时刻——agent 瞎猜日期，域工具查空数据
+- **关联任务**：T-108 观察期 ｜ 记录智能体：Agent_20261202122000
+- **现象**：定时归纳调 goodybox_activity_daily 传「2026-02-14」（非今天）→ 全天空数据→「本小时无新增活动」；此前 outbox 文件名「2026-02-14-喝水提醒」同病根。用户疑惑「监控开了为什么没内容」。
+- **原因**：system prompt 无任何当前时间信息，模型自行幻觉日期；且提示词为 boot 期一次性装配，长驻进程即便注入也会陈旧。
+- **解决**：currentTimeLine（日期+星期+HH:mm+「日期以此为准」）经 loop.run systemPromptOverride 每轮装配刷新（wake/chat 均改 per-run）；教训：agent 提示词永远要有权威时钟，「今天」绝不能靠模型记忆。
+
 ### P-107 压缩基线带毒——tool 消息协议 400，每小时任务全部第一轮失败
 - **关联任务**：T-108 观察期 ｜ 记录智能体：Agent_20261202122000
 - **现象**：定时归纳 wake 报 `LoopError: tool 消息必须响应前置 tool_calls`（DeepSeek 400），wake 时间线上所有任务第一轮即失败。
@@ -414,6 +420,7 @@
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
 | 2026-12-02 18:4x | Agent_20261202122000 | 当前任务(A 级销账) / gah(episodes 分集/spill 兜底/agents-seed 预置/config/chatIdleMinutes/loop spillDir) / git(f0ff89e) / 本机(重启 GAH+AGENTS.md 落盘实证) | A 级修复①②⑤：对话 idle 分集归档（归档不压缩）/单轮超窗 spill 同轮重试/AGENTS.md 预置（六域+双禁令+记忆纪律）；真机 AGENTS.md 落盘实证 | vitest 73 绿；遗留仅 ④session 端点组按需再落；GAH 24340 全修复版运行中 |
+| 2026-12-03 11:2x | Agent_20261202122000 | 踩坑记录(P-108) / gah(prompt currentTimeLine+loop systemPromptOverride+main per-run 装配) / tests(prompt 时刻注入) / git(745b5a2+本笔) / 本机(重启 GAH 12536) | 用户报「监控开了但 MCP 查无内容」：agent 幻觉日期查 2026-02-14（非今天）——提示词缺权威时钟，每轮装配 currentTimeLine 修复；另答疑 MCP 边界（跨围栏读写必须走域工具=审计/打码/协议一致，不做裸 fs） | vitest 88 绿；监控数据正常记录（今日 textlog 74K）；12:00 起观察日报产出 |
 | 2026-12-03 10:3x | Agent_20261202122000 | 踩坑记录(P-107) / 当前任务(观察期事件二) / gah(sanitize 净化器+loop 装配净化+compaction 边界修复) / tests(sanitize.test 四组+边界回归) / git(eb04cd3+本笔) / 本机(重启 GAH+治愈验证) | 定时归纳 wake 400 根因修复：压缩基线带毒（悬空 tool）三层修复（净化器/装配净化/边界回退+基线净化双保险），治愈验证用生产中毒会话真实副本真机跑通 | vitest 87 绿；GAH 21000 带修复运行；每小时任务恢复 |
 | 2026-12-02 22:3x | Agent_20261202122000 | 踩坑记录(P-105) / 当前任务(观察期事件) / app(main+MainWindow 退出留痕) / 台账 / git(一笔) / 本机(重启恢复服务) | 用户报「程序报错退出」：取证 Explorer 22:26 崩溃（WER 实锤）+GoodyBox 静默退出（零痕迹，根因未定，候选 P-080 家族/外壳先崩级联/清尾时序巧合）；P-105 入档，退出路径可观测化（事件循环 rc+反装配留痕→qt 日志） | build-check 0 警 ctest 绿；服务已重启恢复；再发生按留痕定位 |
 | 2026-12-02 18:2x | Agent_20261202122000 | 当前任务(架构核对 A 级挂账) / ui/agent(失焦即收) / app(孤儿杀树) / git(0cde46a) / 本机(重链重启) | 架构核对：蓝图逐条比对实现——核心链路全对齐（五层装配/三视图/幂等投递/压缩 v1/围栏审批），5 项 A 级缺口挂账（chat 分集/spill 兜底/mcp_server 孤儿已修/session 端点/AGENTS.md 预置）+5 项 B 级已声明偏差；当场修 2 处 C 级 | build-check 0 警 ctest 绿；生产树重链运行中 |
