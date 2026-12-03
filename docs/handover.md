@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-03 16:3x（**T-110 收件箱分页条件查询**：GET /inbox 四维过滤（状态/来源/时间窗/文本包含）+page/pageSize 切片（active 置顶·终态最新在前·total/page/pageSize）；web 筛选条+分页条（管理系统风格，条件变更即查）；vitest 105 绿+scratch 浏览器 E2E 全过；生产侧车已重启生效 PID 26548） · Agent_20261203163000
+> 最后更新：2026-12-03 16:5x（**T-110 收件箱分页条件查询**：GET /inbox 四维过滤+page/pageSize 切片，web 筛选条+分页条，vitest 105 绿+浏览器 E2E 全过，生产生效；**T-111 ini 存量脏值清理**：删改名前旧安装目录 pin/saveDir+死键 ballPos，重启实证零残留，升级链用户同款值待裁决） · Agent_20261203163000
 
 ## 项目快照
 
@@ -66,6 +66,11 @@
 - **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:59:11 relay_t104c 真重链拉起 PID 25824——exe 12:59:04 二进制特征扫描证实会话清隐编入，生产树 ctest Passed；清隐实测生效：每拍 4 个，13:0x 旧投递轮次全部出清、workspace 仅剩本轮 3 个受保护会话；sidecar 孤儿接管 3080 已监听，mcp_server 按需拉起；**12:20 曾误拉 02:29 旧 exe 并抢锁致 t104b LNK1104，见 P-103**）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
+
+### T-111 改名前存量脏值取证与清理（ini pin/saveDir 残留旧安装目录）
+- **执行智能体**：Agent_20261203163000
+- **结果**：✅ 用户报设置页残留旧安装目录路径（D:/PopTools 同源口径）——取证：D 盘目录已清（11-30 卸载全清）+源码全库零命中，脏值系 11-30 保全 API Key **原样复制**的 ini 携带的旧默认值（12-03 只修过 apiKey 没人动它）；隐患=贴图落盘 mkpath 会复活该目录（PinWindow.cpp:131）；体面退出→删 [pin] saveDir（回落默认 exe 旁 tempGoodyBox）+死键 [dsh] ballPos→重启实证（ini 零命中、GoodyBox 26232+侧车 31680）
+- **相关坑**：无 ｜ 细档：无 ｜ **遗留待裁决**：改名前安装版升级链用户的 ini 有同款脏值（贴一次图即复活旧目录），代码级一次性迁移需把旧品牌串写回源码（与 T-101 零旧名纪律冲突）——待用户定
 
 ### T-110 收件箱分页条件查询（管理系统风格，v0.6.2 批次）
 - **执行智能体**：Agent_20261203163000
@@ -210,7 +215,7 @@
 
 **遗留候修（非阻塞，P3 级）**：R5-B3（PinWindow 数量上限）/ R5-B4（F3 剪贴板无图静默）；R6-C17/C18 缓议；SnapshotOcrPipeline 归属防护残余理论窗口；ClipboardListener 哈希口径；ChatSession 序列口径；流式光标"▍"；日历 DPR 变更/多屏未自适应（主屏物理一次构建，见细档 t054 §2——拓扑重建+矩形换算已由 T-079 根修，余 renderer 不随屏几何重建）
 
-**移交备忘**：①API Key：**本机（C 机）当前无 GoodyBox.ini**——11-30 由 D:\GoodyBox\GoodyBox.ini 原样复制保全的那份 ini 留在旧机，未随 T-088 fresh clone 迁来；翻译功能需在设置页重填 API Key（或从旧机拷 ini，未读内容口径不变）；红线不变（不入仓库、不许读取外传）；②重建前杀 GoodyBox.exe（旧名 GoodyBox.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=GoodyBox（数据根 %LOCALAPPDATA%\GoodyBox\GoodyBox）、GoodyBox.ini、tempGoodyBox、MCP 工具前缀 goodybox_*、serverInfo "goodybox"、窗口类名/mutex/共享段/hook DLL（GoodyBoxCalendarHook*）、CMake 中间库目标 goodybox_*、命名空间 goodybox、自启注册表键名 "GoodyBox"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempGoodyBox 残留清理，D:\GoodyBox 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 GoodyBox）。**DSH 托管家（T-104）= `%LOCALAPPDATA%\GoodyBox\dsh` 单层**（Paths::dshHome，sidecar 以 DSH_HOME 注入，patch 在其 profiles/web/cordis.patch.yml；程序在 tools/node|dsh）；旧 `~/.dsh` 已随 T-104 授权删除；%LOCALAPPDATA%\GoodyBox\GoodyBox\dsh 是成文/种子数据（digestDir）——**别把托管家与 digestDir 混为一谈，也别按 P-073 时代的 dsh-home 口径去别处找 patch**
+**移交备忘**：①API Key：**本机（C 机）ini = build/Release/GoodyBox.ini**（11-30 自安装版**原样复制**的保全件 + 12-03 补写 test key；红线不变：不入仓库、不许读取外传）。**T-111（12-03 16:5x）已清理其携带的改名前存量脏值**：删 [pin] saveDir 旧安装目录值（贴图回落默认 exe 旁 tempGoodyBox）+死键 [dsh] ballPos——教训：原样复制 ini 会把旧默认值一起搬走，洗名/换装后要过一遍存量键；②重建前杀 GoodyBox.exe（旧名 GoodyBox.exe 同杀）+ RapidOCR-json.exe；③崩溃自诊日志在 build/Release/crash/（产物名 GoodyBox-*.dmp/.log）；④本机屏幕 150% DPI（物理=逻辑×1.5）；⑤跑 ctest 前 GetAsyncKeyState 自检无 Ctrl/Alt 残留（历史夜间实验曾泄漏修饰键卡下，见 P-046）；⑥桌面日历与 rlqd 复刻版/原版 DesktopCal 不可同时运行（都子类化同两个桌面窗口）；⑦**改名后的数据身份 pin 清单（T-086，勿"顺手统一"）**：QStandardPaths org/app=GoodyBox（数据根 %LOCALAPPDATA%\GoodyBox\GoodyBox）、GoodyBox.ini、tempGoodyBox、MCP 工具前缀 goodybox_*、serverInfo "goodybox"、窗口类名/mutex/共享段/hook DLL（GoodyBoxCalendarHook*）、CMake 中间库目标 goodybox_*、命名空间 goodybox、自启注册表键名 "GoodyBox"、dsh-setup 旧 zip 名——全部是数据/协议/运行时身份，改名换值=数据搬家或断链。安装版已于 2026-11-30 应用户要求卸载（unins000 静默卸 + 悬空自启键删除 + ini/tempGoodyBox 残留清理，D:\GoodyBox 全清）；现仅存开发实例 build/Release/GoodyBox.exe，自启如需在设置页重开（写同名 Run 键 GoodyBox）。**DSH 托管家（T-104）= `%LOCALAPPDATA%\GoodyBox\dsh` 单层**（Paths::dshHome，sidecar 以 DSH_HOME 注入，patch 在其 profiles/web/cordis.patch.yml；程序在 tools/node|dsh）；旧 `~/.dsh` 已随 T-104 授权删除；%LOCALAPPDATA%\GoodyBox\GoodyBox\dsh 是成文/种子数据（digestDir）——**别把托管家与 digestDir 混为一谈，也别按 P-073 时代的 dsh-home 口径去别处找 patch**
 
 ### 功能候选（未排期——下一会话可直接从表内挑活）
 
@@ -389,6 +394,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-03 16:5x | Agent_20261203163000 | 历史任务(T-111) / 移交备忘①(ini 口径刷新) / 头部 / 台账 / 本机(--quit→ini 清理→重启 26232+侧车 31680) / git(docs 一笔) | 用户问「设置页为何残留旧安装目录路径」：取证 D 盘已清+源码零命中，脏值=11-30 原样复制的 ini 携带的旧默认值（隐患：贴图 mkpath 会复活该目录）；删 [pin] saveDir（回落默认）+死键 [dsh] ballPos，重启实证零残留 | 升级链用户同款存量值候选修（待用户裁决）；temp_scripts 遗留 relay 脚本均系历史已执行件 |
 | 2026-12-03 16:4x | Agent_20261203163000 | 台账/历史/坑区（存量压实） | 主档 537→416 行：T-104~T-106 原文剪切 → tasks-104-106.md；P-083/P-084/P-088 → pits-083-088.md；台账 62 旧行 → ledger-arch.md（机械搬移零改写，主档各留一行索引） | 归档分册只增不改；主档回到 500 行预算内 |
 | 2026-12-03 16:3x | Agent_20261203163000 | 头部 / 历史任务(T-110) / 当前任务(T-110 块) / 台账 / gah(server /inbox 过滤分页+web 筛选分页条+gateway 用例) / git(本笔) / 本机(杀侧车 21184→看门狗补拉 26548) | 用户确认 T-109 交付状态（CRON CRUD+本地库均落地，口径=任务定义在 user-tasks.json）+批「收件箱做分页条件查询」：/inbox 四维过滤+page/pageSize+active 置顶，web 管理系统式筛选条/分页条；scratch 实例浏览器 E2E 全过 | vitest 105 绿；生产侧车新代码运行；距 17:00 整点任务窗口充足 |
 | 2026-12-02 18:4x | Agent_20261202122000 | 当前任务(A 级销账) / gah(episodes 分集/spill 兜底/agents-seed 预置/config/chatIdleMinutes/loop spillDir) / git(f0ff89e) / 本机(重启 GAH+AGENTS.md 落盘实证) | A 级修复①②⑤：对话 idle 分集归档（归档不压缩）/单轮超窗 spill 同轮重试/AGENTS.md 预置（六域+双禁令+记忆纪律）；真机 AGENTS.md 落盘实证 | vitest 73 绿；遗留仅 ④session 端点组按需再落；GAH 24340 全修复版运行中 |
