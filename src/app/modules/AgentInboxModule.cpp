@@ -291,9 +291,13 @@ void AgentInboxModule::scheduleTick()
     const auto due = agentharness::dueScheduledTasks(
         now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage(), m_iv);
     bool fired = false;
+    // 日期字面注入（P-109）：模型会模仿历史里的旧日期（2026-02-14 事件），
+    // 「今天」绝不能靠推理——prompt 首行携带字面日期
+    const QString dateLine = QStringLiteral("今天是 %1（当地时间，下同），不是任何其他日期。")
+                                 .arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
     const auto fire = [&](const QString &kind, const QString &text) {
         m_inbox.bookmarks.insert(kind, now);
-        enqueue(QStringLiteral("schedule"), text);
+        enqueue(QStringLiteral("schedule"), dateLine + text);
         fired = true;
     };
     if (due.digest)
