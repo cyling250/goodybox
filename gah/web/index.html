@@ -14,6 +14,7 @@
 <style>
   :root { --bg:#111418; --panel:#1a1e24; --line:#2a2f37; --fg:#d7dce3; --dim:#8b94a1; --accent:#e8a33d; }
   * { box-sizing:border-box; }
+  [hidden] { display:none !important; } /* 修复 T-116：display:flex 等作者样式不得压过 hidden */
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif; }
   header { display:flex; align-items:center; gap:16px; padding:10px 18px; border-bottom:1px solid var(--line); }
   header h1 { font-size:15px; margin:0; color:var(--accent); }
@@ -36,12 +37,14 @@
   body.chat-active #chatComposer { max-width:none; }
   body.chat-active #chatLog { display:flex; flex:1; overflow-y:auto; flex-direction:column; gap:8px; padding:4px 2px 12px; }
   body.chat-active #chatComposerBottom { display:block; }
-  .msg { padding:8px 12px; border-radius:10px; white-space:pre-wrap; word-break:break-word; max-width:82%; }
-  .msg.user { background:#243447; align-self:flex-end; }
-  .msg.agent { background:#20262e; align-self:flex-start; }
-  .msg .mdcode { background:#12161b; border-radius:6px; padding:8px; font:12px/1.5 Consolas,monospace;
+  /* 用户消息=气泡；管家回复=全宽 markdown 文档（DSH 口径，无气泡） */
+  .msg.user { background:#243447; align-self:flex-end; max-width:82%; padding:8px 12px; border-radius:10px;
+    white-space:pre-wrap; word-break:break-word; }
+  .md-doc { align-self:stretch; padding:4px 2px; }
+  .md-doc .mdcode, .mdcode { background:#12161b; border-radius:6px; padding:8px; font:12px/1.5 Consolas,monospace;
     white-space:pre-wrap; word-break:break-all; margin:4px 0; }
-  .msg code { background:#12161b; border-radius:4px; padding:1px 5px; font:12px Consolas,monospace; }
+  .md-doc code, code { background:#12161b; border-radius:4px; padding:1px 5px; font:12px Consolas,monospace; }
+  .chat-working { color:var(--dim); font-size:12px; margin-bottom:4px; }
   .chat-act { border-left:2px solid var(--line); padding-left:8px; margin-top:6px; font-size:12px;
     display:flex; flex-direction:column; gap:2px; }
   .chat-act .wev { padding:1px 4px; }
@@ -51,6 +54,8 @@
   button.danger { background:#3a1f1f; color:#ff9f9f; border:1px solid #6b3030; border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
   button.danger:disabled { opacity:.4; cursor:default; }
   .task { padding:8px 0; border-bottom:1px solid var(--line); }
+  .item-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .item-row .grow { flex:1; min-width:0; }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#2a2f37; color:var(--dim); }
   .tag.running { color:#7fb2ff; } .tag.review { color:var(--accent); } .tag.done, .tag.ok { color:#7fd08a; } .tag.failed { color:#ff7f7f; }
   .q { padding:8px 0; border-bottom:1px solid var(--line); }
@@ -182,14 +187,16 @@
   </section>
   <section id="view-sched" hidden>
     <div class="panel">
-      <div class="muted">内置任务（内容锁定；间隔可调，GoodyBox 定时器驱动）</div>
-      <div class="task"><b>记录归纳</b> <span class="muted">增量更新本日工作记录</span> —— 每
-        <input id="ivDigest" type="number" min="1" max="72" style="width:60px"> 小时</div>
-      <div class="task"><b>月报探查</b> <span class="muted">补收当月月报缺漏（只记本日之前）</span> —— 每日
-        <input id="ivMonthly" type="number" min="0" max="23" style="width:60px"> 点</div>
-      <div class="task"><b>待办自动管理</b> <span class="muted">推断待办线索自动增删改查</span> —— 每
-        <input id="ivTodo" type="number" min="1" max="72" style="width:60px"> 小时</div>
-      <div class="row" style="justify-content:flex-end"><button class="act" id="ivSave">保存间隔</button></div>
+      <div class="muted">内置任务（内容锁定；CRON 五段 = 分 时 日 月 周，与自定义任务同口径）</div>
+      <div class="task"><b>记录归纳</b> <span class="muted">增量更新本日工作记录</span> ——
+        <input id="ivDigest" class="f" placeholder="0 * * * *" style="flex:none; width:170px"></div>
+      <div class="task"><b>月报探查</b> <span class="muted">补收当月月报缺漏（只记本日之前）</span> ——
+        <input id="ivMonthly" class="f" placeholder="0 4 * * *" style="flex:none; width:170px"></div>
+      <div class="task"><b>待办自动管理</b> <span class="muted">推断待办线索自动增删改查</span> ——
+        <input id="ivTodo" class="f" placeholder="0 * * * *" style="flex:none; width:170px"></div>
+      <div class="row" style="justify-content:flex-end">
+        <span class="muted" id="ivStatus"></span>
+        <button class="act" id="ivSave">保存 CRON</button></div>
     </div>
     <div class="panel">
       <div class="muted">用户自定义（完整定义权限：CRON 五段 = 分 时 日 月 周）</div>
@@ -224,7 +231,10 @@
     <div class="panel">
       <div class="selbar">
         <span class="muted">技能（SKILL.md 目录式，兼容 DSH 格式；关=不注入提示词装配）</span>
-        <span><button class="pg" id="skillsRefresh">刷新技能</button></span>
+        <span>
+          <button class="pg" id="skillsRefresh">刷新技能</button>
+          <button class="pg" id="skillsOpenDir">打开文件夹</button>
+        </span>
       </div>
       <div class="muted" style="margin-top:6px">新增技能：把技能文件夹（含 SKILL.md）复制进技能目录，或直接对话让管家自己写——此处不做手动表单。<span id="skillsRoot"></span></div>
       <div id="skillsList">加载中…</div>
@@ -234,14 +244,34 @@
     <div class="panel">
       <div class="selbar">
         <span class="muted">MCP 工具（关=不进模型工具面；状态重启保持）</span>
-        <span><button class="pg" id="mcpRefresh">刷新</button></span>
+        <span>
+          <button class="pg" id="mcpRefresh">刷新</button>
+          <button class="pg" id="mcpOpenDir">打开文件夹</button>
+        </span>
       </div>
       <div id="mcpListBody">加载中…</div>
     </div>
   </section>
   <section id="view-prompt" hidden>
     <div class="panel">
-      <div class="muted">个性化提示词（AGENTS.md——每轮装配进系统提示；保存后下一轮生效，上限 32KB）</div>
+      <div class="muted">模型思考强度（GLM=thinking 开关、DeepSeek=切 reasoner 模型、OpenAI 系=reasoning_effort；端点不支持时自动降级）</div>
+      <div class="row">
+        <select id="thinkingSel" class="f">
+          <option value="off">关闭思考</option>
+          <option value="low">思考强度：低</option>
+          <option value="medium">思考强度：中</option>
+          <option value="high">思考强度：高</option>
+        </select>
+        <span class="muted" id="thinkingStatus"></span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="muted">人格塑造层（内置默认人格——绝对不可改，随 AGENTS.md 拼接进每轮系统提示）</div>
+      <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">查看固定人格全文</summary>
+        <pre class="mdcode" id="personaText" style="margin-top:6px">加载中…</pre></details>
+    </div>
+    <div class="panel">
+      <div class="muted">个性化提示词（AGENTS.md——与固定人格层拼接；保存后下一轮生效，上限 32KB）</div>
       <textarea id="promptText" rows="18" style="margin-top:8px"></textarea>
       <div class="row" style="justify-content:flex-end">
         <span class="muted" id="promptStatus"></span>
@@ -296,9 +326,14 @@ setInterval(updateGreeting, 60_000);
 
 function addMsg(cls, text) {
   const div = document.createElement("div");
-  div.className = "msg " + cls;
-  if (cls === "agent") div.innerHTML = mdLite(text);
-  else div.textContent = text;
+  if (cls === "agent") {
+    // 管家回复=全宽 markdown 文档（DSH 口径：无气泡）
+    div.className = "md-doc";
+    div.innerHTML = mdLite(text);
+  } else {
+    div.className = "msg user";
+    div.textContent = text;
+  }
   $("chatLog").appendChild(div);
   $("chatLog").scrollTop = $("chatLog").scrollHeight;
   updateChatMode();
@@ -339,7 +374,21 @@ async function sendChatFrom(inputId, btnId) {
   input.value = "";
   input.disabled = true; $(btnId).disabled = true;
   addMsg("user", text);
-  const agentDiv = addMsg("agent", "");
+  // 管家消息：全宽 markdown 文档 + 「已工作 N 秒」提示（流式期间逐 delta 重渲染）
+  const agentDiv = document.createElement("div");
+  agentDiv.className = "md-doc";
+  const status = document.createElement("div");
+  status.className = "chat-working";
+  status.textContent = "管家工作中… 0 秒";
+  const content = document.createElement("div");
+  agentDiv.appendChild(status);
+  agentDiv.appendChild(content);
+  $("chatLog").appendChild(agentDiv);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  updateChatMode();
+  const t0 = Date.now();
+  const ticker = setInterval(() => { status.textContent = `管家工作中… ${Math.round((Date.now() - t0) / 1000)} 秒`; }, 500);
+  let raw = "";
   try {
     const resp = await api("/chat", { method: "POST", body: JSON.stringify({ text }) });
     const reader = resp.body.getReader();
@@ -354,14 +403,24 @@ async function sendChatFrom(inputId, btnId) {
         const frame = buf.slice(0, i); buf = buf.slice(i + 2);
         if (!frame.startsWith("data:")) continue;
         const evt = JSON.parse(frame.slice(5));
-        if (evt.type === "delta") agentDiv.textContent += evt.text;
-        if (evt.type === "error") agentDiv.textContent += "\n[出错] " + evt.error;
+        if (evt.type === "delta") { raw += evt.text; content.innerHTML = mdLite(raw); }
+        if (evt.type === "error") { raw += "\n\n[出错] " + evt.error; content.innerHTML = mdLite(raw); }
         if (evt.type === "done") {
+          clearInterval(ticker);
+          status.remove();
+          content.innerHTML = mdLite(raw);
           if (evt.runId) await attachChatActivity(evt.runId, agentDiv);
         }
       }
     }
-  } catch (e) { agentDiv.textContent += "\n[连接失败] " + e; }
+  } catch (e) {
+    clearInterval(ticker);
+    status.remove();
+    raw += "\n\n[连接失败] " + e;
+    content.innerHTML = mdLite(raw);
+  }
+  clearInterval(ticker);
+  status.remove();
   input.disabled = false; $(btnId).disabled = false; input.focus();
 }
 const wireChat = () => {
@@ -653,13 +712,13 @@ setInterval(() => {
 refreshInbox();
 refreshAskReview();
 
-// ---- 自动化任务（内置间隔 + 用户自定义 CRON） ----
+// ---- 自动化任务（内置 CRON + 用户自定义 CRON） ----
 async function refreshSched() {
   try {
     const st = await (await api("/schedule")).json();
-    $("ivDigest").value = st.builtin.digestIntervalHours ?? 1;
-    $("ivMonthly").value = st.builtin.monthlyHour ?? 4;
-    $("ivTodo").value = st.builtin.todoIntervalHours ?? 1;
+    $("ivDigest").value = st.builtin.digestCron ?? "0 * * * *";
+    $("ivMonthly").value = st.builtin.monthlyCron ?? "0 4 * * *";
+    $("ivTodo").value = st.builtin.todoCron ?? "0 * * * *";
     const list = Array.isArray(st.custom) ? st.custom : [];
     if (list.length === 0) {
       $("customList").innerHTML = '<div class="muted">（暂无自定义任务——上方表单新建）</div>';
@@ -692,11 +751,16 @@ async function refreshSched() {
   } catch (e) { $("customList").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
 }
 $("ivSave").onclick = async () => {
-  await api("/schedule/builtin", { method: "POST", body: JSON.stringify({
-    digestIntervalHours: Number($("ivDigest").value) || 1,
-    monthlyHour: Number($("ivMonthly").value),
-    todoIntervalHours: Number($("ivTodo").value) || 1,
+  const resp = await api("/schedule/builtin", { method: "POST", body: JSON.stringify({
+    digestCron: $("ivDigest").value.trim(),
+    monthlyCron: $("ivMonthly").value.trim(),
+    todoCron: $("ivTodo").value.trim(),
   }) });
+  if (!resp.ok) {
+    $("ivStatus").textContent = "保存失败：" + ((await resp.json()).error ?? "");
+    return;
+  }
+  $("ivStatus").textContent = "已保存，下个命中分钟生效（30s 内同步到 GoodyBox 定时器）";
   refreshSched();
 };
 $("ctAdd").onclick = async () => {
@@ -730,17 +794,11 @@ async function refreshContext() {
         row.innerHTML =
           `<span class="muted" style="flex:none">#${m.index}</span>` +
           `<span class="tag" style="flex:none">${esc(roleTag)}</span>` +
-          `<span class="grow txt muted">${esc(m.content.slice(0, 160))}${m.toolCalls?.length ? " ⚒ " + esc(m.toolCalls.join("、")) : ""}</span>` +
-          `<button class="danger" data-del="${m.index}" style="flex:none">删</button>`;
+          `<span class="grow txt muted">${esc(m.content.slice(0, 160))}${m.toolCalls?.length ? " ⚒ " + esc(m.toolCalls.join("、")) : ""}</span>`;
         $("ctxMessages").appendChild(row);
       }
-      $("ctxMessages").querySelectorAll("[data-del]").forEach((b) => {
-        b.onclick = async () => {
-          if (!confirm("删除这条上下文消息？（下一轮自主工作生效）")) return;
-          await api("/context/delete", { method: "POST", body: JSON.stringify({ kind: "message", key: b.dataset.del }) });
-          refreshContext();
-        };
-      });
+      // 会话消息只读（T-116 用户裁决：删除由 always-on 自动压缩管理，用户
+      // 只删记忆/spill 文件）；注入仍开放
     }
     const fileRows = (files, kind) => files.length === 0
       ? '<div class="muted">（空）</div>'
@@ -768,7 +826,7 @@ $("ctxInjectBtn").onclick = async () => {
   refreshContext();
 };
 
-// ---- 技能（T-115：查看/刷新/开关；新增只走文件夹复制或对话创建） ----
+// ---- 技能（T-115：查看/刷新/开关/打开文件夹；新增只走文件夹复制或对话创建） ----
 async function refreshSkills() {
   try {
     const body = await (await api("/skills")).json();
@@ -781,12 +839,14 @@ async function refreshSkills() {
     $("skillsList").innerHTML = "";
     for (const s of skills) {
       const div = document.createElement("div");
-      div.className = "task";
       div.innerHTML =
+        `<div class="item-row">` +
         `<input type="checkbox" class="switch" data-name="${esc(s.name)}" ${s.enabled ? "checked" : ""} title="启停技能">` +
-        ` <b>${esc(s.name)}</b> <span class="muted">${esc(s.description)}</span>` +
-        `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">SKILL.md 全文</summary>` +
-        `<pre class="mdcode" data-skill="${esc(s.name)}" style="margin:6px 0 0">加载中…</pre></details>`;
+        `<b style="flex:none">${esc(s.name)}</b>` +
+        `<span class="grow muted">${esc(s.description)}</span>` +
+        `<details style="flex:none"><summary class="muted" style="cursor:pointer">全文</summary></details>` +
+        `</div>` +
+        `<pre class="mdcode" data-skill="${esc(s.name)}" style="display:none">加载中…</pre>`;
       $("skillsList").appendChild(div);
     }
     $("skillsList").querySelectorAll(".switch").forEach((sw) => {
@@ -795,14 +855,16 @@ async function refreshSkills() {
         refreshSkills();
       };
     });
-    // SKILL.md 全文 lazy 加载
+    // SKILL.md 全文 lazy 加载（点击「全文」展开）
     $("skillsList").querySelectorAll("details").forEach((det) => {
       det.addEventListener("toggle", async () => {
         if (!det.open || det.dataset.loaded) return;
         det.dataset.loaded = "1";
-        const pre = det.querySelector("pre[data-skill]");
+        const name = det.closest(".item-row").querySelector(".switch").dataset.name;
+        const pre = det.closest("div").parentElement.querySelector("pre[data-skill]");
+        pre.style.display = "block";
         try {
-          const body2 = await (await api("/skill-content?name=" + encodeURIComponent(pre.dataset.skill))).json();
+          const body2 = await (await api("/skill-content?name=" + encodeURIComponent(name))).json();
           pre.textContent = body2.content || "（空）";
         } catch (e) { pre.textContent = "加载失败：" + e; }
       });
@@ -813,8 +875,11 @@ $("skillsRefresh").onclick = async () => {
   await api("/skills/refresh", { method: "POST", body: "{}" });
   refreshSkills();
 };
+$("skillsOpenDir").onclick = async () => {
+  await api("/open-dir", { method: "POST", body: JSON.stringify({ kind: "skills" }) });
+};
 
-// ---- MCP（T-115：与技能管理形态一致——清单+逐项开关） ----
+// ---- MCP（T-115：与技能管理形态一致——清单+逐项开关+打开文件夹） ----
 async function refreshMcp() {
   try {
     const body = await (await api("/mcp")).json();
@@ -830,10 +895,11 @@ async function refreshMcp() {
     $("mcpListBody").innerHTML = "";
     for (const t of tools) {
       const div = document.createElement("div");
-      div.className = "task";
+      div.className = "item-row";
       div.innerHTML =
         `<input type="checkbox" class="switch" data-name="${esc(t.name)}" ${t.enabled ? "checked" : ""} title="启停工具">` +
-        ` <b>${esc(t.name)}</b> <span class="muted">关 = 不进模型工具面</span>`;
+        `<b class="grow">${esc(t.name)}</b>` +
+        `<span class="muted">关 = 不进模型工具面</span>`;
       $("mcpListBody").appendChild(div);
     }
     $("mcpListBody").querySelectorAll(".switch").forEach((sw) => {
@@ -845,15 +911,24 @@ async function refreshMcp() {
   } catch (e) { $("mcpListBody").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
 }
 $("mcpRefresh").onclick = refreshMcp;
+$("mcpOpenDir").onclick = async () => {
+  await api("/open-dir", { method: "POST", body: JSON.stringify({ kind: "home" }) });
+};
 
-// ---- 个性化提示词（T-115：AGENTS.md 大输入框+保存） ----
+// ---- 个性化提示词（T-116 双层：固定人格层只读 + AGENTS.md 可编辑）+ 思考强度 ----
 let promptDirty = false;
 async function refreshPrompt() {
   try {
-    const body = await (await api("/prompt")).json();
-    $("promptText").value = body.content ?? "";
-    $("promptStatus").textContent = `当前 ${(body.content ?? "").length} 字`;
+    const [promptBody, cfg] = await Promise.all([
+      (await api("/prompt")).json(),
+      (await api("/model-config")).json(),
+    ]);
+    $("personaText").textContent = promptBody.persona || "（无）";
+    $("promptText").value = promptBody.content ?? "";
+    $("promptStatus").textContent = `当前 ${(promptBody.content ?? "").length} 字`;
     promptDirty = false;
+    $("thinkingSel").value = cfg.thinking ?? "off";
+    $("thinkingStatus").textContent = `当前模型 ${cfg.model ?? "?"}（预设 ${cfg.preset ?? "?"}）`;
   } catch (e) { $("promptStatus").textContent = "加载失败：" + e; }
 }
 $("promptText").addEventListener("input", () => { promptDirty = true; });
@@ -865,6 +940,13 @@ $("promptSave").onclick = async () => {
     ? `已保存（${body.bytes} 字节），下一轮对话/自主工作生效`
     : `保存失败（内容为空或超过 32KB 上限）`;
   promptDirty = !body.saved;
+};
+$("thinkingSel").onchange = async () => {
+  const resp = await api("/model-config", { method: "POST", body: JSON.stringify({ thinking: $("thinkingSel").value }) });
+  const body = await resp.json();
+  $("thinkingStatus").textContent = body.ok
+    ? `已切换为「${$("thinkingSel").selectedOptions[0].textContent}」，下一轮生效`
+    : "切换失败（非法值）";
 };
 </script>
 </body>

@@ -72,10 +72,13 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
       toggleSkill: (name, enabled) => ({ ok: name === "digest" && enabled }),
       mcpList: () => ({ connected: true, tools: [], builtin: ["fs"] }),
       toggleTool: (name, enabled) => ({ ok: name === "goodybox_system_info" && enabled }),
-      promptGet: () => ({ content: "# AGENTS.md" }),
+      modelConfigGet: () => ({ thinking: "off", model: "deepseek-chat", preset: "deepseek" }),
+      modelConfigSet: (thinking) => ({ ok: ["off", "low", "medium", "high"].includes(thinking) }),
+      openDir: (kind) => ({ ok: kind === "skills" || kind === "home" }),
+      promptGet: () => ({ persona: "（内置人格）", content: "# AGENTS.md" }),
       promptSave: (text) => ({ saved: text.length > 0, bytes: text.length }),
-      scheduleGet: () => ({ builtin: { digestIntervalHours: 1 }, custom: [] }),
-      builtinSet: (patch: Record<string, number>) => ({ written: true, builtin: { ...patch } }),
+      scheduleGet: () => ({ builtin: { digestCron: "0 * * * *" }, custom: [] }),
+      builtinSet: (patch: Record<string, string>) => ({ written: true, builtin: { ...patch } }),
       customAdd: (name: string, cron: string, prompt: string) => ({ id: "new-1", name, cron, prompt }),
       customUpdate: () => undefined,
       customDelete: () => undefined,
@@ -253,9 +256,15 @@ describe("gateway", () => {
     expect(await send("/skills/toggle", { name: "nope", enabled: true })).toEqual({ ok: false });
     expect(await send("/mcp/toggle", { name: "goodybox_system_info", enabled: true })).toEqual({ ok: true });
     expect((await get("/mcp?")).connected).toBe(true);
-    // 提示词读写
-    expect((await get("/prompt?")).content).toBe("# AGENTS.md");
+    // 提示词双层（persona 固定层+AGENTS.md 个性化层）与思考强度/打开文件夹
+    const prompt = (await get("/prompt?")) as { persona: string; content: string };
+    expect(prompt.persona).toBe("（内置人格）");
+    expect(prompt.content).toBe("# AGENTS.md");
     expect(await send("/prompt", { text: "新的提示词" })).toEqual({ saved: true, bytes: 5 });
+    expect((await get("/model-config?")).thinking).toBe("off");
+    expect(await send("/model-config", { thinking: "high" })).toEqual({ ok: true });
+    expect(await send("/model-config", { thinking: "nope" })).toEqual({ ok: false });
+    expect(await send("/open-dir", { kind: "skills" })).toEqual({ ok: true });
     const noAuth = await fetch(`http://127.0.0.1:${gw.port}/prompt`);
     expect(noAuth.status).toBe(401);
   });

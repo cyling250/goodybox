@@ -89,3 +89,13 @@ export function cronMatches(expr: string, date: Date): boolean {
         : true;
   return dayOk;
 }
+
+/** 表达式语法是否合法（T-116 内置三件套 CRON 化：web 端校验用） */
+export function cronValid(expr: string): boolean {
+  try {
+    parseCron(expr);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -4109,55 +4109,61 @@ private slots:
     void agentHarnessScheduleDue()
     {
         using namespace goodybox::agentharness;
-        const QDateTime t(QDate(2026, 12, 2), QTime(15, 0));
-        const qint64 now = t.toMSecsSinceEpoch();
-        const qint64 anHourAgo = t.addSecs(-3600).toMSecsSinceEpoch();
-        const qint64 sameHour = now; // 同小时（同一时刻键同）
-        const qint64 yesterday = t.addDays(-1).toMSecsSinceEpoch();
+        // ---- CRON 语法（T-116）：合法/非法、枚举/区间/步进、dom+dow 取或 ----
+        QVERIFY(cronValid(QStringLiteral("0 * * * *")));
+        QVERIFY(cronValid(QStringLiteral("*/5 9-17 * * 1-5")));
+        QVERIFY(cronValid(QStringLiteral("0 4 1,15 * *")));
+        QVERIFY(cronValid(QStringLiteral("30 8 1 * 1")));  // dom+dow 同受限
+        QVERIFY(!cronValid(QStringLiteral("* * * *")));    // 四段
+        QVERIFY(!cronValid(QStringLiteral("60 * * * *"))); // 分越界
+        QVERIFY(!cronValid(QStringLiteral("* * * * 8")));  // 周越界（0-7）
+        QVERIFY(!cronValid(QStringLiteral("a * * * *")));  // 非数字
 
-        // 首启（无记录）：三件全补跑
-        const auto first = dueScheduledTasks(now, QHash<QString, qint64>{}, true);
-        QVERIFY(first.digest && first.monthly && first.todo);
+        const QDateTime t(QDate(2026, 12, 2), QTime(15, 0)); // 周三
+        QVERIFY(cronMatches(QStringLiteral("0 * * * *"), t));
+        QVERIFY(!cronMatches(QStringLiteral("15 * * * *"), t));
+        QVERIFY(cronMatches(QStringLiteral("*/15 15 * * *"), t));
+        QVERIFY(!cronMatches(QStringLiteral("*/15 16 * * *"), t));
+        QVERIFY(cronMatches(QStringLiteral("0 15 2 12 *"), t));
+        QVERIFY(!cronMatches(QStringLiteral("0 15 3 12 *"), t));
+        QVERIFY(cronMatches(QStringLiteral("0 15 1 * 3"), t));  // dom=1 或 周三 → 命中
+        QVERIFY(!cronMatches(QStringLiteral("0 15 1 * 4"), t)); // dom=1 且非周四 → 不命中
 
-        // 同小时/同日已跑：全静默
-        QHash<QString, qint64> same;
-        same.insert(QStringLiteral("digest"), sameHour);
-        same.insert(QStringLiteral("todo"), sameHour);
-        same.insert(QStringLiteral("monthly"), sameHour);
-        const auto idle = dueScheduledTasks(now, same, true);
-        QVERIFY(!idle.digest && !idle.todo && !idle.monthly);
+        // ---- 三件套到期（CRON 口径）：命中分钟触发、同分钟桶防重、开关闸 ----
+        const qint64 now = t.toMSecsSinceEpoch(); // 15:00 整
+        const ScheduleCrons crons;                 // 0 * * * * / 0 4 * * * / 0 * * * *
+        const auto first = dueScheduledTasks(now, QHash<QString, qint64>{}, true, crons);
+        QVERIFY(first.digest && first.todo);
+        QVERIFY(!first.monthly); // 每日 4 点，15:00 不命中
 
-        // 上小时/昨日跑过：全到期
-        QHash<QString, qint64> hourOld;
-        hourOld.insert(QStringLiteral("digest"), anHourAgo);
-        hourOld.insert(QStringLiteral("todo"), anHourAgo);
-        hourOld.insert(QStringLiteral("monthly"), yesterday);
-        const auto due = dueScheduledTasks(now, hourOld, true);
-        QVERIFY(due.digest && due.todo && due.monthly);
+        QHash<QString, qint64> firedNow;
+        firedNow.insert(QStringLiteral("digest"), now);
+        firedNow.insert(QStringLiteral("todo"), now);
+        const auto idle = dueScheduledTasks(now, firedNow, true, crons);
+        QVERIFY(!idle.digest && !idle.todo); // 同分钟桶防重
 
         // 待办开关关：todo 不到期，其余不受影响
-        const auto todoOff = dueScheduledTasks(now, hourOld, false);
+        const auto todoOff = dueScheduledTasks(now, {}, false, crons);
         QVERIFY(!todoOff.todo && todoOff.digest);
 
-        // 月报 4 点闸：03:59 不发，04:00 发
-        const QDateTime early(QDate(2026, 12, 2), QTime(3, 59));
-        QVERIFY(!dueScheduledTasks(early.toMSecsSinceEpoch(), hourOld, true).monthly);
-        const QDateTime onTime(QDate(2026, 12, 2), QTime(4, 0));
-        QVERIFY(dueScheduledTasks(onTime.toMSecsSinceEpoch(), hourOld, true).monthly);
+        // 月报每日 4 点：4:00 命中（15:00 不命中；分钟桶防重替代旧 ranToday 闸）
+        const QDateTime four(QDate(2026, 12, 2), QTime(4, 0));
+        QVERIFY(dueScheduledTasks(four.toMSecsSinceEpoch(), {}, true, crons).monthly);
+        QVERIFY(!dueScheduledTasks(t.toMSecsSinceEpoch(), {}, true, crons).monthly);
 
-        // 间隔可调（T-109 批3）：digest 间隔 2 小时——1 小时后未到期，2 小时后到期
-        const qint64 hourMs = 3600'000;
-        QHash<QString, qint64> justRun;
-        justRun.insert(QStringLiteral("digest"), now - hourMs);
-        const goodybox::agentharness::ScheduleIntervals iv2{2, 4, 1};
-        QVERIFY(!dueScheduledTasks(now, justRun, true, iv2).digest);
-        QVERIFY(dueScheduledTasks(now + hourMs, justRun, true, iv2).digest);
-        // 月报时刻可调：monthlyHour=6 → 6:00 整才发（4 点闸被覆盖）
-        const goodybox::agentharness::ScheduleIntervals iv6{1, 6, 1};
+        // 自定义 CRON：digest "0 9-17/2 * * *" → 14:00 不发、16:00 发；
+        // 月报改 6 点 → 6:00 发、5:00 不发
+        ScheduleCrons ev2;
+        ev2.digest = QStringLiteral("0 16 * * *");
+        ev2.monthly = QStringLiteral("0 6 * * *");
+        const QDateTime twoPm(QDate(2026, 12, 2), QTime(14, 0));
+        const QDateTime fourPm(QDate(2026, 12, 2), QTime(16, 0));
+        QVERIFY(!dueScheduledTasks(twoPm.toMSecsSinceEpoch(), {}, true, ev2).digest);
+        QVERIFY(dueScheduledTasks(fourPm.toMSecsSinceEpoch(), {}, true, ev2).digest);
         const QDateTime six(QDate(2026, 12, 2), QTime(6, 0));
-        QVERIFY(dueScheduledTasks(six.toMSecsSinceEpoch(), hourOld, true, iv6).monthly);
         const QDateTime five(QDate(2026, 12, 2), QTime(5, 0));
-        QVERIFY(!dueScheduledTasks(five.toMSecsSinceEpoch(), hourOld, true, iv6).monthly);
+        QVERIFY(dueScheduledTasks(six.toMSecsSinceEpoch(), {}, true, ev2).monthly);
+        QVERIFY(!dueScheduledTasks(five.toMSecsSinceEpoch(), {}, true, ev2).monthly);
     }
 };
 

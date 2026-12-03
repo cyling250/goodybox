@@ -269,27 +269,38 @@ void AgentInboxModule::updateBadge()
 void AgentInboxModule::scheduleTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    // 内置间隔覆盖（T-109 批3）：agentDataDir/builtin-overrides.json——GAH
-    // 网关自动化任务页经 GAH_OVERRIDES_FILE 写入（dirty 文件协议同款），
-    // 此处 30s 缓存读取；缺键走默认（1/4/1）
+    // 内置三件套 CRON 覆盖（T-116 改口径）：agentDataDir/builtin-overrides.json
+    // ——GAH 网关自动化任务页经 GAH_OVERRIDES_FILE 写入（dirty 文件协议同
+    // 款），此处 30s 缓存读取；缺键走默认（0 * * * * / 0 4 * * * / 0 * * * *）。
+    // 旧数字键兼容（老 GAH 端遗留）：N 小时→"0 */N * * *"、H 点→"0 H * * *"
     if (now - m_ivAtMs >= 30000) {
         m_ivAtMs = now;
         QFile f(Paths::agentDataDir() + QStringLiteral("/builtin-overrides.json"));
         if (f.open(QIODevice::ReadOnly)) {
             const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            const auto cronKey = [&o](const QString &k) -> QString {
+                const QString v = o.value(k).toString();
+                return agentharness::cronValid(v) ? v : QString();
+            };
             const auto num = [&o](const QString &k) -> int {
                 return static_cast<int>(o.value(k).toDouble(-1));
             };
-            if (num(QStringLiteral("digestIntervalHours")) > 0)
-                m_iv.digestIntervalHours = num(QStringLiteral("digestIntervalHours"));
-            if (num(QStringLiteral("monthlyHour")) > 0)
-                m_iv.monthlyHour = num(QStringLiteral("monthlyHour"));
-            if (num(QStringLiteral("todoIntervalHours")) > 0)
-                m_iv.todoIntervalHours = num(QStringLiteral("todoIntervalHours"));
+            if (const QString v = cronKey(QStringLiteral("digestCron")); !v.isEmpty())
+                m_sched.digest = v;
+            if (const QString v = cronKey(QStringLiteral("monthlyCron")); !v.isEmpty())
+                m_sched.monthly = v;
+            if (const QString v = cronKey(QStringLiteral("todoCron")); !v.isEmpty())
+                m_sched.todo = v;
+            if (const int n = num(QStringLiteral("digestIntervalHours")); n > 0 && n <= 23)
+                m_sched.digest = QStringLiteral("0 */%1 * * *").arg(n);
+            if (const int h = num(QStringLiteral("monthlyHour")); h >= 0 && h <= 23)
+                m_sched.monthly = QStringLiteral("0 %1 * * *").arg(h);
+            if (const int n = num(QStringLiteral("todoIntervalHours")); n > 0 && n <= 23)
+                m_sched.todo = QStringLiteral("0 */%1 * * *").arg(n);
         }
     }
     const auto due = agentharness::dueScheduledTasks(
-        now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage(), m_iv);
+        now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage(), m_sched);
     bool fired = false;
     // 日期字面注入（P-109）：模型会模仿历史里的旧日期（2026-02-14 事件），
     // 「今天」绝不能靠推理——prompt 首行携带字面日期

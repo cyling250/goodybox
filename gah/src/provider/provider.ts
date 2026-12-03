@@ -13,10 +13,16 @@ import type {
   Usage,
 } from "./types.ts";
 
+export type ThinkingLevel = "off" | "low" | "medium" | "high";
+
 export interface ProviderOptions {
   baseURL: string;
   apiKey: string;
   model: string;
+  /** 预设 id（思考参数逐商映射用：glm/deepseek/openai 各家口径不同） */
+  presetId?: string;
+  /** 思考强度（T-116）：off=关闭；逐商映射见 applyThinking，可运行中热切换 */
+  thinking?: ThinkingLevel;
   /** 可重试错误（网络断/429/5xx）的重试次数，默认 2（退避 1s/5s） */
   maxRetries?: number;
   /** 测试注入：替身 fetch（默认全局 fetch = undici） */
@@ -59,6 +65,8 @@ export class OpenAiCompatProvider implements ChatProvider {
   private readonly baseURL: string;
   private readonly apiKey: string;
   private readonly model: string;
+  private readonly presetId: string;
+  private thinking: ThinkingLevel;
   private readonly maxRetries: number;
   private readonly fetchImpl: typeof fetch;
   private readonly sleepMs: (ms: number) => Promise<void>;
@@ -67,9 +75,37 @@ export class OpenAiCompatProvider implements ChatProvider {
     this.baseURL = opts.baseURL.replace(/\/+$/, "");
     this.apiKey = opts.apiKey;
     this.model = opts.model;
+    this.presetId = opts.presetId ?? "";
+    this.thinking = opts.thinking ?? "off";
     this.maxRetries = opts.maxRetries ?? DEFAULT_RETRIES;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.sleepMs = opts.sleepMs ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  }
+
+  /** 思考强度热切换（T-116 web 控件；即时生效于下一轮） */
+  setThinking(level: ThinkingLevel): void {
+    this.thinking = level;
+  }
+
+  getThinking(): ThinkingLevel {
+    return this.thinking;
+  }
+
+  /**
+   * 思考参数逐商映射（T-116）：glm=thinking.type enabled/disabled（API 现只收
+   * 两态，高/中/低的粒度逐商校准后再接——quirks 逐商覆盖既有口径）；
+   * deepseek=模型切 deepseek-reasoner；openai 系=reasoning_effort。
+   * 端点不认这些字段时 400/422 → 自动剥离重发一次（翻译线同款先例）。
+   */
+  private applyThinking(body: Record<string, unknown>): boolean {
+    if (this.thinking === "off") {
+      if (this.presetId === "glm") body.thinking = { type: "disabled" };
+      return "thinking" in body;
+    }
+    if (this.presetId === "glm") body.thinking = { type: "enabled" };
+    else if (this.presetId === "deepseek") body.model = "deepseek-reasoner";
+    else body.reasoning_effort = this.thinking;
+    return true;
   }
 
   async turn(
@@ -116,6 +152,7 @@ export class OpenAiCompatProvider implements ChatProvider {
       }));
       body.tool_choice = "auto";
     }
+    const thinkingApplied = this.applyThinking(body);
 
     let resp: Response;
     try {
@@ -134,12 +171,37 @@ export class OpenAiCompatProvider implements ChatProvider {
     }
     if (!resp.ok || !resp.body) {
       const text = await resp.text().catch(() => "");
-      const retryable = resp.status === 429 || resp.status >= 500;
-      throw new ProviderError(
-        `HTTP ${resp.status}：${text.slice(0, 500)}`,
-        resp.status || null,
-        retryable,
-      );
+      // 思考参数不被端点认可（400/422）→ 剥离后立即重发一次（一次性，
+      // 不入重试环；翻译线同款降级先例）
+      if (thinkingApplied && (resp.status === 400 || resp.status === 422)) {
+        delete body.thinking;
+        if (this.presetId === "deepseek") body.model = this.model;
+        delete body.reasoning_effort;
+        resp = await this.fetchImpl(`${this.baseURL}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${this.apiKey}`,
+          },
+          body: JSON.stringify(body),
+          signal,
+        });
+        if (!resp.ok || !resp.body) {
+          const text2 = await resp.text().catch(() => "");
+          throw new ProviderError(
+            `HTTP ${resp.status}：${text2.slice(0, 500)}`,
+            resp.status || null,
+            resp.status === 429 || resp.status >= 500,
+          );
+        }
+      } else {
+        const retryable = resp.status === 429 || resp.status >= 500;
+        throw new ProviderError(
+          `HTTP ${resp.status}：${text.slice(0, 500)}`,
+          resp.status || null,
+          retryable,
+        );
+      }
     }
 
     // ---- SSE 逐行解析：content 增量直通 onDelta；tool_calls 按 index 累积 ----

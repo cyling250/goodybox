@@ -6,6 +6,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { DEFAULT_PRESET_ID, PROVIDER_PRESETS } from "../provider/presets.ts";
+import type { ThinkingLevel } from "../provider/provider.ts";
 
 export interface ProviderConfig {
   id: string;
@@ -13,6 +14,8 @@ export interface ProviderConfig {
   model: string;
   apiKeyEnv: string;
   contextTokens: number;
+  /** 思考强度（T-116）：off/low/medium/high——逐商映射见 provider.applyThinking */
+  thinking?: ThinkingLevel;
 }
 
 export interface McpConfig {

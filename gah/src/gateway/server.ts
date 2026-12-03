@@ -17,6 +17,7 @@ import type { ObsLog, ObsSnapshot } from "../obs/obs.ts";
 import type { WakeInbox, WakeItem } from "../session/inbox.ts";
 import type { QuestionStore } from "../questions/questions.ts";
 import { taskWakeText, type TaskStore } from "../tasks/tasks.ts";
+import { cronValid } from "../schedule/cron.ts";
 
 /** /inbox 文本字段截断（三件套 prompt 千字级、手动指令可 64KB——列表够看即可） */
 const INBOX_TEXT_CAP = 4000;
@@ -50,8 +51,13 @@ export interface GatewayHandlers {
   mcpList(): Record<string, unknown>;
   /** MCP 工具逐项开关（关=不进模型工具面） */
   toggleTool(name: string, enabled: boolean): { ok: boolean };
-  /** 个性化提示词（AGENTS.md 读/写，32KB 上限同装配口径） */
-  promptGet(): { content: string };
+  /** 模型思考强度（T-116：读/热切换+持久化 config.json） */
+  modelConfigGet(): Record<string, unknown>;
+  modelConfigSet(thinking: string): { ok: boolean };
+  /** 打开文件夹（T-116：skills=技能根目录 / home=GAH 家目录） */
+  openDir(kind: string): { ok: boolean };
+  /** 个性化提示词（双层：persona 固定层只读 + AGENTS.md 个性化层可写，32KB 上限同装配口径） */
+  promptGet(): Record<string, unknown>;
   promptSave(text: string): { saved: boolean; bytes: number };
   /** per-run 事件序列（收件条目工作流视图；空数组=已过保留期） */
   runEvents(runId: string): Array<{ tsMs: number; type: string; data?: unknown }>;
@@ -65,8 +71,8 @@ export interface GatewayHandlers {
   /** 类 SQL 高级查询（SELECT-only 白名单） */
   select(sql: string): { columns: string[]; rows: Record<string, unknown>[] };
   /** 自动化任务页（内置间隔 + 用户自定义清单） */
-  scheduleGet(): { builtin: Record<string, number>; custom: unknown[] };
-  builtinSet(patch: Record<string, number>): { written: boolean; builtin: Record<string, number> };
+  scheduleGet(): { builtin: Record<string, string>; custom: unknown[] };
+  builtinSet(patch: Record<string, string>): { written: boolean; builtin: Record<string, string> };
   customAdd(name: string, cron: string, prompt: string): { id: string };
   customUpdate(id: string, patch: Record<string, unknown>): void;
   customDelete(id: string): void;
@@ -256,6 +262,42 @@ export async function startGateway(opts: {
       json(res, 200, handlers.promptGet());
       return;
     }
+    if (route === "GET /model-config") {
+      json(res, 200, handlers.modelConfigGet());
+      return;
+    }
+    if (route === "POST /model-config") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { thinking } = JSON.parse(body) as { thinking?: string };
+          if (typeof thinking !== "string") {
+            json(res, 400, { error: "thinking required" });
+            return;
+          }
+          json(res, 200, handlers.modelConfigSet(thinking));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /open-dir") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { kind } = JSON.parse(body) as { kind?: string };
+          if (typeof kind !== "string") {
+            json(res, 400, { error: "kind required" });
+            return;
+          }
+          json(res, 200, handlers.openDir(kind));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
     if (route === "POST /prompt") {
       void (async () => {
         try {
@@ -316,7 +358,7 @@ export async function startGateway(opts: {
       return;
     }
 
-    // 自动化任务页（T-109 批3：内置间隔可调 + 用户自定义 CRON）
+    // 自动化任务页（T-116 内置改 CRON 口径：digestCron/monthlyCron/todoCron）
     if (route === "GET /schedule") {
       json(res, 200, handlers.scheduleGet());
       return;
@@ -325,10 +367,10 @@ export async function startGateway(opts: {
       void (async () => {
         try {
           const body = await readBody(req, 4096);
-          const patch = JSON.parse(body) as Record<string, number>;
+          const patch = JSON.parse(body) as Record<string, string>;
           for (const v of Object.values(patch)) {
-            if (typeof v !== "number" || v <= 0) {
-              json(res, 400, { error: "间隔/时刻须为正数" });
+            if (typeof v !== "string" || !cronValid(v)) {
+              json(res, 400, { error: "CRON 表达式须为五段（分 时 日 月 周）：" + String(v) });
               return;
             }
           }

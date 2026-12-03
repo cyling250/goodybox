@@ -55,7 +55,7 @@ private:
     QTimer *m_scheduleTimer = nullptr;   // 60s 三件套调度拍（parent=this）
     QNetworkAccessManager *m_nam = nullptr;
     QSet<QString> m_inFlight;            // 在途投递的事件 id（防同拍/邻拍重复 POST）
-    agentharness::ScheduleIntervals m_iv; // 内置间隔覆盖（builtin-overrides.json，30s 缓存）
+    agentharness::ScheduleCrons m_sched; // 内置三件套 CRON（builtin-overrides.json，30s 缓存）
     qint64 m_ivAtMs = 0;
     ManualCommandCard *m_card = nullptr; // 手动指令卡（全局单例，热键唤起）
 };

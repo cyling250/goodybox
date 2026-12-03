@@ -7,6 +7,7 @@
 // ============================================================
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -15,7 +16,7 @@ import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
 import { RunDb } from "./db/db.ts";
-import { cronMatches } from "./schedule/cron.ts";
+import { cronMatches, cronValid } from "./schedule/cron.ts";
 import { UserTaskStore } from "./schedule/usertasks.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
@@ -29,7 +30,7 @@ import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
 import { createGrepTool } from "./tools/grep.ts";
 import { createShellTool } from "./tools/shell.ts";
 import { TaskStore } from "./tasks/tasks.ts";
-import { buildSystemPrompt } from "./prompt/prompt.ts";
+import { buildSystemPrompt, DEFAULT_PERSONA } from "./prompt/prompt.ts";
 import { DEFAULT_CHAT_IDLE_MINUTES, chatPaths, rotateChatEpisode, shouldRotateChat } from "./session/episodes.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
 import { WakeInbox, type WakeItem } from "./session/inbox.ts";
@@ -120,6 +121,8 @@ async function main(): Promise<void> {
     baseURL: config.provider.baseURL,
     apiKey,
     model: config.provider.model,
+    presetId: config.provider.id,
+    thinking: config.provider.thinking ?? "off",
   });
 
   // 工具面：内置围栏三件（fs/grep/shell）+ MCP 域工具（越界能力唯一通道，
@@ -216,27 +219,46 @@ async function main(): Promise<void> {
   // 内置三件套间隔覆盖（跨进程文件协议：GAH 写、GoodyBox AgentInboxModule 读，
   // 对齐 ExternalSyncWatcher dirty 先例）；路径由 GoodyBox 经环境变量注入
   const overridesPath = process.env.GAH_OVERRIDES_FILE ?? "";
-  const BUILTIN_DEFAULTS = { digestIntervalHours: 1, monthlyHour: 4, todoIntervalHours: 1 };
+  const BUILTIN_DEFAULTS = {
+    digestCron: "0 * * * *",
+    monthlyCron: "0 4 * * *",
+    todoCron: "0 * * * *",
+  };
+  // 旧数字键兼容（T-116 改口径前的遗留档）：N 小时→"0 */N * * *"、H 点→"0 H * * *"
+  const legacyCron = (raw: Record<string, unknown>): Partial<typeof BUILTIN_DEFAULTS> => {
+    const out: Partial<typeof BUILTIN_DEFAULTS> = {};
+    const n = raw.digestIntervalHours;
+    if (typeof n === "number" && n > 0 && n <= 23) out.digestCron = `0 */${n} * * *`;
+    const h = raw.monthlyHour;
+    if (typeof h === "number" && h >= 0 && h <= 23) out.monthlyCron = `0 ${h} * * *`;
+    const t = raw.todoIntervalHours;
+    if (typeof t === "number" && t > 0 && t <= 23) out.todoCron = `0 */${t} * * *`;
+    return out;
+  };
   const readOverrides = (): typeof BUILTIN_DEFAULTS => {
     const base = { ...BUILTIN_DEFAULTS };
     try {
       if (overridesPath && existsSync(overridesPath)) {
-        const raw = JSON.parse(readFileSync(overridesPath, "utf8")) as Record<string, number>;
+        const raw = JSON.parse(readFileSync(overridesPath, "utf8")) as Record<string, unknown>;
         for (const k of Object.keys(base) as Array<keyof typeof base>) {
-          if (typeof raw[k] === "number" && raw[k] > 0) base[k] = raw[k];
+          if (typeof raw[k] === "string" && cronValid(raw[k])) base[k] = raw[k];
+        }
+        // 旧键只在缺新键时兜底（迁移兼容，写回时被新键覆盖）
+        for (const [k, v] of Object.entries(legacyCron(raw))) {
+          if (!(typeof raw[k] === "string" && cronValid(raw[k]))) base[k as keyof typeof base] = v as never;
         }
       }
     } catch {}
     return base;
   };
-  const writeOverrides = (patch: Record<string, number>): boolean => {
+  const writeOverrides = (patch: Record<string, string>): boolean => {
     if (!overridesPath) return false;
     try {
       mkdirSync(path.dirname(overridesPath), { recursive: true });
       const current = readOverrides();
       for (const k of Object.keys(patch)) {
         const v = patch[k];
-        if (typeof v === "number" && v > 0) (current as unknown as Record<string, number>)[k] = v;
+        if (typeof v === "string" && cronValid(v)) (current as unknown as Record<string, string>)[k] = v;
       }
       const tmp = overridesPath + ".tmp";
       writeFileSync(tmp, JSON.stringify(current, null, 2), "utf8");
@@ -576,6 +598,38 @@ async function main(): Promise<void> {
     if (!enabled) next.push(name);
     return writeWebState({ ...st, disabledTools: next });
   };
+  // 模型思考强度（T-116）：热切换 provider + 持久化 config.json（重启保持）
+  const modelConfigSet = (thinking: string): { ok: boolean } => {
+    const levels = ["off", "low", "medium", "high"];
+    if (!levels.includes(thinking)) return { ok: false };
+    provider.setThinking(thinking as "off" | "low" | "medium" | "high");
+    try {
+      const cfgPath = path.join(home, "config.json");
+      let raw: Record<string, unknown> = {};
+      try {
+        raw = JSON.parse(readFileSync(cfgPath, "utf8")) as Record<string, unknown>;
+      } catch {
+        // 无 config.json = 从空开始写
+      }
+      const providerCfg = { ...(raw.provider as Record<string, unknown> ?? {}), thinking };
+      writeFileSync(cfgPath, JSON.stringify({ ...raw, provider: providerCfg }, null, 2) + "\n", "utf8");
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  };
+  // 打开文件夹（T-116 技能/MCP 页）：explorer 起独立进程不拖累网关
+  const openDir = (kind: string): { ok: boolean } => {
+    const dir = kind === "skills" ? skillsRootPath : kind === "home" ? home : null;
+    if (!dir || !existsSync(dir)) return { ok: false };
+    try {
+      const child = spawn("explorer.exe", [dir], { detached: true, stdio: "ignore" });
+      child.unref();
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  };
   const gateway = await startGateway({
     port: config.gatewayPort,
     feed,
@@ -609,7 +663,14 @@ async function main(): Promise<void> {
       toggleSkill: (name, enabled) => ({ ok: setSkillEnabled(name, enabled) }),
       mcpList,
       toggleTool: (name, enabled) => ({ ok: setToolEnabled(name, enabled) }),
-      promptGet: () => ({ content: readAgentsMd() }),
+      modelConfigGet: () => ({
+        thinking: provider.getThinking(),
+        model: config.provider.model,
+        preset: config.provider.id,
+      }),
+      modelConfigSet,
+      openDir,
+      promptGet: () => ({ persona: DEFAULT_PERSONA, content: readAgentsMd() }),
       promptSave: (text) => {
         const bytes = Buffer.byteLength(text, "utf8");
         if (!text.trim() || bytes > AGENTS_CAP_BYTES) return { saved: false, bytes: 0 };
@@ -625,7 +686,7 @@ async function main(): Promise<void> {
         builtin: readOverrides(),
         custom: userTasks.all() as unknown[],
       }),
-      builtinSet: (patch) => {
+      builtinSet: (patch: Record<string, string>) => {
         const written = writeOverrides(patch);
         return { written, builtin: readOverrides() };
       },

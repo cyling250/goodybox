@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QHash>
 #include <QString>
 #include <QVector>
@@ -63,17 +64,23 @@ bool notifyAllowed(int hour, int sentToday, const OutboxPolicyConfig &cfg);
 QByteArray wakeRequestBody(const QString &source, const QString &text,
                            const QString &dedupKey = {});
 
-// ---- 三件套调度判定（T-108 M3：DSH 退役后定时器权威回归 GoodyBox）----
+// ---- CRON 五段（T-116：三件套改 CRON 口径，与用户自定义任务同源）----
+// 五段=分 时 日 月 周；支持 *、数字、a-b 区间、a-b/n 步进、*/n、a,b 列表；
+// 周字段 0 与 7 都是周日；日与周同时受限取「或」（标准 cron 语义）。
+// cronValid=语法合法；cronMatches=时刻命中（本地时区）；非法表达式恒不命中。
+bool cronValid(const QString &expr);
+bool cronMatches(const QString &expr, const QDateTime &t);
+
+// ---- 三件套调度判定（T-108 M3 权威回归 GoodyBox；T-116 改 CRON 口径）----
 // lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"/"todo"，值=上次
-// 触发时刻 ms），随收件表持久化。判定口径（T-109 批3 起间隔可调）：
-//   digest（记录归纳）—— 距上次 ≥ digestIntervalHours（首启即到期）
-//   monthly（月报探查）—— 本日键不同且本地时刻 ≥ monthlyHour 才到期
-//   todo（待办自动管理）—— 距上次 ≥ todoIntervalHours 且开关开
-struct ScheduleIntervals
+// 触发时刻 ms），随收件表持久化。判定口径（CRON）：
+//   本地时刻命中各自表达式 且 同一分钟桶内未发过（60s 拍防重）；
+//   todo 另受开关闸。首启不再补跑——等下一个命中分钟（CRON 标准语义）。
+struct ScheduleCrons
 {
-    int digestIntervalHours = 1;
-    int monthlyHour = 4;
-    int todoIntervalHours = 1;
+    QString digest = QStringLiteral("0 * * * *");   // 记录归纳：每小时整
+    QString monthly = QStringLiteral("0 4 * * *");  // 月报探查：每日 4 点
+    QString todo = QStringLiteral("0 * * * *");     // 待办自动管理：每小时整
 };
 
 struct ScheduledTaskDue
@@ -85,7 +92,7 @@ struct ScheduledTaskDue
 ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
                                    const QHash<QString, qint64> &lastFired,
                                    bool todoEnabled,
-                                   const ScheduleIntervals &iv = {});
+                                   const ScheduleCrons &crons = {});
 
 } // namespace agentharness
 

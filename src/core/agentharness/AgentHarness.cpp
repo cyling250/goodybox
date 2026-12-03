@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QRegularExpression>
 
 namespace goodybox {
 namespace agentharness {
@@ -113,28 +114,119 @@ QByteArray wakeRequestBody(const QString &source, const QString &text, const QSt
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
+// ---- CRON 五段（T-116）：解析到布尔集后逐维比对；dom/dow 同受限取或 ----
+namespace {
+
+constexpr int kCronLo[5] = {0, 0, 1, 1, 0};
+constexpr int kCronHi[5] = {59, 23, 31, 12, 7};
+constexpr int kCronFieldCount = 5;
+
+// 单字段展开（逗号分项；每项 * | a | a-b | a-b/n | */n）；非法返回空集
+QVector<bool> cronField(const QString &field, int idx)
+{
+    QVector<bool> set(kCronHi[idx] + 1, false);
+    const auto parts = field.split(QLatin1Char(','));
+    for (const QString &partRaw : parts) {
+        const QString part = partRaw.trimmed();
+        if (part.isEmpty())
+            return {};
+        int lo = kCronLo[idx];
+        int hi = kCronHi[idx];
+        int step = 1;
+        QString range = part;
+        const int slash = part.indexOf(QLatin1Char('/'));
+        if (slash >= 0) {
+            range = part.left(slash);
+            step = part.mid(slash + 1).toInt();
+            if (step <= 0)
+                return {};
+        }
+        if (range != QLatin1String("*")) {
+            static const QRegularExpression numRe(
+                QStringLiteral("^(\\d+)(?:-(\\d+))?$"));
+            const auto m = numRe.match(range);
+            if (!m.hasMatch())
+                return {};
+            lo = m.captured(1).toInt();
+            hi = m.hasCaptured(2) ? m.captured(2).toInt() : lo;
+            if (lo < kCronLo[idx] || hi > kCronHi[idx] || lo > hi)
+                return {};
+        }
+        for (int v = lo; v <= hi; v += step) {
+            const int norm = (idx == 4 && v == 7) ? 0 : v; // 周日 0/7 归一
+            set[norm] = true;
+        }
+    }
+    return set;
+}
+
+// 五段全展开；任一段非法返回 false；dom/dow 是否受限（≠*）一并产出
+bool cronParse(const QString &expr, QVector<bool> out[5],
+               bool *domRestricted, bool *dowRestricted)
+{
+    const auto fields = expr.split(QRegularExpression(QStringLiteral("\\s+")),
+                                   Qt::SkipEmptyParts);
+    if (fields.size() != kCronFieldCount)
+        return false;
+    for (int i = 0; i < kCronFieldCount; i++) {
+        out[i] = cronField(fields.at(i), i);
+        if (out[i].isEmpty())
+            return false;
+    }
+    if (domRestricted)
+        *domRestricted = fields.at(2) != QLatin1String("*");
+    if (dowRestricted)
+        *dowRestricted = fields.at(4) != QLatin1String("*");
+    return true;
+}
+
+} // namespace
+
+bool cronValid(const QString &expr)
+{
+    QVector<bool> out[kCronFieldCount];
+    return cronParse(expr, out, nullptr, nullptr);
+}
+
+bool cronMatches(const QString &expr, const QDateTime &t)
+{
+    QVector<bool> set[kCronFieldCount];
+    bool domRestricted = false;
+    bool dowRestricted = false;
+    if (!cronParse(expr, set, &domRestricted, &dowRestricted))
+        return false;
+    if (!set[0].at(t.time().minute()))
+        return false;
+    if (!set[1].at(t.time().hour()))
+        return false;
+    if (!set[3].at(t.date().month()))
+        return false;
+    const bool domHit = set[2].at(t.date().day());
+    const bool dowHit = set[4].at(t.date().dayOfWeek() % 7); // Qt 周一=1…周日=7 → %7 得 0
+    // 日与周同时受限取「或」（标准 cron 语义）
+    const bool dayOk = (domRestricted && dowRestricted) ? (domHit || dowHit)
+        : domRestricted ? domHit
+        : dowRestricted ? dowHit
+                        : true;
+    return dayOk;
+}
+
 ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
                                    const QHash<QString, qint64> &lastFired,
                                    bool todoEnabled,
-                                   const ScheduleIntervals &iv)
+                                   const ScheduleCrons &crons)
 {
     ScheduledTaskDue due;
     const QDateTime now = QDateTime::fromMSecsSinceEpoch(nowMs);
-    const auto hoursSince = [&nowMs, &lastFired](const QString &kind) -> double {
+    const qint64 minuteBucket = nowMs / 60'000;
+    const auto firedThisMinute = [&lastFired, minuteBucket](const QString &kind) -> bool {
         const auto it = lastFired.constFind(kind);
-        if (it == lastFired.constEnd())
-            return 1e9; // 从未跑过（首启补跑）
-        return static_cast<double>(nowMs - it.value()) / 3600'000.0;
+        return it != lastFired.constEnd() && it.value() / 60'000 == minuteBucket;
     };
-    due.digest = hoursSince(QStringLiteral("digest")) >= iv.digestIntervalHours;
-    due.todo = todoEnabled &&
-               hoursSince(QStringLiteral("todo")) >= iv.todoIntervalHours;
-    // 月报：本日未跑且到点（monthlyHour 闸）
-    const auto it = lastFired.constFind(QStringLiteral("monthly"));
-    const bool ranToday =
-        it != lastFired.constEnd() &&
-        QDateTime::fromMSecsSinceEpoch(it.value()).date() == now.date();
-    due.monthly = !ranToday && now.time().hour() >= iv.monthlyHour;
+    due.digest = cronMatches(crons.digest, now) && !firedThisMinute(QStringLiteral("digest"));
+    due.todo = todoEnabled && cronMatches(crons.todo, now) &&
+               !firedThisMinute(QStringLiteral("todo"));
+    due.monthly = cronMatches(crons.monthly, now) && !firedThisMinute(QStringLiteral("monthly"));
     return due;
 }
 
