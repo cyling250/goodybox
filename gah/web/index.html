@@ -47,6 +47,9 @@
   .wf .wev pre { margin:4px 0 0; padding:6px; background:#12161b; border-radius:6px;
     font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; max-height:24vh; overflow-y:auto; }
   .selbar { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
+  select.f { background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:7px 8px; font:inherit; }
+  button.pg { background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button.pg:disabled { opacity:.4; cursor:default; }
 </style>
 </head>
 <body>
@@ -85,7 +88,46 @@
           <button class="danger" id="batchDelete" disabled>删除选中</button>
         </span>
       </div>
+      <div class="row" style="flex-wrap:wrap; margin-top:8px">
+        <select id="fStatus" class="f">
+          <option value="">全部状态</option>
+          <option value="pending">待执行</option>
+          <option value="running">执行中</option>
+          <option value="done">完成</option>
+          <option value="failed">失败</option>
+        </select>
+        <select id="fSource" class="f">
+          <option value="">全部来源</option>
+          <option value="manual">手动派活</option>
+          <option value="schedule">定时三件套</option>
+          <option value="answer">提问回注</option>
+          <option value="task">任务</option>
+          <option value="gateway">网关</option>
+          <option value="probe">探针</option>
+        </select>
+        <select id="fWindow" class="f">
+          <option value="all">全部时间</option>
+          <option value="today">今天</option>
+          <option value="7d">近 7 天</option>
+          <option value="30d">近 30 天</option>
+        </select>
+        <input id="fText" placeholder="文本包含…（停顿或 Enter 即查）" style="flex:1; min-width:160px">
+        <button class="pg" id="fReset">重置</button>
+      </div>
       <div id="inboxList">加载中…</div>
+      <div class="selbar">
+        <span class="muted" id="pageInfo">共 – 条</span>
+        <span style="display:flex; gap:8px; align-items:center">
+          <select id="fSize" class="f" title="每页条数">
+            <option value="20">20 条/页</option>
+            <option value="50" selected>50 条/页</option>
+            <option value="100">100 条/页</option>
+          </select>
+          <button class="pg" id="pagePrev" disabled>上一页</button>
+          <span class="muted" id="pageNo">第 1 / 1 页</span>
+          <button class="pg" id="pageNext" disabled>下一页</button>
+        </span>
+      </div>
     </div>
   </section>
   <section id="view-sched" hidden>
@@ -271,61 +313,95 @@ function appendWfEvent(runId, evt) {
   if (container) container.appendChild(wfRow(evt));
 }
 
+// 分页条件查询（管理系统风格）：条件变更即查，实时刷新保持当前页与筛选
+const inboxQuery = { page: 1, pageSize: 50, status: "", source: "", window: "all", q: "" };
+function windowToFromMs(w) {
+  if (w === "today") { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  if (w === "7d") return Date.now() - 7 * 86400000;
+  if (w === "30d") return Date.now() - 30 * 86400000;
+  return undefined;
+}
+function inboxQueryString() {
+  const p = new URLSearchParams({ page: String(inboxQuery.page), pageSize: String(inboxQuery.pageSize) });
+  if (inboxQuery.status) p.set("status", inboxQuery.status);
+  if (inboxQuery.source) p.set("source", inboxQuery.source);
+  const fromMs = windowToFromMs(inboxQuery.window);
+  if (fromMs !== undefined) p.set("fromMs", String(fromMs));
+  if (inboxQuery.q) p.set("q", inboxQuery.q);
+  return p.toString();
+}
+
 async function refreshInbox() {
   try {
-    const { items } = await (await api("/inbox")).json();
-    const keep = openRunIds;
+    const body = await (await api("/inbox?" + inboxQueryString())).json();
+    const items = body.items;
+    const total = body.total ?? items.length;
+    const page = body.page ?? inboxQuery.page;
+    const pageSize = body.pageSize ?? inboxQuery.pageSize;
+    const pages = Math.max(Math.ceil(total / pageSize), 1);
+    // 删除等操作后页码越界：回退到末页再取一次
+    if (page > pages) { inboxQuery.page = pages; refreshInbox(); return; }
+    inboxQuery.page = page;
     $("inboxList").innerHTML = "";
     if (items.length === 0) {
-      $("inboxList").innerHTML = '<div class="muted">（收件箱为空——派活或等定时任务入箱）</div>';
+      const filtered = inboxQuery.status || inboxQuery.source || inboxQuery.window !== "all" || inboxQuery.q;
+      $("inboxList").innerHTML = filtered
+        ? '<div class="muted">（无匹配条目——调整筛选条件，或点「重置」清空）</div>'
+        : '<div class="muted">（收件箱为空——派活或等定时任务入箱）</div>';
       $("batchDelete").disabled = true;
-      return;
-    }
-    for (const it of items) {
-      const det = document.createElement("details");
-      det.className = "inbox-item";
-      det.dataset.id = it.id;
-      const src = it.source.startsWith("task:") ? "任务" : (SOURCE_LABEL[it.source] ?? it.source);
-      det.innerHTML =
-        `<summary><input type="checkbox" class="sel" data-id="${it.id}">` +
-        `<span class="tag ${it.status}">${INBOX_TAG[it.status] ?? it.status}</span>` +
-        `<b>${esc(src)}</b> <span class="muted">${new Date(it.createdAtMs).toLocaleString()}</span>` +
-        `<span class="muted">${esc(it.text.slice(0, 60))}</span></summary>` +
-        `<pre>${esc(it.text)}${it.error ? "\n\n[错误] " + it.error : ""}` +
-        (it.deliverAtMs && it.status === "pending" ? "\n\n[延迟投递] " + new Date(it.deliverAtMs).toLocaleString() : "") +
-        `</pre><div class="wf" data-runid="${it.id}"></div>` +
-        `<div class="row" style="justify-content:flex-end"><button class="danger" data-del="${it.id}">删除</button></div>`;
-      $("inboxList").appendChild(det);
-    }
-    // 展开时按需拉工作流（lazy）
-    $("inboxList").querySelectorAll("details.inbox-item").forEach((det) => {
-      det.addEventListener("toggle", () => {
-        if (det.open) {
-          const runId = det.dataset.id;
-          const wf = det.querySelector(".wf");
-          if (wf && !wf.dataset.loaded) { wf.dataset.loaded = "1"; loadWorkflow(runId, wf); }
-        } else {
-          openRunIds.delete(det.dataset.id);
-        }
+    } else {
+      for (const it of items) {
+        const det = document.createElement("details");
+        det.className = "inbox-item";
+        det.dataset.id = it.id;
+        const src = it.source.startsWith("task:") ? "任务" : (SOURCE_LABEL[it.source] ?? it.source);
+        det.innerHTML =
+          `<summary><input type="checkbox" class="sel" data-id="${it.id}">` +
+          `<span class="tag ${it.status}">${INBOX_TAG[it.status] ?? it.status}</span>` +
+          `<b>${esc(src)}</b> <span class="muted">${new Date(it.createdAtMs).toLocaleString()}</span>` +
+          `<span class="muted">${esc(it.text.slice(0, 60))}</span></summary>` +
+          `<pre>${esc(it.text)}${it.error ? "\n\n[错误] " + it.error : ""}` +
+          (it.deliverAtMs && it.status === "pending" ? "\n\n[延迟投递] " + new Date(it.deliverAtMs).toLocaleString() : "") +
+          `</pre><div class="wf" data-runid="${it.id}"></div>` +
+          `<div class="row" style="justify-content:flex-end"><button class="danger" data-del="${it.id}">删除</button></div>`;
+        $("inboxList").appendChild(det);
+      }
+      // 展开时按需拉工作流（lazy）；刷新重渲染后仍展开的条目自动恢复并重拉
+      $("inboxList").querySelectorAll("details.inbox-item").forEach((det) => {
+        det.addEventListener("toggle", () => {
+          if (det.open) {
+            const runId = det.dataset.id;
+            const wf = det.querySelector(".wf");
+            if (wf && !wf.dataset.loaded) { wf.dataset.loaded = "1"; loadWorkflow(runId, wf); }
+          } else {
+            openRunIds.delete(det.dataset.id);
+          }
+        });
+        if (openRunIds.has(det.dataset.id)) det.open = true;
       });
-    });
-    // 单删
-    $("inboxList").querySelectorAll("[data-del]").forEach((b) => {
-      b.onclick = async () => {
-        await api("/wake/delete", { method: "POST", body: JSON.stringify({ id: b.dataset.del }) });
-        refreshInbox();
-      };
-    });
-    // 多选状态保持 + 全选/批量删可用性
-    $("inboxList").querySelectorAll(".sel").forEach((cb) => {
-      cb.checked = selectedIds.has(cb.dataset.id);
-      cb.onclick = (e) => {
-        if (cb.checked) selectedIds.add(cb.dataset.id); else selectedIds.delete(cb.dataset.id);
-        $("batchDelete").disabled = selectedIds.size === 0;
-      };
-    });
-    $("selAll").checked = items.length > 0 && items.every((i) => selectedIds.has(i.id));
-    $("batchDelete").disabled = selectedIds.size === 0;
+      // 单删
+      $("inboxList").querySelectorAll("[data-del]").forEach((b) => {
+        b.onclick = async () => {
+          await api("/wake/delete", { method: "POST", body: JSON.stringify({ id: b.dataset.del }) });
+          refreshInbox();
+        };
+      });
+      // 多选状态保持 + 全选/批量删可用性
+      $("inboxList").querySelectorAll(".sel").forEach((cb) => {
+        cb.checked = selectedIds.has(cb.dataset.id);
+        cb.onclick = (e) => {
+          if (cb.checked) selectedIds.add(cb.dataset.id); else selectedIds.delete(cb.dataset.id);
+          $("batchDelete").disabled = selectedIds.size === 0;
+        };
+      });
+      $("selAll").checked = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+      $("batchDelete").disabled = selectedIds.size === 0;
+    }
+    // 分页条
+    $("pageInfo").textContent = `共 ${total} 条`;
+    $("pageNo").textContent = `第 ${page} / ${pages} 页`;
+    $("pagePrev").disabled = page <= 1;
+    $("pageNext").disabled = page >= pages;
   } catch (e) { $("inboxList").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
 }
 
@@ -349,6 +425,29 @@ $("batchDelete").onclick = async () => {
   selectedIds = new Set();
   refreshInbox();
 };
+
+// 筛选与翻页（条件变更即查；文本 300ms 防抖，Enter 立即查）
+for (const [id, key] of [["fStatus", "status"], ["fSource", "source"], ["fWindow", "window"]]) {
+  $(id).onchange = () => { inboxQuery[key] = $(id).value; inboxQuery.page = 1; refreshInbox(); };
+}
+let qDebounce = null;
+function applyTextFilter() {
+  inboxQuery.q = $("fText").value.trim();
+  inboxQuery.page = 1;
+  refreshInbox();
+}
+$("fText").oninput = () => { clearTimeout(qDebounce); qDebounce = setTimeout(applyTextFilter, 300); };
+$("fText").onkeydown = (e) => {
+  if (e.key === "Enter") { e.preventDefault(); clearTimeout(qDebounce); applyTextFilter(); }
+};
+$("fReset").onclick = () => {
+  Object.assign(inboxQuery, { page: 1, status: "", source: "", window: "all", q: "" });
+  $("fStatus").value = ""; $("fSource").value = ""; $("fWindow").value = "all"; $("fText").value = "";
+  refreshInbox();
+};
+$("fSize").onchange = () => { inboxQuery.pageSize = Number($("fSize").value); inboxQuery.page = 1; refreshInbox(); };
+$("pagePrev").onclick = () => { if (!$("pagePrev").disabled) { inboxQuery.page--; refreshInbox(); } };
+$("pageNext").onclick = () => { if (!$("pageNext").disabled) { inboxQuery.page++; refreshInbox(); } };
 
 // 实时刷新：SSE 事件到达 → 3s 节流刷列表（本地请求，代价可忽略）
 let inboxRefreshTimer = null;

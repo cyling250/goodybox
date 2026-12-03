@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import type { Feed } from "../feed/feed.ts";
 import type { ObsLog, ObsSnapshot } from "../obs/obs.ts";
-import type { WakeInbox } from "../session/inbox.ts";
+import type { WakeInbox, WakeItem } from "../session/inbox.ts";
 import type { QuestionStore } from "../questions/questions.ts";
 import { taskWakeText, type TaskStore } from "../tasks/tasks.ts";
 
@@ -427,14 +427,39 @@ export async function startGateway(opts: {
     // ---- 可观测性（用户知情权：收件表/调用统计/持久化事件历史）----
     // 收件表 = GAH 侧 wake 队列（桌面端 inbox.json 的投递后镜像，字段同源；
     // 投递失败场景侧车往往不在——那时本页也开不了，托盘死信角标兜底）
+    // 分页条件查询（管理系统风格）：状态/来源/时间窗/文本包含四维过滤 +
+    // page/pageSize 切片；待执行·执行中置顶（第一操作面），其余最新在前。
     if (route === "GET /inbox") {
+      const num = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+      const source = url.searchParams.get("source") ?? undefined;
+      const status = url.searchParams.get("status") ?? undefined;
+      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+      const fromMs = num("fromMs");
+      const toMs = num("toMs");
+      const page = Math.max(num("page") ?? 1, 1);
+      const pageSize = Math.min(Math.max(num("pageSize") ?? 50, 1), 200);
+      const capText = (t: string) =>
+        t.length > INBOX_TEXT_CAP ? t.slice(0, INBOX_TEXT_CAP) + "…[截断]" : t;
+      // 来源过滤：精确匹配 + 前缀匹配（task:<id> 归入 task 一档）
+      const rows = inbox.all().filter(
+        (i) =>
+          !i.deleted &&
+          (!source || i.source === source || i.source.startsWith(source + ":")) &&
+          (!status || i.status === status) &&
+          (!fromMs || i.createdAtMs >= fromMs) &&
+          (!toMs || i.createdAtMs <= toMs) &&
+          (!q || i.text.toLowerCase().includes(q)),
+      );
+      const activeRank = (i: WakeItem) =>
+        i.status === "pending" || i.status === "running" ? 0 : 1;
+      rows.sort((a, b) => activeRank(a) - activeRank(b) || b.createdAtMs - a.createdAtMs);
       json(res, 200, {
-        items: inbox.all().filter((i) => !i.deleted).map((i) => ({
+        total: rows.length,
+        page,
+        pageSize,
+        items: rows.slice((page - 1) * pageSize, page * pageSize).map((i) => ({
           ...i,
-          text:
-            i.text.length > INBOX_TEXT_CAP
-              ? i.text.slice(0, INBOX_TEXT_CAP) + "…[截断]"
-              : i.text,
+          text: capText(i.text),
         })),
       });
       return;

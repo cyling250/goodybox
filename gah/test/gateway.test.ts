@@ -217,6 +217,73 @@ describe("gateway", () => {
     expect(long.text.endsWith("…[截断]")).toBe(true);
   });
 
+  it("GET /inbox 分页条件查询：四维过滤+切片+active 置顶；tombstone 不计", async () => {
+    const inbox = await testInbox();
+    // 时钟粒度防护：逐条间隔 25ms，保证 createdAtMs 严格递增（排序/时间窗断言不闪失）
+    await inbox.enqueue("manual", "A 搜索日历");
+    await new Promise((r) => setTimeout(r, 25));
+    await inbox.enqueue("schedule", "B 归纳 goodybox 活动记录");
+    await new Promise((r) => setTimeout(r, 25));
+    await inbox.enqueue("task:xyz", "C 任务文本");
+    await new Promise((r) => setTimeout(r, 25));
+    const beforePending = Date.now();
+    await inbox.enqueue("manual", "D 提醒喝水");
+    await new Promise((r) => setTimeout(r, 25));
+    await inbox.enqueue("schedule", "E 记录归纳");
+    // 状态铺设：前两条 done、C failed、D/E 保持 pending（active 层）
+    const all = inbox.all();
+    await inbox.setStatus(all[0].id, { status: "done" });
+    await inbox.setStatus(all[1].id, { status: "done" });
+    await inbox.setStatus(all[2].id, { status: "failed" });
+    const gw = await start(new Feed(), inbox);
+    const get = async (qs: string) =>
+      (await (
+        await fetch(`http://127.0.0.1:${gw.port}/inbox?${qs}&token=${gw.token}`)
+      ).json()) as {
+        total: number; page: number; pageSize: number;
+        items: Array<{ id: string; source: string; status: string; text: string }>;
+      };
+
+    // 切片 + 排序：D/E（active 置顶，新→旧）→ C/B/A（终态，新→旧）
+    const p1 = await get("page=1&pageSize=2");
+    expect(p1.total).toBe(5);
+    expect(p1.page).toBe(1);
+    expect(p1.pageSize).toBe(2);
+    expect(p1.items.map((i) => i.text[0])).toEqual(["E", "D"]);
+    const p2 = await get("page=2&pageSize=2");
+    expect(p2.items.map((i) => i.text[0])).toEqual(["C", "B"]);
+    const beyond = await get("page=99&pageSize=2");
+    expect(beyond.items).toHaveLength(0);
+    expect(beyond.total).toBe(5);
+
+    // 状态过滤
+    const done = await get("status=done");
+    expect(done.total).toBe(2);
+    expect(done.items.map((i) => i.text[0])).toEqual(["B", "A"]);
+    // 来源过滤：精确 + 前缀（task:xyz 归入 task 一档）
+    const manual = await get("source=manual");
+    expect(manual.total).toBe(2);
+    const task = await get("source=task");
+    expect(task.total).toBe(1);
+    expect(task.items[0].source).toBe("task:xyz");
+    // 文本包含（大小写不敏感）
+    const q = await get("q=GOODYBOX");
+    expect(q.total).toBe(1);
+    expect(q.items[0].text).toContain("goodybox");
+    // 时间窗：fromMs 落在 D 入箱前 → 只剩 D/E；未来窗口 → 空
+    const win = await get(`fromMs=${beforePending}`);
+    expect(win.total).toBe(2);
+    const future = await get(`fromMs=${Date.now() + 60000}`);
+    expect(future.total).toBe(0);
+    expect(future.items).toHaveLength(0);
+    // 组合过滤 + tombstone 不计入 total
+    const idE = inbox.all()[4].id;
+    await inbox.deleteIds([idE]);
+    const afterDel = await get("source=schedule&pageSize=20");
+    expect(afterDel.total).toBe(1);
+    expect(afterDel.items[0].text[0]).toBe("B");
+  });
+
   it("GET /obs：统计快照（工具/调度/明细/事件）；未接 obs 回空快照不 500", async () => {
     // 订阅先于发布（main 装配同序），否则首事件漏账
     const feed = new Feed();
