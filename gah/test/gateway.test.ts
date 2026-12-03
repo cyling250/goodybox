@@ -29,6 +29,7 @@ interface TestHarness {
   chatCalls: string[];
   obs?: ObsLog;
   select?: (sql: string) => { columns: string[]; rows: Record<string, unknown>[] };
+  runtime?: () => Record<string, unknown>;
 }
 
 async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
@@ -59,6 +60,7 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
           ? [{ tsMs: 1, type: "run-started", data: { note: 1 } }]
           : [],
       deleteWakes: (ids) => inbox.deleteIds(ids),
+      runtime: harness?.runtime ?? (() => ({ context: { windowTokens: 65536 }, tools: {}, skills: [], agentsMd: "" })),
       scheduleGet: () => ({ builtin: { digestIntervalHours: 1 }, custom: [] }),
       builtinSet: (patch: Record<string, number>) => ({ written: true, builtin: { ...patch } }),
       customAdd: (name: string, cron: string, prompt: string) => ({ id: "new-1", name, cron, prompt }),
@@ -215,6 +217,28 @@ describe("gateway", () => {
     const long = body.items.find((i) => i.source === "schedule")!;
     expect(long.text.length).toBeLessThan(5000);
     expect(long.text.endsWith("…[截断]")).toBe(true);
+  });
+
+  it("GET /runtime 运行时面板 plumbing（上下文/工具/技能/AGENTS.md）", async () => {
+    const gw = await start(new Feed(), await testInbox(), {
+      runtime: () => ({
+        context: { windowTokens: 65536, last: { promptTokens: 1200, completionTokens: 300 },
+          sessionMessages: 9, compactions: 2 },
+        tools: { builtin: ["fs", "grep"], mcp: ["goodybox_system_info"] },
+        skills: [{ name: "digest", description: "周报技能" }],
+        agentsMd: "# AGENTS.md —— 管家工作区指令",
+      }),
+    });
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/runtime?token=${gw.token}`);
+    const body = (await resp.json()) as Record<string, never>;
+    expect(body).toMatchObject({
+      context: { windowTokens: 65536, sessionMessages: 9, compactions: 2 },
+      tools: { builtin: ["fs", "grep"], mcp: ["goodybox_system_info"] },
+      agentsMd: "# AGENTS.md —— 管家工作区指令",
+    });
+    expect((body.skills as unknown[]).length).toBe(1);
+    const noAuth = await fetch(`http://127.0.0.1:${gw.port}/runtime`);
+    expect(noAuth.status).toBe(401);
   });
 
   it("GET /inbox 分页条件查询：四维过滤+切片+active 置顶；tombstone 不计", async () => {

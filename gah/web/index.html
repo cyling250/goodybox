@@ -42,6 +42,7 @@
   .wf { margin:8px 0 2px; border-left:2px solid var(--line); padding-left:10px; display:flex; flex-direction:column; gap:3px;
     max-height:36vh; overflow-y:auto; font-size:12px; }
   .wf .wev { padding:2px 6px; }
+  .wf .wmsg { white-space:pre-wrap; word-break:break-word; }
   .wf .wev b { color:var(--accent); font-weight:600; }
   .wf .wev.err b, .wf .wev.err { color:#ff7f7f; }
   .wf .wev pre { margin:4px 0 0; padding:6px; background:#12161b; border-radius:6px;
@@ -73,6 +74,10 @@
   </section>
   <section id="view-inbox" hidden>
     <div class="panel"><div class="muted">工作状态</div><div id="statusStrip" class="muted">加载中…</div></div>
+    <details class="panel" id="runtimePanel" open>
+      <summary class="muted" style="cursor:pointer">运行时（上下文 / 工具 / 技能 / 个性化提示词）——Always-on 不隐藏，点击折叠</summary>
+      <div id="runtimeBody" class="muted" style="margin-top:8px; display:flex; flex-direction:column; gap:4px">加载中…</div>
+    </details>
     <div class="panel">
       <div class="muted">增：派活给管家（进收件表，按队列自动执行）</div>
       <div class="row">
@@ -169,7 +174,7 @@ const $ = (id) => document.getElementById(id);
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
-const TYPE_LABEL = { "run-started": "开工", "run-finished": "完成", "run-error": "出错",
+const TYPE_LABEL = { "run-started": "开工", "assistant-message": "模型输出", "run-finished": "完成", "run-error": "出错",
   "tool-call": "调用工具", "tool-result": "工具结果", "spill": "超窗落盘",
   "chat-started": "对话开始", "chat-finished": "对话结束", "task-review": "任务待确认",
   "task-failed": "任务失败", "compaction-started": "压缩开始", "compaction-finished": "压缩完成",
@@ -182,6 +187,7 @@ for (const v of views) {
   $("tab-" + v).onclick = () => {
     views.forEach((x) => { $("view-" + x).hidden = x !== v; $("tab-" + x).classList.toggle("active", x === v); });
     if (refreshers[v]) refreshers[v]();
+    if (v === "inbox") refreshRuntime();
   };
 }
 
@@ -287,10 +293,21 @@ const WF_TYPES_OK = new Set(); // 全类型都可进时间线
 function wfRow(evt) {
   const div = document.createElement("div");
   div.className = "wev";
-  const data = evt.data ? JSON.stringify(evt.data) : "";
+  let body = "";
+  if (evt.type === "assistant-message" && evt.data && evt.data.message) {
+    // 对话过程（T-114）：模型每轮输出按文本渲染——像 DSH 一样看得到它在想
+    // 什么；后续工具调用逐行提示
+    const m = evt.data.message;
+    if (m.content) body += `<div class="wmsg">${esc(m.content)}</div>`;
+    for (const c of m.tool_calls ?? [])
+      body += `<div class="muted">→ ${esc(c.function.name)}(${esc(String(c.function.arguments).slice(0, 120))})</div>`;
+  } else {
+    const data = evt.data ? JSON.stringify(evt.data) : "";
+    body += `<span class="muted">${esc(data.slice(0, 110))}</span>`;
+  }
   div.innerHTML =
     `<span class="muted">${fmtTime(evt.tsMs)}</span> <b>${TYPE_LABEL[evt.type] ?? evt.type}</b> ` +
-    `<span class="muted">${esc(data.slice(0, 110))}</span>` +
+    body +
     (evt.data ? `<details><summary class="muted" style="cursor:pointer">全文</summary>` +
       `<pre>${esc(JSON.stringify(evt.data, null, 2))}</pre></details>` : "");
   return div;
@@ -301,7 +318,7 @@ async function loadWorkflow(runId, container) {
     const { events } = await (await api("/run-events?runId=" + encodeURIComponent(runId))).json();
     container.textContent = "";
     if (events.length === 0) {
-      container.innerHTML = '<div class="muted">（该条目早于工作流记录上线，或事件已过保留期——仅显示终态）</div>';
+      container.innerHTML = '<div class="muted">（该条目没有工作流事件——早于记录上线的条目仅显示终态）</div>';
       return;
     }
     for (const evt of events) container.appendChild(wfRow(evt));
@@ -449,13 +466,38 @@ $("fSize").onchange = () => { inboxQuery.pageSize = Number($("fSize").value); in
 $("pagePrev").onclick = () => { if (!$("pagePrev").disabled) { inboxQuery.page--; refreshInbox(); } };
 $("pageNext").onclick = () => { if (!$("pageNext").disabled) { inboxQuery.page++; refreshInbox(); } };
 
+// 运行时面板（T-114）：上下文/工具/技能/个性化提示词——Always-on 不隐藏
+async function refreshRuntime() {
+  try {
+    const rt = await (await api("/runtime")).json();
+    const c = rt.context ?? {};
+    const lastTxt = c.last
+      ? `最近一轮 输入 ${c.last.promptTokens} / 输出 ${c.last.completionTokens} tok（${new Date(c.last.tsMs).toLocaleTimeString()}）`
+      : "本次运行尚无模型调用";
+    const toolsTxt = `内置 ${rt.tools.builtin.length} 件（${rt.tools.builtin.join("、")}） · MCP ${rt.tools.mcp.length} 件` +
+      (rt.tools.mcp.length ? `（${rt.tools.mcp.join("、")}）` : "（未接入）");
+    const skillsTxt = (rt.skills ?? []).length
+      ? rt.skills.map((s) => `${s.name}（${s.description}）`).join("；")
+      : "（无技能）";
+    $("runtimeBody").innerHTML =
+      `<div>上下文窗口 ${c.windowTokens ?? "?"} tok · ${lastTxt} · 工作会话 ${c.sessionMessages ?? "?"} 条消息 · 本次运行压缩 ${c.compactions ?? 0} 次</div>` +
+      `<div>工具：${esc(toolsTxt)}</div>` +
+      `<div>技能：${esc(skillsTxt)}</div>` +
+      (rt.agentsMd
+        ? `<details><summary class="muted" style="cursor:pointer">个性化提示词（AGENTS.md）全文</summary><pre>${esc(rt.agentsMd)}</pre></details>`
+        : "<div>个性化提示词：无（家目录未建 AGENTS.md）</div>");
+  } catch (e) { $("runtimeBody").textContent = "加载失败：" + e; }
+}
+
 // 实时刷新：SSE 事件到达 → 3s 节流刷列表（本地请求，代价可忽略）
 let inboxRefreshTimer = null;
 setInterval(() => {
   if (inboxDirty && !$("view-inbox").hidden) { inboxDirty = false; refreshInbox(); }
 }, 3000);
 setInterval(() => { if (!$("view-inbox").hidden) refreshInbox(); }, 60000);
+setInterval(() => { if (!$("view-inbox").hidden) refreshRuntime(); }, 60000);
 refreshInbox();
+refreshRuntime();
 
 // ---- 自动化任务（内置间隔 + 用户自定义 CRON） ----
 async function refreshSched() {

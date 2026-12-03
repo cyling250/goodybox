@@ -32,6 +32,8 @@ export interface GatewayHandlers {
   enqueueWake(source: string, text: string, dedupKey?: string): Promise<{ id: string }>;
   /** 状态看板（GET /status，用户知情权：接下来要干什么/干的怎么样） */
   status(): Record<string, unknown>;
+  /** 运行时面板（GET /runtime，T-114：上下文/工具/技能/个性化提示词） */
+  runtime(): Record<string, unknown>;
   /** per-run 事件序列（收件条目工作流视图；空数组=已过保留期） */
   runEvents(runId: string): Array<{ tsMs: number; type: string; data?: unknown }>;
   /** tombstone 删除（谁都不许改，只许删；支持批量）；返回实际删除数 */
@@ -134,6 +136,12 @@ export async function startGateway(opts: {
     // 状态看板（用户知情权：队列/排定/任务/记忆）
     if (route === "GET /status") {
       json(res, 200, handlers.status());
+      return;
+    }
+
+    // 运行时面板（T-114 用户知情权：上下文用量/工具/技能/AGENTS.md）
+    if (route === "GET /runtime") {
+      json(res, 200, handlers.runtime());
       return;
     }
 

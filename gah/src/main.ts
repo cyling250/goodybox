@@ -136,11 +136,14 @@ async function main(): Promise<void> {
   ].map((t) => withApproval(t, approvalGate));
   const mcpCommand = config.mcp.command || process.env.GAH_MCP_SERVER || "";
   let mcpManager: McpManager | null = null;
+  const builtinToolNames = tools.map((t) => t.spec.name); // 运行时面板（T-114）
+  const mcpToolNames: string[] = [];
   if (mcpCommand) {
     mcpManager = new McpManager({ command: mcpCommand });
     try {
       const mcpTools = await mcpManager.start();
       tools.push(...mcpTools.map((t) => withApproval(t, approvalGate)));
+      mcpToolNames.push(...mcpTools.map((t) => t.spec.name));
       console.log(`gah mcp: ${mcpTools.length} 件域工具已接入（${mcpCommand}）`);
     } catch (err) {
       console.error(`gah mcp: 域工具接入失败（仅内置工具可用）：${String(err)}`);
@@ -168,6 +171,14 @@ async function main(): Promise<void> {
   // 轮同锁互斥；工作会话压缩只对自主时间线（对话集整体归档不经压缩）
   let chain: Promise<void> = Promise.resolve();
   let lastSchedule: { kind: string; reply: string; tsMs: number } | null = null;
+  // 运行时面板（T-114）：最近一轮真实用量（wake+chat 都更新）与压缩次数
+  let lastUsage: {
+    runId: string;
+    promptTokens: number;
+    completionTokens: number;
+    tsMs: number;
+  } | null = null;
+  let compactions = 0;
 
   // 内置三件套间隔覆盖（跨进程文件协议：GAH 写、GoodyBox AgentInboxModule 读，
   // 对齐 ExternalSyncWatcher dirty 先例）；路径由 GoodyBox 经环境变量注入
@@ -237,9 +248,7 @@ async function main(): Promise<void> {
     });
   }
 
-  const RUN_EVENT_RUNS_CAP = 50;
-  const RUN_EVENTS_CAP = 500;
-  const runEventLog = new Map<string, Array<{ tsMs: number; type: string; data?: unknown }>>();
+  const RUN_EVENTS_CAP = 500; // 工作流时间线单条目读取上限（最新 500 条）
   const captureRunEvent = (
     runId: string,
     tsMs: number,
@@ -247,16 +256,6 @@ async function main(): Promise<void> {
     data?: unknown,
   ): void => {
     runDb.appendEvent({ runId, tsMs, type, data: data === undefined ? null : JSON.stringify(data) });
-    let arr = runEventLog.get(runId);
-    if (!arr) {
-      if (runEventLog.size >= RUN_EVENT_RUNS_CAP) {
-        runEventLog.delete(runEventLog.keys().next().value!); // 最旧 run 出环
-      }
-      arr = [];
-      runEventLog.set(runId, arr);
-    }
-    arr.push({ tsMs, type, data });
-    if (arr.length > RUN_EVENTS_CAP) arr.splice(0, arr.length - RUN_EVENTS_CAP);
   };
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
     const p = chain.then(job, job);
@@ -290,9 +289,17 @@ async function main(): Promise<void> {
         feed.publish("compaction-started", item.id, {
           promptTokens: outcome.usage.promptTokens,
         });
+        captureRunEvent(item.id, Date.now(), "compaction-started", {
+          promptTokens: outcome.usage.promptTokens,
+        });
         const result = await compactor.compact(session.messages(), provider);
         await session.appendCompacted(result.messages);
+        compactions++;
         feed.publish("compaction-finished", item.id, {
+          dropped: result.droppedCount,
+          checkpointLength: result.checkpoint.length,
+        });
+        captureRunEvent(item.id, Date.now(), "compaction-finished", {
           dropped: result.droppedCount,
           checkpointLength: result.checkpoint.length,
         });
@@ -322,10 +329,17 @@ async function main(): Promise<void> {
         try {
           const name = writeOutboxReply(home, item.id, item.source, outcome.reply);
           feed.publish("outbox-reply", item.id, { file: name });
+          captureRunEvent(item.id, Date.now(), "outbox-reply", { file: name });
         } catch (err) {
           console.error(`gah: outbox 回复落盘失败：${String(err)}`);
         }
       }
+      lastUsage = {
+        runId: item.id,
+        promptTokens: outcome.usage.promptTokens,
+        completionTokens: outcome.usage.completionTokens,
+        tsMs: Date.now(),
+      };
       console.log(
         `gah: run ${item.id.slice(0, 8)} 完成（${outcome.turns} 轮，` +
           `${outcome.usage.promptTokens}+${outcome.usage.completionTokens} tok）：` +
@@ -399,6 +413,12 @@ async function main(): Promise<void> {
         reply: outcome.reply.slice(0, 2000),
       });
       feed.publish("chat-finished", runId, { reply: outcome.reply.slice(0, 500) });
+      lastUsage = {
+        runId,
+        promptTokens: outcome.usage.promptTokens,
+        completionTokens: outcome.usage.completionTokens,
+        tsMs: Date.now(),
+      };
       return { reply: outcome.reply, runId };
     });
 
@@ -406,6 +426,29 @@ async function main(): Promise<void> {
 
   // 状态看板提供方（GET /status）：队列/排定/任务/提问/记忆——用户知情权
   const bootMs = Date.now();
+  // 运行时面板提供方（GET /runtime，T-114）：上下文/工具/技能/个性化提示词
+  //——Always-on 不等于隐藏，DSH 可见的这里都要可见。AGENTS.md 每次现读
+  //（用户可改；32KB 截断口径与 buildSystemPrompt 一致）
+  const runtimeSnapshot = () => {
+    let agentsMd = "";
+    try {
+      const raw = readFileSync(path.join(home, "AGENTS.md"), "utf8");
+      agentsMd = raw.length > 32 * 1024 ? raw.slice(0, 32 * 1024) + "\n…[已截断]" : raw;
+    } catch {
+      // 无 AGENTS.md = 无个性化指令（面板显示空态）
+    }
+    return {
+      context: {
+        windowTokens: config.provider.contextTokens,
+        last: lastUsage,
+        sessionMessages: session.messages().length,
+        compactions,
+      },
+      tools: { builtin: builtinToolNames, mcp: mcpToolNames },
+      skills: skills.map((s) => ({ name: s.name, description: s.description })),
+      agentsMd,
+    };
+  };
   const gateway = await startGateway({
     port: config.gatewayPort,
     feed,
@@ -416,7 +459,18 @@ async function main(): Promise<void> {
     handlers: {
       chat: runChat,
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
-      runEvents: (runId) => runEventLog.get(runId) ?? [],
+      // 工作流时间线读 gah.db（T-114：旧内存环重启即清零，用户报「看不到
+      // 对话过程」根因；DB 全量持久化——含每轮 assistant-message 全文）
+      runEvents: (runId) => {
+        const rows = runDb.queryEvents(runId);
+        const recent = rows.length > RUN_EVENTS_CAP ? rows.slice(-RUN_EVENTS_CAP) : rows;
+        return recent.map((r) => ({
+          tsMs: r.tsMs,
+          type: r.type,
+          data: r.data == null ? undefined : (JSON.parse(r.data) as unknown),
+        }));
+      },
+      runtime: runtimeSnapshot,
       deleteWakes: (ids) => inbox.deleteIds(ids),
       scheduleGet: () => ({
         builtin: readOverrides(),
