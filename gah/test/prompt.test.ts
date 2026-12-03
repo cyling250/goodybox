@@ -13,6 +13,14 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toBe(DEFAULT_PERSONA);
   });
 
+  it("now 参数注入当前时刻行（P-108：agent 必须知道今天几号）", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "gah-prompt-"));
+    const now = new Date(2026, 11, 3, 10, 42); // 2026-12-03 周四
+    const prompt = await buildSystemPrompt({ home, now });
+    expect(prompt).toContain("当前时间：2026-12-03（星期四）10:42");
+    expect(prompt).toContain("以此为准");
+  });
+
   it("AGENTS.md 与 MEMORY.md 都注入", async () => {
     const home = await mkdtemp(path.join(tmpdir(), "gah-prompt-"));
     await writeFile(path.join(home, "AGENTS.md"), "# 禁令\n工作区外零触碰", "utf8");

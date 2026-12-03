@@ -75,7 +75,6 @@ async function main(): Promise<void> {
     console.log("gah agents: 已预置 AGENTS.md（六域清单/双禁令/记忆纪律，用户改写为准）");
 
   const skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
-  const systemPrompt = await buildSystemPrompt({ home, skills });
   const feed = new Feed();
   // 可观测性（用户知情权）：事件持久化+统计，先于一切 publish 订阅——
   // 首启播种等早期事件也入账
@@ -149,7 +148,6 @@ async function main(): Promise<void> {
   const loop = new AgentLoop(provider, tools, {
     maxTurns: config.maxTurns,
     turnTimeoutMs: config.turnTimeoutMs,
-    systemPrompt,
     spillDir: path.join(home, "spill"), // 单轮超窗兜底（架构核对 A-2）
     onEvent: (e) => feed.publish(e.type, e.runId, e.data),
   });
@@ -175,7 +173,9 @@ async function main(): Promise<void> {
     if (taskId) await tasks.setStatus(taskId, "running", { runId: item.id });
     await inbox.setStatus(item.id, { status: "running", startedAtMs: Date.now() });
     try {
-      const outcome = await loop.run(session.messages(), item.text, item.id);
+      // 提示词每轮装配（当前时刻刷新——长驻进程日期不能陈旧，P-108）
+      const systemPrompt = await buildSystemPrompt({ home, skills, now: new Date() });
+      const outcome = await loop.run(session.messages(), item.text, item.id, undefined, systemPrompt);
       for (const m of outcome.newMessages) await session.appendMessage(m);
       await session.appendMeta({
         event: "run-finished",
@@ -278,7 +278,8 @@ async function main(): Promise<void> {
       rotateIfIdle(); // idle 分集：隔久了的一句话开新集（蓝图 §2 有始有终）
       const runId = randomUUID();
       feed.publish("chat-started", runId, { text: text.slice(0, 200) });
-      const outcome = await loop.run(chatSession.messages(), text, runId, onDelta);
+      const systemPrompt = await buildSystemPrompt({ home, skills, now: new Date() });
+      const outcome = await loop.run(chatSession.messages(), text, runId, onDelta, systemPrompt);
       for (const m of outcome.newMessages) await chatSession.appendMessage(m);
       await chatSession.appendMeta({
         event: "chat-episode",

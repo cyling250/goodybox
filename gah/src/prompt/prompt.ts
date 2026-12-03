@@ -23,13 +23,27 @@ export interface PromptContext {
   persona?: string;
   /** 技能摘要（稳定前缀①层；正文 JIT 经 fs 读取） */
   skills?: SkillSummary[];
+  /** 当前时刻（每轮刷新注入——长驻进程日期不能陈旧，P-108） */
+  now?: Date;
   /** 测试注入：读文件替身 */
   readFile?: (p: string) => Promise<string>;
+}
+
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+
+export function currentTimeLine(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return (
+    `当前时间：${date}（星期${WEEKDAYS[now.getDay()]}）` +
+    `${pad(now.getHours())}:${pad(now.getMinutes())}。涉及「今天/明天/日期」一律以此为准。`
+  );
 }
 
 export async function buildSystemPrompt(ctx: PromptContext): Promise<string> {
   const read = ctx.readFile ?? ((p: string) => fs.readFile(p, "utf8"));
   const parts: string[] = [ctx.persona ?? DEFAULT_PERSONA];
+  if (ctx.now) parts.push(currentTimeLine(ctx.now));
 
   if (ctx.skills && ctx.skills.length > 0) {
     const lines = ctx.skills.map((s) => `- ${s.name}：${s.description}（正文 skills/${s.hint}）`);

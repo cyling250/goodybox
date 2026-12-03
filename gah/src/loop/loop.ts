@@ -107,6 +107,7 @@ export class AgentLoop {
   /**
    * 跑一次 run：system 前缀 + base 消息 + 用户文本，循环至模型不再要求工具调用。
    * onDelta 直通本轮文本增量（chat.send 流式输出用）。
+   * systemPromptOverride 每轮刷新（当前时刻注入——长驻进程日期不能陈旧）。
    * 抛错（LoopError/ProviderError）时事件 run-error 已发，由调用方落库。
    */
   async run(
@@ -114,18 +115,20 @@ export class AgentLoop {
     userText: string,
     runId: string,
     onDelta?: (text: string) => void,
+    systemPromptOverride?: string,
   ): Promise<RunOutcome> {
     const emit = (type: RunEventType, data?: unknown) =>
       this.onEvent({ type, runId, tsMs: Date.now(), data });
     emit("run-started", { userText });
 
-    const prefixOffset = this.systemPrompt ? 1 : 0;
+    const effectiveSystemPrompt = systemPromptOverride ?? this.systemPrompt;
+    const prefixOffset = effectiveSystemPrompt ? 1 : 0;
     // base 先净化（P-107）：磁盘历史/压缩基线可能含悬空 tool 消息（协议
     // 400），净化只动 base——新增消息索引不受偏移影响
     const safeBase = sanitizeToolPairing(base);
     const working: ChatMessage[] = [
-      ...(this.systemPrompt
-        ? [{ role: "system", content: this.systemPrompt } as ChatMessage]
+      ...(effectiveSystemPrompt
+        ? [{ role: "system", content: effectiveSystemPrompt } as ChatMessage]
         : []),
       ...safeBase,
       { role: "user", content: userText },
