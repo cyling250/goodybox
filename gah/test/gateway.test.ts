@@ -28,6 +28,7 @@ interface TestHarness {
   questions: QuestionStore;
   chatCalls: string[];
   obs?: ObsLog;
+  select?: (sql: string) => { columns: string[]; rows: Record<string, unknown>[] };
 }
 
 async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
@@ -58,6 +59,8 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
           ? [{ tsMs: 1, type: "run-started", data: { note: 1 } }]
           : [],
       deleteWakes: (ids) => inbox.deleteIds(ids),
+      queryRuns: () => [{ id: "r1", source: "manual", text: "t", status: "done", createdAtMs: 1, finishedAtMs: 2, reply: "r", error: null }],
+      select: harness?.select ?? ((sql: string) => { throw new Error("仅允许单条 SELECT 语句（" + sql.slice(0, 40) + "…）"); }),
     },
   });
   gateways.push(gw);
@@ -122,6 +125,27 @@ describe("gateway", () => {
     await inbox.setStatus(id1, { status: "done" });
     const third = await post(gw, "/wake", { source: "schedule", text: "月报探查", dedupKey: "evt-9" }, gw.token);
     expect(((await third.json()) as { id: string }).id).not.toBe(id1);
+  });
+
+  it("GET /query 结构化过滤 + POST /query/select 白名单 plumbing", async () => {
+    const { RunDb } = await import("../src/db/db.ts");
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-gwq-"));
+    const realDb = new RunDb(path.join(dir, "gah.db"));
+    realDb.upsertRun({ id: "seed", source: "manual", text: "seed", status: "done",
+      createdAtMs: 1, finishedAtMs: 2, reply: "seed-reply", error: null });
+    const gw = await start(new Feed(), await testInbox(), {
+      select: (sql: string) => realDb.selectReadOnly(sql),
+    });
+    const q = await fetch(
+      `http://127.0.0.1:${gw.port}/query?source=manual&status=done&q=x&limit=5&token=${gw.token}`);
+    const body = (await q.json()) as { runs: Array<Record<string, unknown>> };
+    expect(body.runs).toEqual([{ id: "r1", source: "manual", text: "t", status: "done", createdAtMs: 1, finishedAtMs: 2, reply: "r", error: null }]);
+    const sel = await post(gw, "/query/select", { sql: "SELECT id, reply FROM runs" }, gw.token);
+    const selBody = (await sel.json()) as { columns: string[]; rows: Array<Record<string, unknown>> };
+    expect(selBody.columns).toEqual(["id", "reply"]);
+    expect(selBody.rows[0]).toEqual({ id: "seed", reply: "seed-reply" });
+    const bad = await post(gw, "/query/select", { sql: "DELETE FROM runs" }, gw.token);
+    expect(bad.status).toBe(400);
   });
 
   it("GET /status 状态看板（用户知情权）", async () => {

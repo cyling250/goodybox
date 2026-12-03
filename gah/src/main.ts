@@ -14,6 +14,7 @@ import { ApprovalGate, withApproval } from "./approval/policy.ts";
 import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
+import { RunDb } from "./db/db.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
@@ -29,7 +30,7 @@ import { TaskStore } from "./tasks/tasks.ts";
 import { buildSystemPrompt } from "./prompt/prompt.ts";
 import { DEFAULT_CHAT_IDLE_MINUTES, chatPaths, rotateChatEpisode, shouldRotateChat } from "./session/episodes.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
-import { WakeInbox } from "./session/inbox.ts";
+import { WakeInbox, type WakeItem } from "./session/inbox.ts";
 import { loadSkills } from "./skills/loader.ts";
 import { JsonlSession } from "./session/store.ts";
 import { createFsTool } from "./tools/fs.ts";
@@ -165,6 +166,17 @@ async function main(): Promise<void> {
 
   // per-run 事件环（收件条目工作流视图，T-109）：runId=收件条目 id 天生一对一；
   // 保留最近 50 个 run × 每件 500 条，超期条目前端显示终态
+  const runDb = new RunDb(path.join(home, "gah.db")); // 全量持久化（T-109 批2：本地化数据库）
+  // 冷回填：收件表既有条目补进 runs 表（reply 历史不留存记 null）
+  for (const i of inbox.all()) {
+    if (i.deleted) continue;
+    runDb.upsertRun({
+      id: i.id, source: i.source, text: i.text, status: i.status,
+      createdAtMs: i.createdAtMs, finishedAtMs: i.finishedAtMs ?? null,
+      reply: null, error: i.error ?? null,
+    });
+  }
+
   const RUN_EVENT_RUNS_CAP = 50;
   const RUN_EVENTS_CAP = 500;
   const runEventLog = new Map<string, Array<{ tsMs: number; type: string; data?: unknown }>>();
@@ -174,6 +186,7 @@ async function main(): Promise<void> {
     type: string,
     data?: unknown,
   ): void => {
+    runDb.appendEvent({ runId, tsMs, type, data: data === undefined ? null : JSON.stringify(data) });
     let arr = runEventLog.get(runId);
     if (!arr) {
       if (runEventLog.size >= RUN_EVENT_RUNS_CAP) {
@@ -194,10 +207,12 @@ async function main(): Promise<void> {
     return p;
   };
 
-  const runWakeItem = async (item: { id: string; source: string; text: string }): Promise<void> => {
+  const runWakeItem = async (item: WakeItem): Promise<void> => {
     const taskId = item.source.startsWith("task:") ? item.source.slice(5) : null;
     if (taskId) await tasks.setStatus(taskId, "running", { runId: item.id });
     await inbox.setStatus(item.id, { status: "running", startedAtMs: Date.now() });
+    runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "running",
+      createdAtMs: item.createdAtMs, finishedAtMs: null, reply: null, error: null });
     try {
       // 提示词每轮装配（当前时刻刷新——长驻进程日期不能陈旧，P-108）
       const systemPrompt = await buildSystemPrompt({ home, skills, now: new Date() });
@@ -226,6 +241,9 @@ async function main(): Promise<void> {
         );
       }
       await inbox.setStatus(item.id, { status: "done", finishedAtMs: Date.now() });
+      runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "done",
+        createdAtMs: item.createdAtMs, finishedAtMs: Date.now(),
+        reply: outcome.reply.slice(0, 4000), error: null });
       if (taskId) {
         await tasks.setStatus(taskId, "review", { result: outcome.reply.slice(0, 2000) });
         feed.publish("task-review", taskId, { reply: outcome.reply.slice(0, 500) });
@@ -260,6 +278,9 @@ async function main(): Promise<void> {
         finishedAtMs: Date.now(),
       });
       await session.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
+      runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "failed",
+        createdAtMs: item.createdAtMs, finishedAtMs: Date.now(),
+        reply: null, error: String(err).slice(0, 2000) });
       if (taskId) {
         await tasks.setStatus(taskId, "failed", { result: String(err).slice(0, 2000) });
         feed.publish("task-failed", taskId, { error: String(err).slice(0, 500) });
@@ -305,8 +326,12 @@ async function main(): Promise<void> {
       const runId = randomUUID();
       feed.publish("chat-started", runId, { text: text.slice(0, 200) });
       const systemPrompt = await buildSystemPrompt({ home, skills, now: new Date() });
+      runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "running",
+        createdAtMs: Date.now(), finishedAtMs: null, reply: null, error: null });
       const outcome = await loop.run(chatSession.messages(), text, runId, onDelta, systemPrompt);
       for (const m of outcome.newMessages) await chatSession.appendMessage(m);
+      runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "done",
+        createdAtMs: Date.now(), finishedAtMs: Date.now(), reply: outcome.reply.slice(0, 4000), error: null });
       await chatSession.appendMeta({
         event: "chat-episode",
         runId,
@@ -332,6 +357,8 @@ async function main(): Promise<void> {
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       runEvents: (runId) => runEventLog.get(runId) ?? [],
       deleteWakes: (ids) => inbox.deleteIds(ids),
+      queryRuns: (f) => runDb.queryRuns(f),
+      select: (sql) => runDb.selectReadOnly(sql),
       status: () => {
         const now = Date.now();
         const delayed = [...inbox.all()].filter(
@@ -369,6 +396,7 @@ async function main(): Promise<void> {
     } catch {
       // 已被并发收口
     }
+    runDb.close();
     void mcpManager?.close().catch(() => {});
     void gateway.close().finally(() => process.exit(0));
   };

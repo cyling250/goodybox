@@ -36,6 +36,13 @@ export interface GatewayHandlers {
   runEvents(runId: string): Array<{ tsMs: number; type: string; data?: unknown }>;
   /** tombstone 删除（谁都不许改，只许删；支持批量）；返回实际删除数 */
   deleteWakes(ids: string[]): Promise<number>;
+  /** 结构化过滤查 runs（本地数据库） */
+  queryRuns(filter: {
+    source?: string; status?: string; fromMs?: number; toMs?: number;
+    q?: string; limit?: number;
+  }): unknown[];
+  /** 类 SQL 高级查询（SELECT-only 白名单） */
+  select(sql: string): { columns: string[]; rows: Record<string, unknown>[] };
 }
 
 export interface Gateway {
@@ -132,6 +139,38 @@ export async function startGateway(opts: {
         return;
       }
       json(res, 200, { runId, events: handlers.runEvents(runId) });
+      return;
+    }
+
+    // 类 SQL 查询（本地数据库：结构化过滤 + SELECT 白名单，只读）
+    if (route === "GET /query") {
+      const num = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+      json(res, 200, {
+        runs: handlers.queryRuns({
+          source: url.searchParams.get("source") ?? undefined,
+          status: url.searchParams.get("status") ?? undefined,
+          fromMs: num("fromMs"),
+          toMs: num("toMs"),
+          q: url.searchParams.get("q") ?? undefined,
+          limit: num("limit"),
+        }),
+      });
+      return;
+    }
+    if (route === "POST /query/select") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 64 * 1024);
+          const { sql } = JSON.parse(body) as { sql?: string };
+          if (!sql) {
+            json(res, 400, { error: "sql required" });
+            return;
+          }
+          json(res, 200, handlers.select(sql));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
       return;
     }
 
