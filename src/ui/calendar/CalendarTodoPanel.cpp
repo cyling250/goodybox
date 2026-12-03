@@ -1441,8 +1441,10 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
         g.drawRoundedRect(QRectF(thumb), 3, 3);
     }
 
-    // 输入行分隔线
-    const int inputTop = height() - kInputH;
+    // 输入区分隔线（T-112 归位：两行输入区后旧 height()-kInputH 落进简介
+    // 编辑器中间，透过其半透明背景显形成灰线——输入区顶缘应与列表视口底
+    // 缘同源，见 updateGeometry 的 listBottom）
+    const int inputTop = height() - kInputBlockH;
     g.setPen(QPen(QColor(border.red(), border.green(), border.blue(), 30), 1));
     g.drawLine(QPoint(0, inputTop), QPoint(width(), inputTop));
 }
