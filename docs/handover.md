@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-03 01:1x（**可观测性批次落地未提交**：GAH web 四视图——收件箱视图（GET /inbox）+ 动态页工具/三件套统计面板（GET /obs 落盘回放）+ 事件明细展开（去 160 字截断）+ 三件套失败 outbox→托盘气泡（成功静默）；「大模型 API」设置组自翻译页移驻智能体页（凭据主家=GAH）；vitest 82 绿 + domain_tests 绿，test key 真机端到端实证） · Agent_20261203004000
+> 最后更新：2026-12-03 15:0x（**T-109 三批收官**：①收件箱增删查+多选批量删+每条目专属工作流时间线，动态页整页删除（用户裁决，谁都不许改=tombstone 只追加）；②node:sqlite 本地库（runs/events 全量持久化+结构化过滤+SELECT 白名单）；③自动化任务第四视图（内置间隔可调 builtin-overrides 文件协议+用户自定义 CRON 五段零依赖解析器，E2E 真机 PASS）。vitest 104 绿+domain_tests 绿；生产树 0.6.1 代码基线+批3 运行中） · Agent_20261202122000
 
 ## 项目快照
 
@@ -66,7 +66,11 @@
 - **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:59:11 relay_t104c 真重链拉起 PID 25824——exe 12:59:04 二进制特征扫描证实会话清隐编入，生产树 ctest Passed；清隐实测生效：每拍 4 个，13:0x 旧投递轮次全部出清、workspace 仅剩本轮 3 个受保护会话；sidecar 孤儿接管 3080 已监听，mcp_server 按需拉起；**12:20 曾误拉 02:29 旧 exe 并抢锁致 t104b LNK1104，见 P-103**）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
-## 历史任务
+
+### T-109 收件箱增删查+自动化任务页+本地数据库（三批一日落地，v0.6.2 批次）
+- **执行智能体**：Agent_20261202122000
+- **结果**：✅ 三批全落地（批1 0cde46a 后续…见 git log：批1 收件箱增删查+删动态页 / 批2 06372e4 node:sqlite 落库 / 批3 3f45129 CRON+间隔可调+第四视图 / 修复 feaa4f7 幂等+745b5a2 P-108 时刻注入 / 0cde46a 架构核对当场修）；vitest 104 绿+domain_tests 绿；E2E：用户 CRON 任务（* * * * *）真机到点触发回复「CRON 触发」；需求单 requirements/20261203-inbox-cron-db.md
+- **相关坑**：P-107 ｜ 细档：无（需求单+git 提交即全量交接）
 
 ### T-108 GAH 自研智能体全里程碑（M0~M3 一日四段落地，DSH 退役）
 - **执行智能体**：Agent_20261202122000
@@ -137,6 +141,13 @@
 > ｜ T-001~T-020 → [handover/archive/tasks-001-020.md](handover/archive/tasks-001-020.md) ｜ T-021~T-036 → [handover/archive/tasks-021-036.md](handover/archive/tasks-021-036.md) ｜ T-037~T-040 → [handover/archive/tasks-037-040.md](handover/archive/tasks-037-040.md) ｜ T-041~T-046 → [handover/archive/tasks-041-046.md](handover/archive/tasks-041-046.md) ｜ T-047~T-058 → [handover/archive/tasks-047-058.md](handover/archive/tasks-047-058.md)
 
 ## 当前任务
+
+**T-109 收件箱增删查+自动化任务页+本地数据库（✅ 三批全完成 2026-12-03；需求单 requirements/20261203-inbox-cron-db.md）**
+- 批1：收件箱增删查——增（派活输入框）/删（多选勾选+批量 tombstone，单删按钮）/查（列表+**每条目展开专属工作流时间线**，run-events 环 50 run×500 条）；动态页整页删除（用户裁决）
+- 批2：node:sqlite `gah.db`（runs 全量持久化含 chat+wake 冷回填 / events 逐事件）；GET /query 结构化过滤+POST /query/select（SELECT-only 单语句+runs/events 白名单+500 行上限）
+- 批3：自动化任务第四视图——**内置三件套间隔可调**（builtin-overrides.json 跨进程文件协议：GAH 自动化任务页写→AgentInboxModule 30s 缓存读，dueScheduledTasks 参数化 elapsed-hours）+**用户自定义 CRON**（五段零依赖解析器，枚举/区间/步进，dom+dow 取或；user-tasks.json 上限 20；GAH 侧 30s 节拍派发分钟桶去重）；**E2E 真机 PASS**（每分钟任务到点触发，agent 回复「CRON 触发」）
+- **待用户逐项**：①web 过一遍收件箱（增/多选删/条目展开工作流）与自动化任务页（改内置间隔/建自定义 CRON）；②观察期事项不变（A1/A2 窗口、A6 死信演练、划词翻译走 GAH 评估）
+- 已知边界：内置 prompt 内容锁定（间隔可调内容不可改）；自定义任务 GAH 侧调度（GoodyBox 停机期间到点不补跑，重启后从下个匹配分钟起）
 
 **GAH 可观测性批次 + v0.6.1 正式发版（已完成，Release 已上线）**
 - 目标：web 一站式看收件表/三件套频率内容报错/工具调用明细；「大模型 API」设置归位智能体页（用户质疑「key 凭什么在翻译页」）
@@ -422,6 +433,7 @@
 | 2026-12-02 18:4x | Agent_20261202122000 | 当前任务(A 级销账) / gah(episodes 分集/spill 兜底/agents-seed 预置/config/chatIdleMinutes/loop spillDir) / git(f0ff89e) / 本机(重启 GAH+AGENTS.md 落盘实证) | A 级修复①②⑤：对话 idle 分集归档（归档不压缩）/单轮超窗 spill 同轮重试/AGENTS.md 预置（六域+双禁令+记忆纪律）；真机 AGENTS.md 落盘实证 | vitest 73 绿；遗留仅 ④session 端点组按需再落；GAH 24340 全修复版运行中 |
 | 2026-12-03 11:2x | Agent_20261202122000 | 踩坑记录(P-108) / gah(prompt currentTimeLine+loop systemPromptOverride+main per-run 装配) / tests(prompt 时刻注入) / git(745b5a2+本笔) / 本机(重启 GAH 12536) | 用户报「监控开了但 MCP 查无内容」：agent 幻觉日期查 2026-02-14（非今天）——提示词缺权威时钟，每轮装配 currentTimeLine 修复；另答疑 MCP 边界（跨围栏读写必须走域工具=审计/打码/协议一致，不做裸 fs） | vitest 88 绿；监控数据正常记录（今日 textlog 74K）；12:00 起观察日报产出 |
 | 2026-12-03 10:3x | Agent_20261202122000 | 踩坑记录(P-107) / 当前任务(观察期事件二) / gah(sanitize 净化器+loop 装配净化+compaction 边界修复) / tests(sanitize.test 四组+边界回归) / git(eb04cd3+本笔) / 本机(重启 GAH+治愈验证) | 定时归纳 wake 400 根因修复：压缩基线带毒（悬空 tool）三层修复（净化器/装配净化/边界回退+基线净化双保险），治愈验证用生产中毒会话真实副本真机跑通 | vitest 87 绿；GAH 21000 带修复运行；每小时任务恢复 |
+| 2026-12-03 15:0x | Agent_20261202122000 | 头部 / 双历史头去重 / 历史任务(T-109 结算) / 当前任务(T-109 三批块) / 台账 / requirements(需求单落盘) / git(批1-3+docs 多笔) / 本机(重链重启+CRON E2E) | T-109 三批收官：①收件箱增删查（多选批量删 tombstone+每条目工作流时间线，动态页删除）②node:sqlite 本地库+结构化过滤/SELECT 白名单查询 ③自动化任务第四视图（内置间隔可调文件协议+用户自定义 CRON 五段零依赖解析器）；CRON E2E 真机 PASS | vitest 104 绿；domain_tests 绿（间隔/月报时刻用例）；需求单 requirements/20261203-inbox-cron-db.md |
 | 2026-12-02 22:3x | Agent_20261202122000 | 踩坑记录(P-105) / 当前任务(观察期事件) / app(main+MainWindow 退出留痕) / 台账 / git(一笔) / 本机(重启恢复服务) | 用户报「程序报错退出」：取证 Explorer 22:26 崩溃（WER 实锤）+GoodyBox 静默退出（零痕迹，根因未定，候选 P-080 家族/外壳先崩级联/清尾时序巧合）；P-105 入档，退出路径可观测化（事件循环 rc+反装配留痕→qt 日志） | build-check 0 警 ctest 绿；服务已重启恢复；再发生按留痕定位 |
 | 2026-12-02 18:2x | Agent_20261202122000 | 当前任务(架构核对 A 级挂账) / ui/agent(失焦即收) / app(孤儿杀树) / git(0cde46a) / 本机(重链重启) | 架构核对：蓝图逐条比对实现——核心链路全对齐（五层装配/三视图/幂等投递/压缩 v1/围栏审批），5 项 A 级缺口挂账（chat 分集/spill 兜底/mcp_server 孤儿已修/session 端点/AGENTS.md 预置）+5 项 B 级已声明偏差；当场修 2 处 C 级 | build-check 0 警 ctest 绿；生产树重链运行中 |
 | 2026-12-02 18:1x | Agent_20261202122000 | 当前任务(自动化节拍答疑+幂等修复) / 台账 / core(wakeRequestBody dedupKey) / app(AgentInboxModule 在途集合) / gah(/wake dedupKey+inbox 同键拒新+/status lastSchedule+web 状态条) / tests(域断言+gateway 幂等用例) / git(一笔) / 本机(重链重启) | 用户问「三件套自动化呢」→ 数据实证节拍正确（16:59 首启补跑/18:00 整点二跑/月报一日一次）但抓到月报 4 连跑真 bug——投递链无幂等：双端补 dedupKey（事件 id 贯穿）+在途集合防同拍重投+GAH 同键未完拒新入箱（完成态可再入）；/status+状态条补「上次自动化结论」可见性；空转根因=监控关（日报原料缺）已向用户说明 | vitest 66 绿；domain_tests 全绿；0 警；生产树幂等版运行中 |
