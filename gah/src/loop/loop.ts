@@ -45,6 +45,9 @@ export interface LoopOptions {
   systemPrompt?: string;
   /** spill 兜底目录（蓝图 §2.5：单轮超窗→大工具结果落盘+同轮重试；缺省关闭） */
   spillDir?: string;
+  /** 工具开关（T-115 MCP 页逐项开关）：返回 false 的工具不进模型工具面；
+   *  模型点名调用已禁用工具以文本回告（模型可自纠改道），每次 run 现查 */
+  toolEnabled?: (name: string) => boolean;
   onEvent?: (e: RunEvent) => void;
 }
 
@@ -66,12 +69,19 @@ export class LoopError extends Error {
 const DEFAULT_MAX_TURNS = 16;
 const DEFAULT_TURN_TIMEOUT_MS = 120_000;
 
-/** 并行执行工具调用，错误以文本回填（模型可见自纠）；loop 与压缩落盘轮共用 */
-export async function executeToolCalls(calls: ToolCall[], tools: Tool[]): Promise<string[]> {
+/** 并行执行工具调用，错误以文本回填（模型可见自纠）；loop 与压缩落盘轮共用。
+ *  enabledOf 可选：已禁用工具以文本回告（模型可见，可自纠改道——T-115） */
+export async function executeToolCalls(
+  calls: ToolCall[],
+  tools: Tool[],
+  enabledOf?: (name: string) => boolean,
+): Promise<string[]> {
   return Promise.all(
     calls.map(async (call) => {
       const tool = tools.find((t) => t.spec.name === call.function.name);
       if (!tool) return `错误：未知工具 ${call.function.name}`;
+      if (enabledOf && !enabledOf(call.function.name))
+        return `错误：工具 ${call.function.name} 已被用户禁用，请改用其它方式完成`;
       try {
         return await tool.execute(call.function.arguments);
       } catch (err) {
@@ -88,6 +98,7 @@ export class AgentLoop {
   private readonly turnTimeoutMs: number;
   private readonly systemPrompt?: string;
   private readonly spillDir?: string;
+  private readonly toolEnabled?: (name: string) => boolean;
   private readonly onEvent: (e: RunEvent) => void;
 
   constructor(provider: ChatProvider, tools: Tool[], opts: LoopOptions = {}) {
@@ -97,11 +108,14 @@ export class AgentLoop {
     this.turnTimeoutMs = opts.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     this.systemPrompt = opts.systemPrompt;
     this.spillDir = opts.spillDir;
+    this.toolEnabled = opts.toolEnabled;
     this.onEvent = opts.onEvent ?? (() => {});
   }
 
   specs(): ToolSpec[] {
-    return this.tools.map((t) => t.spec);
+    return this.tools
+      .filter((t) => !this.toolEnabled || this.toolEnabled(t.spec.name))
+      .map((t) => t.spec);
   }
 
   /**
@@ -139,6 +153,7 @@ export class AgentLoop {
     for (let turn = 1; turn <= this.maxTurns; turn++) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.turnTimeoutMs);
+      const enabledOf = (name: string) => !this.toolEnabled || this.toolEnabled(name);
       let result;
       try {
         result = await this.provider.turn(
@@ -189,7 +204,7 @@ export class AgentLoop {
       }
 
       // 并行执行全部工具调用，结果按调用序回填 tool 消息
-      const results = await executeToolCalls(calls, this.tools);
+      const results = await executeToolCalls(calls, this.tools, enabledOf);
       for (let i = 0; i < calls.length; i++) {
         emit("tool-call", { turn, name: calls[i].function.name, arguments: calls[i].function.arguments });
         emit("tool-result", { turn, name: calls[i].function.name, result: results[i] });

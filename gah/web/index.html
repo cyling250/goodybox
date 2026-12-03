@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<!-- GAH 三视图（T-109 用户裁决：动态页整页删除，收件箱=第一操作面）：
-     对话 / 收件箱（增删查+多选批量删+每条目专属工作流时间线）/ 任务+提问应答。
+<!-- GAH 七栏目视图（T-115 重构）：对话（DSH 风格：空态居中欢迎词+输入框，开聊后
+     下移）/ 收件箱（always-on 第一操作面：增删查+筛选分页+工作流时间线+顶部提问/
+     待确认卡片）/ 自动化任务 / 上下文管理 / 技能 / MCP / 个性化提示词。
      事件收件箱（wake 队列）就是 always-on 的核心机制；**谁都不许改**——
      只增（派活）、删（tombstone，文件审计保留）、查（列表+工作流）。
      单文件零依赖；token 从 URL query 取（stdout 捕获链接直开）。功能冻结
@@ -21,10 +22,29 @@
   main { max-width:860px; margin:0 auto; padding:16px; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
   .muted { color:var(--dim); font-size:12px; }
-  #chatLog { max-height:52vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
-  .msg { padding:8px 12px; border-radius:8px; white-space:pre-wrap; word-break:break-word; }
+  #view-chat { display:flex; flex-direction:column; height:calc(100vh - 120px); min-height:420px; }
+  #chatHero { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  .greet-main { font-size:26px; font-weight:600; color:var(--fg); }
+  .greet-sub { font-size:13px; }
+  #chatComposer { display:flex; gap:8px; width:100%; max-width:640px; }
+  #chatComposer textarea { flex:1; }
+  #chatLog { display:none; }
+  #chatComposerBottom { display:none; }
+  body.chat-active #chatHero { display:none; }
+  body.chat-active main { display:flex; flex-direction:column; }
+  body.chat-active #view-chat { height:calc(100vh - 90px); }
+  body.chat-active #chatComposer { max-width:none; }
+  body.chat-active #chatLog { display:flex; flex:1; overflow-y:auto; flex-direction:column; gap:8px; padding:4px 2px 12px; }
+  body.chat-active #chatComposerBottom { display:block; }
+  .msg { padding:8px 12px; border-radius:10px; white-space:pre-wrap; word-break:break-word; max-width:82%; }
   .msg.user { background:#243447; align-self:flex-end; }
   .msg.agent { background:#20262e; align-self:flex-start; }
+  .msg .mdcode { background:#12161b; border-radius:6px; padding:8px; font:12px/1.5 Consolas,monospace;
+    white-space:pre-wrap; word-break:break-all; margin:4px 0; }
+  .msg code { background:#12161b; border-radius:4px; padding:1px 5px; font:12px Consolas,monospace; }
+  .chat-act { border-left:2px solid var(--line); padding-left:8px; margin-top:6px; font-size:12px;
+    display:flex; flex-direction:column; gap:2px; }
+  .chat-act .wev { padding:1px 4px; }
   .row { display:flex; gap:8px; margin-top:10px; align-items:center; }
   textarea, input { flex:1; background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
   button.act { background:var(--accent); color:#151515; border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
@@ -51,33 +71,58 @@
   select.f { background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:7px 8px; font:inherit; }
   button.pg { background:#12161b; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 12px; font:inherit; cursor:pointer; }
   button.pg:disabled { opacity:.4; cursor:default; }
+  .ctx-row { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .ctx-row .grow { flex:1; min-width:0; }
+  .ctx-row .txt { white-space:pre-wrap; word-break:break-word; }
+  .switch { appearance:none; width:34px; height:18px; border-radius:10px; background:#2a2f37; position:relative; cursor:pointer; flex:none; }
+  .switch:checked { background:#3f6f4a; }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#8b94a1; }
+  .switch:checked::after { left:18px; background:#cfe8d2; }
+  #promptText { width:100%; resize:vertical; font:13px/1.6 Consolas,"Microsoft YaHei UI",monospace; }
 </style>
 </head>
 <body>
 <header>
   <h1>GAH 管家</h1>
-  <nav>
+  <nav id="mainNav">
     <button id="tab-chat" class="active">对话</button>
     <button id="tab-inbox">收件箱</button>
     <button id="tab-sched">自动化任务</button>
-    <button id="tab-task">任务</button>
+    <button id="tab-context">上下文管理</button>
+    <button id="tab-skills">技能</button>
+    <button id="tab-mcp">MCP</button>
+    <button id="tab-prompt">个性化提示词</button>
   </nav>
   <span class="muted" id="conn">连接中…</span>
 </header>
 <main>
   <section id="view-chat">
-    <div class="panel"><div id="chatLog"></div></div>
-    <div class="row">
-      <textarea id="chatInput" rows="2" placeholder="和管家说话（Enter 发送，Shift+Enter 换行）"></textarea>
-      <button class="act" id="chatSend">发送</button>
+    <div id="chatHero">
+      <div class="greet-main" id="greetMain"></div>
+      <div class="greet-sub muted" id="greetSub"></div>
+      <div id="chatComposer">
+        <textarea id="chatInput" rows="2" placeholder="和管家说话（Enter 发送，Shift+Enter 换行）"></textarea>
+        <button class="act" id="chatSend">发送</button>
+      </div>
+    </div>
+    <div id="chatLog"></div>
+    <div id="chatComposerBottom">
+      <div id="chatComposer" class="row" style="margin-top:0">
+        <textarea id="chatInputB" rows="2" placeholder="和管家说话（Enter 发送，Shift+Enter 换行）"></textarea>
+        <button class="act" id="chatSendB">发送</button>
+      </div>
     </div>
   </section>
   <section id="view-inbox" hidden>
     <div class="panel"><div class="muted">工作状态</div><div id="statusStrip" class="muted">加载中…</div></div>
-    <details class="panel" id="runtimePanel" open>
-      <summary class="muted" style="cursor:pointer">运行时（上下文 / 工具 / 技能 / 个性化提示词）——Always-on 不隐藏，点击折叠</summary>
-      <div id="runtimeBody" class="muted" style="margin-top:8px; display:flex; flex-direction:column; gap:4px">加载中…</div>
-    </details>
+    <div class="panel" id="askPanel" hidden>
+      <div class="muted">待你回答（agent 提问——回答后自动回注续跑）</div>
+      <div id="askList"></div>
+    </div>
+    <div class="panel" id="reviewPanel" hidden>
+      <div class="muted">任务待确认</div>
+      <div id="reviewList"></div>
+    </div>
     <div class="panel">
       <div class="muted">增：派活给管家（进收件表，按队列自动执行）</div>
       <div class="row">
@@ -155,13 +200,54 @@
       <div id="customList">加载中…</div>
     </div>
   </section>
-  <section id="view-task" hidden>
+  <section id="view-context" hidden>
     <div class="panel">
-      <div class="row"><input id="taskTitle" placeholder="任务标题"><button class="act" id="taskCreate">建任务</button></div>
-      <div class="muted" style="margin-top:4px">任务经收件表唤醒 agent 执行；完成后转「待确认」</div>
+      <div class="muted">上下文用量（always-on 自动压缩防过长：越线即先落盘后浓缩）</div>
+      <div id="ctxStats" class="muted">加载中…</div>
+      <div class="row"><textarea id="ctxInjectInput" rows="2" placeholder="注入一条上下文（作为你的指令追加进工作会话，不触发执行）"></textarea>
+        <button class="act" id="ctxInjectBtn">注入</button></div>
     </div>
-    <div class="panel"><div class="muted">待你回答的问题</div><div id="questions"></div></div>
-    <div class="panel"><div class="muted">任务列表</div><div id="tasks"></div></div>
+    <div class="panel">
+      <div class="muted">工作会话消息（逐条可删；tool 配对由装配净化兜底，删除即刻影响下一轮）</div>
+      <div id="ctxMessages">加载中…</div>
+    </div>
+    <div class="panel">
+      <div class="muted">记忆文件（memory/——MEMORY.md 与主题文件）</div>
+      <div id="ctxMemory">加载中…</div>
+    </div>
+    <div class="panel">
+      <div class="muted">超窗落盘件（spill/——大工具结果外置文件，可手动清理）</div>
+      <div id="ctxSpill">加载中…</div>
+    </div>
+  </section>
+  <section id="view-skills" hidden>
+    <div class="panel">
+      <div class="selbar">
+        <span class="muted">技能（SKILL.md 目录式，兼容 DSH 格式；关=不注入提示词装配）</span>
+        <span><button class="pg" id="skillsRefresh">刷新技能</button></span>
+      </div>
+      <div class="muted" style="margin-top:6px">新增技能：把技能文件夹（含 SKILL.md）复制进技能目录，或直接对话让管家自己写——此处不做手动表单。<span id="skillsRoot"></span></div>
+      <div id="skillsList">加载中…</div>
+    </div>
+  </section>
+  <section id="view-mcp" hidden>
+    <div class="panel">
+      <div class="selbar">
+        <span class="muted">MCP 工具（关=不进模型工具面；状态重启保持）</span>
+        <span><button class="pg" id="mcpRefresh">刷新</button></span>
+      </div>
+      <div id="mcpListBody">加载中…</div>
+    </div>
+  </section>
+  <section id="view-prompt" hidden>
+    <div class="panel">
+      <div class="muted">个性化提示词（AGENTS.md——每轮装配进系统提示；保存后下一轮生效，上限 32KB）</div>
+      <textarea id="promptText" rows="18" style="margin-top:8px"></textarea>
+      <div class="row" style="justify-content:flex-end">
+        <span class="muted" id="promptStatus"></span>
+        <button class="act" id="promptSave">保存</button>
+      </div>
+    </div>
   </section>
 </main>
 <script>
@@ -181,30 +267,77 @@ const TYPE_LABEL = { "run-started": "开工", "assistant-message": "模型输出
   "outbox-reply": "回信落 outbox", "chat-archived": "对话集归档" };
 
 // ---- 视图切换 ----
-const views = ["chat", "inbox", "sched", "task"];
-const refreshers = { inbox: refreshInbox, sched: refreshSched, task: refreshTasks };
+const views = ["chat", "inbox", "sched", "context", "skills", "mcp", "prompt"];
+const refreshers = { inbox: refreshInbox, sched: refreshSched, context: refreshContext,
+  skills: refreshSkills, mcp: refreshMcp, prompt: refreshPrompt };
 for (const v of views) {
   $("tab-" + v).onclick = () => {
     views.forEach((x) => { $("view-" + x).hidden = x !== v; $("tab-" + x).classList.toggle("active", x === v); });
     if (refreshers[v]) refreshers[v]();
-    if (v === "inbox") refreshRuntime();
   };
 }
 
-// ---- 对话（POST /chat，SSE 流式） ----
+// ---- 对话（DSH 风格：空态欢迎词+居中输入框；开聊后下移） ----
+function greetFor(hour) {
+  if (hour >= 5 && hour < 8) return ["早上好", "清晨的安排最不容易被打断"];
+  if (hour >= 8 && hour < 11) return ["上午好", "把要办的事派给管家就好"];
+  if (hour >= 11 && hour < 14) return ["中午了", "要来一杯咖啡吗"];
+  if (hour >= 14 && hour < 18) return ["傍晚了", "下午的收尾交给我"];
+  if (hour >= 18 && hour < 23) return ["晚上好", "今天的收尾与明天的铺垫，说一声就行"];
+  return ["深夜了", "还在忙？交给我，你去休息"];
+}
+function updateGreeting() {
+  const [main, sub] = greetFor(new Date().getHours());
+  $("greetMain").textContent = main;
+  $("greetSub").textContent = sub + " · " + new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
+}
+updateGreeting();
+setInterval(updateGreeting, 60_000);
+
 function addMsg(cls, text) {
   const div = document.createElement("div");
   div.className = "msg " + cls;
-  div.textContent = text;
+  if (cls === "agent") div.innerHTML = mdLite(text);
+  else div.textContent = text;
   $("chatLog").appendChild(div);
   $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  updateChatMode();
   return div;
 }
-async function sendChat() {
-  const input = $("chatInput");
+// 轻量 markdown（受限：代码块/行内代码/粗体；转义先行防注入）
+function mdLite(text) {
+  let s = esc(text);
+  s = s.replace(/```([\s\S]*?)```/g, (m, c) => `<pre class="mdcode">${c.trim()}</pre>`);
+  s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  return s;
+}
+function updateChatMode() {
+  const active = $("chatLog").children.length > 0;
+  document.body.classList.toggle("chat-active", active);
+}
+// 轮次完成后：本轮工具调用行内嵌管家消息（DSH 活动行风格）
+async function attachChatActivity(runId, agentDiv) {
+  try {
+    const { events } = await (await api("/run-events?runId=" + encodeURIComponent(runId))).json();
+    const acts = events.filter((e) => e.type === "tool-call" || e.type === "tool-result");
+    if (acts.length === 0) return;
+    const strip = document.createElement("details");
+    strip.className = "chat-act";
+    strip.innerHTML = `<summary class="muted" style="cursor:pointer">本轮工具活动 ${acts.length} 条</summary>` +
+      acts.map((e) => {
+        const d = e.data ? JSON.stringify(e.data) : "";
+        return `<div class="wev"><span class="muted">${fmtTime(e.tsMs)}</span> <b>${TYPE_LABEL[e.type] ?? e.type}</b> <span class="muted">${esc(d.slice(0, 140))}</span></div>`;
+      }).join("");
+    agentDiv.appendChild(strip);
+  } catch { /* 活动条失败不影响对话 */ }
+}
+async function sendChatFrom(inputId, btnId) {
+  const input = $(inputId);
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || input.disabled) return;
   input.value = "";
+  input.disabled = true; $(btnId).disabled = true;
   addMsg("user", text);
   const agentDiv = addMsg("agent", "");
   try {
@@ -223,50 +356,45 @@ async function sendChat() {
         const evt = JSON.parse(frame.slice(5));
         if (evt.type === "delta") agentDiv.textContent += evt.text;
         if (evt.type === "error") agentDiv.textContent += "\n[出错] " + evt.error;
+        if (evt.type === "done") {
+          if (evt.runId) await attachChatActivity(evt.runId, agentDiv);
+        }
       }
     }
   } catch (e) { agentDiv.textContent += "\n[连接失败] " + e; }
+  input.disabled = false; $(btnId).disabled = false; input.focus();
 }
-$("chatSend").onclick = sendChat;
-$("chatInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
-});
-addMsg("agent", "管家已就绪。每次对话是有始有终的一集；自主工作的全过程在「收件箱」里逐条可查。");
+const wireChat = () => {
+  const ids = document.body.classList.contains("chat-active")
+    ? { i: "chatInputB", b: "chatSendB" }
+    : { i: "chatInput", b: "chatSend" };
+  return ids;
+};
+async function sendChatVisible() {
+  const { i, b } = wireChat();
+  await sendChatFrom(i, b);
+}
+$("chatSend").onclick = sendChatVisible;
+$("chatSendB").onclick = sendChatVisible;
+for (const id of ["chatInput", "chatInputB"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChatVisible(); }
+  });
+}
 
-// ---- 状态条（GET /status，5s 轮询——用户知情权：接下来要干什么/干的怎么样） ----
-function fmtDur(ms) {
-  const m = Math.max(0, Math.round(ms / 60000));
-  return m >= 60 ? (m / 60).toFixed(1) + " 小时" : m + " 分钟";
-}
-async function refreshStatus() {
-  try {
-    const st = await (await api("/status")).json();
-    const next = st.nextWakeAtMs ? "，下次唤醒 " + fmtDur(st.nextWakeAtMs - Date.now()) + "后" : "";
-    const last = st.lastSchedule
-      ? " ｜ 上次" + st.lastSchedule.kind + "（" + new Date(st.lastSchedule.tsMs).toTimeString().slice(0, 5) +
-        "）：" + st.lastSchedule.reply.slice(0, 60)
-      : "";
-    $("statusStrip").textContent =
-      "待处理 " + st.pending + " · 已排定 " + st.scheduled + next +
-      " · 任务（待确认 " + (st.tasks.review ?? 0) + "） · 挂起提问 " + st.questionsPending +
-      " · 记忆 " + st.memoryLines + " 行 · " + st.model + last;
-  } catch {}
-}
-setInterval(refreshStatus, 5000);
-refreshStatus();
-
-// ---- SSE（连接指示 + 收件箱/工作流实时刷新触发；不再整页铺事件） ----
+// ---- SSE（连接指示 + 收件箱/工作流实时刷新触发；不整页铺事件） ----
 let inboxDirty = false;
-let openRunIds = new Set();
-const es = new EventSource("/events?token=" + encodeURIComponent(token) + "&replay=0");
-es.onopen = () => { $("conn").textContent = "已连接"; };
-es.onerror = () => { $("conn").textContent = "连接断开（重试中）"; };
-es.onmessage = (m) => {
+const sse = new EventSource("/events?token=" + token);
+sse.onopen = () => { $("conn").textContent = "已连接"; };
+sse.onerror = () => { $("conn").textContent = "连接断开，自动重连…"; };
+sse.onmessage = (e) => {
   inboxDirty = true;
   try {
-    const evt = JSON.parse(m.data);
+    const evt = JSON.parse(e.data);
+    // 仍展开的条目：新事件实时追加进工作流时间线
     if (evt.runId && openRunIds.has(evt.runId)) appendWfEvent(evt.runId, evt);
-  } catch {}
+    if (evt.type === "question" || evt.type === "task-review") refreshAskReview();
+  } catch { /* 非 JSON 心跳忽略 */ }
 };
 
 // ---- 收件箱（增删查；谁都不许改） ----
@@ -288,7 +416,55 @@ $("wakeInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWake(); }
 });
 
-// 查（列表；per-item 工作流展开时按 runId 拉取）
+// 顶部卡片：提问与任务待确认（T-115 从任务页迁来）
+async function refreshAskReview() {
+  try {
+    const [qR, tR] = await Promise.all([api("/questions"), api("/tasks")]);
+    const { questions } = await qR.json();
+    const { tasks } = await tR.json();
+    const pending = questions.filter((q) => q.status === "pending");
+    const review = tasks.filter((t) => t.status === "review");
+    $("askPanel").hidden = pending.length === 0;
+    $("reviewPanel").hidden = review.length === 0;
+    $("askList").innerHTML = "";
+    for (const q of pending) {
+      const div = document.createElement("div");
+      div.className = "q";
+      div.innerHTML = `<b>${esc(q.text)}</b> <span class="muted">${new Date(q.askedAtMs).toLocaleTimeString()}</span>`;
+      const row = document.createElement("div");
+      row.className = "row";
+      const input = document.createElement("input");
+      input.placeholder = "你的回答";
+      const btn = document.createElement("button");
+      btn.className = "act"; btn.textContent = "回答";
+      btn.onclick = async () => {
+        if (!input.value.trim()) return;
+        await api("/question/answer", { method: "POST", body: JSON.stringify({ id: q.id, answer: input.value.trim() }) });
+        refreshAskReview();
+      };
+      row.appendChild(input); row.appendChild(btn); div.appendChild(row);
+      $("askList").appendChild(div);
+    }
+    $("reviewList").innerHTML = "";
+    for (const t of review) {
+      const div = document.createElement("div");
+      div.className = "task";
+      div.innerHTML = `<span class="tag review">待确认</span> <b>${esc(t.title)}</b>` +
+        (t.result ? `<div class="muted">${esc(String(t.result).slice(0, 300))}</div>` : "");
+      const btn = document.createElement("button");
+      btn.className = "act"; btn.textContent = "确认完成";
+      btn.style.marginTop = "6px";
+      btn.onclick = async () => {
+        await api("/task/confirm", { method: "POST", body: JSON.stringify({ id: t.id }) });
+        refreshAskReview();
+      };
+      div.appendChild(btn);
+      $("reviewList").appendChild(div);
+    }
+  } catch { /* 顶部卡片失败不打扰主列表 */ }
+}
+
+// 查（列表；per-item 工作流展开时按 runId 拉取——T-114 起读 gah.db 全量）
 const WF_TYPES_OK = new Set(); // 全类型都可进时间线
 function wfRow(evt) {
   const div = document.createElement("div");
@@ -348,6 +524,7 @@ function inboxQueryString() {
   return p.toString();
 }
 
+let openRunIds = new Set();
 async function refreshInbox() {
   try {
     const body = await (await api("/inbox?" + inboxQueryString())).json();
@@ -466,38 +643,15 @@ $("fSize").onchange = () => { inboxQuery.pageSize = Number($("fSize").value); in
 $("pagePrev").onclick = () => { if (!$("pagePrev").disabled) { inboxQuery.page--; refreshInbox(); } };
 $("pageNext").onclick = () => { if (!$("pageNext").disabled) { inboxQuery.page++; refreshInbox(); } };
 
-// 运行时面板（T-114）：上下文/工具/技能/个性化提示词——Always-on 不隐藏
-async function refreshRuntime() {
-  try {
-    const rt = await (await api("/runtime")).json();
-    const c = rt.context ?? {};
-    const lastTxt = c.last
-      ? `最近一轮 输入 ${c.last.promptTokens} / 输出 ${c.last.completionTokens} tok（${new Date(c.last.tsMs).toLocaleTimeString()}）`
-      : "本次运行尚无模型调用";
-    const toolsTxt = `内置 ${rt.tools.builtin.length} 件（${rt.tools.builtin.join("、")}） · MCP ${rt.tools.mcp.length} 件` +
-      (rt.tools.mcp.length ? `（${rt.tools.mcp.join("、")}）` : "（未接入）");
-    const skillsTxt = (rt.skills ?? []).length
-      ? rt.skills.map((s) => `${s.name}（${s.description}）`).join("；")
-      : "（无技能）";
-    $("runtimeBody").innerHTML =
-      `<div>上下文窗口 ${c.windowTokens ?? "?"} tok · ${lastTxt} · 工作会话 ${c.sessionMessages ?? "?"} 条消息 · 本次运行压缩 ${c.compactions ?? 0} 次</div>` +
-      `<div>工具：${esc(toolsTxt)}</div>` +
-      `<div>技能：${esc(skillsTxt)}</div>` +
-      (rt.agentsMd
-        ? `<details><summary class="muted" style="cursor:pointer">个性化提示词（AGENTS.md）全文</summary><pre>${esc(rt.agentsMd)}</pre></details>`
-        : "<div>个性化提示词：无（家目录未建 AGENTS.md）</div>");
-  } catch (e) { $("runtimeBody").textContent = "加载失败：" + e; }
-}
-
 // 实时刷新：SSE 事件到达 → 3s 节流刷列表（本地请求，代价可忽略）
-let inboxRefreshTimer = null;
 setInterval(() => {
-  if (inboxDirty && !$("view-inbox").hidden) { inboxDirty = false; refreshInbox(); }
+  if (inboxDirty && !$("view-inbox").hidden) { inboxDirty = false; refreshInbox(); refreshAskReview(); }
 }, 3000);
-setInterval(() => { if (!$("view-inbox").hidden) refreshInbox(); }, 60000);
-setInterval(() => { if (!$("view-inbox").hidden) refreshRuntime(); }, 60000);
+setInterval(() => {
+  if (!$("view-inbox").hidden) { refreshInbox(); refreshAskReview(); }
+}, 60000);
 refreshInbox();
-refreshRuntime();
+refreshAskReview();
 
 // ---- 自动化任务（内置间隔 + 用户自定义 CRON） ----
 async function refreshSched() {
@@ -554,56 +708,164 @@ $("ctAdd").onclick = async () => {
   refreshSched();
 };
 
-// ---- 任务与提问 ----
-async function refreshTasks() {
+// ---- 上下文管理（T-115：会话消息+记忆+spill 逐条可视可删可注入） ----
+async function refreshContext() {
   try {
-    const [tasksR, questionsR] = await Promise.all([api("/tasks"), api("/questions")]);
-    const { tasks } = await tasksR.json();
-    const { questions } = await questionsR.json();
-    $("tasks").innerHTML = "";
-    for (const t of tasks) {
+    const ctx = await (await api("/context")).json();
+    const c = ctx.stats ?? {};
+    const lastTxt = c.last
+      ? `最近一轮 输入 ${c.last.promptTokens} / 输出 ${c.last.completionTokens} tok（${new Date(c.last.tsMs).toLocaleTimeString()}）`
+      : "本次运行尚无模型调用";
+    $("ctxStats").innerHTML =
+      `上下文窗口 ${c.windowTokens ?? "?"} tok · ${lastTxt} · 工作会话 ${c.sessionMessages ?? 0} 条消息 · 本次运行压缩 ${c.compactions ?? 0} 次`;
+    const msgs = ctx.messages ?? [];
+    if (msgs.length === 0) {
+      $("ctxMessages").innerHTML = '<div class="muted">（工作会话为空——派活或对话后出现）</div>';
+    } else {
+      $("ctxMessages").innerHTML = "";
+      for (const m of msgs) {
+        const row = document.createElement("div");
+        row.className = "ctx-row";
+        const roleTag = m.role === "user" ? "你" : m.role === "assistant" ? "管家" : m.role;
+        row.innerHTML =
+          `<span class="muted" style="flex:none">#${m.index}</span>` +
+          `<span class="tag" style="flex:none">${esc(roleTag)}</span>` +
+          `<span class="grow txt muted">${esc(m.content.slice(0, 160))}${m.toolCalls?.length ? " ⚒ " + esc(m.toolCalls.join("、")) : ""}</span>` +
+          `<button class="danger" data-del="${m.index}" style="flex:none">删</button>`;
+        $("ctxMessages").appendChild(row);
+      }
+      $("ctxMessages").querySelectorAll("[data-del]").forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm("删除这条上下文消息？（下一轮自主工作生效）")) return;
+          await api("/context/delete", { method: "POST", body: JSON.stringify({ kind: "message", key: b.dataset.del }) });
+          refreshContext();
+        };
+      });
+    }
+    const fileRows = (files, kind) => files.length === 0
+      ? '<div class="muted">（空）</div>'
+      : files.map((f) =>
+          `<div class="ctx-row"><span class="grow">${esc(f.name)}</span>` +
+          `<span class="muted">${f.bytes} B</span>` +
+          `<button class="danger" data-kind="${kind}" data-name="${esc(f.name)}">删</button></div>`).join("");
+    $("ctxMemory").innerHTML = fileRows(ctx.memoryFiles ?? [], "memory");
+    $("ctxSpill").innerHTML = fileRows(ctx.spillFiles ?? [], "spill");
+    document.querySelectorAll('#view-context [data-kind]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm(`删除 ${b.dataset.name}？（不可恢复）`)) return;
+        await api("/context/delete", { method: "POST", body: JSON.stringify({ kind: b.dataset.kind, key: b.dataset.name }) });
+        refreshContext();
+      };
+    });
+  } catch (e) { $("ctxStats").textContent = "加载失败：" + e; }
+}
+$("ctxInjectBtn").onclick = async () => {
+  const input = $("ctxInjectInput");
+  const text = input.value.trim();
+  if (!text) return;
+  await api("/context/inject", { method: "POST", body: JSON.stringify({ text }) });
+  input.value = "";
+  refreshContext();
+};
+
+// ---- 技能（T-115：查看/刷新/开关；新增只走文件夹复制或对话创建） ----
+async function refreshSkills() {
+  try {
+    const body = await (await api("/skills")).json();
+    $("skillsRoot").textContent = "技能目录：" + (body.skillsRoot ?? "");
+    const skills = body.skills ?? [];
+    if (skills.length === 0) {
+      $("skillsList").innerHTML = '<div class="muted">（无技能——把含 SKILL.md 的文件夹放进技能目录，或对话让管家自己写）</div>';
+      return;
+    }
+    $("skillsList").innerHTML = "";
+    for (const s of skills) {
       const div = document.createElement("div");
       div.className = "task";
-      div.innerHTML = `<span class="tag ${t.status}">${t.status}</span> <b>${t.title}</b> ` +
-        `<span class="muted">${new Date(t.createdAtMs).toLocaleString()}</span>` +
-        (t.result ? `<div class="muted">${String(t.result).slice(0, 300)}</div>` : "") +
-        (t.status === "review" ? ` <button class="act" data-confirm="${t.id}">确认完成</button>` : "");
-      $("tasks").appendChild(div);
+      div.innerHTML =
+        `<input type="checkbox" class="switch" data-name="${esc(s.name)}" ${s.enabled ? "checked" : ""} title="启停技能">` +
+        ` <b>${esc(s.name)}</b> <span class="muted">${esc(s.description)}</span>` +
+        `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">SKILL.md 全文</summary>` +
+        `<pre class="mdcode" data-skill="${esc(s.name)}" style="margin:6px 0 0">加载中…</pre></details>`;
+      $("skillsList").appendChild(div);
     }
-    $("tasks").querySelectorAll("[data-confirm]").forEach((b) => {
-      b.onclick = async () => { await api("/task/confirm", { method: "POST", body: JSON.stringify({ id: b.dataset.confirm }) }); refreshTasks(); };
-    });
-    $("questions").innerHTML = "";
-    const pending = questions.filter((q) => q.status === "pending");
-    if (pending.length === 0) $("questions").innerHTML = '<div class="muted">（无挂起问题）</div>';
-    for (const q of pending) {
-      const div = document.createElement("div");
-      div.className = "q";
-      div.innerHTML = `<b>${q.text}</b> <span class="muted">${new Date(q.askedAtMs).toLocaleTimeString()}</span>`;
-      const row = document.createElement("div");
-      row.className = "row";
-      const input = document.createElement("input");
-      input.placeholder = "你的回答";
-      const btn = document.createElement("button");
-      btn.className = "act"; btn.textContent = "回答";
-      btn.onclick = async () => {
-        if (!input.value.trim()) return;
-        await api("/question/answer", { method: "POST", body: JSON.stringify({ id: q.id, answer: input.value.trim() }) });
-        refreshTasks();
+    $("skillsList").querySelectorAll(".switch").forEach((sw) => {
+      sw.onchange = async () => {
+        await api("/skills/toggle", { method: "POST", body: JSON.stringify({ name: sw.dataset.name, enabled: sw.checked }) });
+        refreshSkills();
       };
-      row.appendChild(input); row.appendChild(btn); div.appendChild(row);
-      $("questions").appendChild(div);
-    }
-  } catch (e) { $("tasks").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
+    });
+    // SKILL.md 全文 lazy 加载
+    $("skillsList").querySelectorAll("details").forEach((det) => {
+      det.addEventListener("toggle", async () => {
+        if (!det.open || det.dataset.loaded) return;
+        det.dataset.loaded = "1";
+        const pre = det.querySelector("pre[data-skill]");
+        try {
+          const body2 = await (await api("/skill-content?name=" + encodeURIComponent(pre.dataset.skill))).json();
+          pre.textContent = body2.content || "（空）";
+        } catch (e) { pre.textContent = "加载失败：" + e; }
+      });
+    });
+  } catch (e) { $("skillsList").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
 }
-$("taskCreate").onclick = async () => {
-  const title = $("taskTitle").value.trim();
-  if (!title) return;
-  await api("/task/create", { method: "POST", body: JSON.stringify({ title, detail: "" }) });
-  $("taskTitle").value = "";
-  refreshTasks();
+$("skillsRefresh").onclick = async () => {
+  await api("/skills/refresh", { method: "POST", body: "{}" });
+  refreshSkills();
 };
-refreshTasks();
+
+// ---- MCP（T-115：与技能管理形态一致——清单+逐项开关） ----
+async function refreshMcp() {
+  try {
+    const body = await (await api("/mcp")).json();
+    if (!body.connected) {
+      $("mcpListBody").innerHTML = '<div class="muted">MCP server 未接入（GAH_MCP_SERVER / config.mcp.command 未配置）——仅内置工具可用。</div>';
+      return;
+    }
+    const tools = body.tools ?? [];
+    if (tools.length === 0) {
+      $("mcpListBody").innerHTML = '<div class="muted">（server 已连接但工具清单为空）</div>';
+      return;
+    }
+    $("mcpListBody").innerHTML = "";
+    for (const t of tools) {
+      const div = document.createElement("div");
+      div.className = "task";
+      div.innerHTML =
+        `<input type="checkbox" class="switch" data-name="${esc(t.name)}" ${t.enabled ? "checked" : ""} title="启停工具">` +
+        ` <b>${esc(t.name)}</b> <span class="muted">关 = 不进模型工具面</span>`;
+      $("mcpListBody").appendChild(div);
+    }
+    $("mcpListBody").querySelectorAll(".switch").forEach((sw) => {
+      sw.onchange = async () => {
+        await api("/mcp/toggle", { method: "POST", body: JSON.stringify({ name: sw.dataset.name, enabled: sw.checked }) });
+        refreshMcp();
+      };
+    });
+  } catch (e) { $("mcpListBody").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
+}
+$("mcpRefresh").onclick = refreshMcp;
+
+// ---- 个性化提示词（T-115：AGENTS.md 大输入框+保存） ----
+let promptDirty = false;
+async function refreshPrompt() {
+  try {
+    const body = await (await api("/prompt")).json();
+    $("promptText").value = body.content ?? "";
+    $("promptStatus").textContent = `当前 ${(body.content ?? "").length} 字`;
+    promptDirty = false;
+  } catch (e) { $("promptStatus").textContent = "加载失败：" + e; }
+}
+$("promptText").addEventListener("input", () => { promptDirty = true; });
+$("promptSave").onclick = async () => {
+  const text = $("promptText").value;
+  const resp = await api("/prompt", { method: "POST", body: JSON.stringify({ text }) });
+  const body = await resp.json();
+  $("promptStatus").textContent = body.saved
+    ? `已保存（${body.bytes} 字节），下一轮对话/自主工作生效`
+    : `保存失败（内容为空或超过 32KB 上限）`;
+  promptDirty = !body.saved;
+};
 </script>
 </body>
 </html>

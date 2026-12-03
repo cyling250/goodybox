@@ -32,8 +32,27 @@ export interface GatewayHandlers {
   enqueueWake(source: string, text: string, dedupKey?: string): Promise<{ id: string }>;
   /** 状态看板（GET /status，用户知情权：接下来要干什么/干的怎么样） */
   status(): Record<string, unknown>;
-  /** 运行时面板（GET /runtime，T-114：上下文/工具/技能/个性化提示词） */
-  runtime(): Record<string, unknown>;
+  /** 上下文管理（T-115：统计+会话消息+记忆/spill 文件清单） */
+  contextList(): Record<string, unknown>;
+  /** 上下文删除（message=按消息序号 / memory|spill=按文件名） */
+  contextDelete(kind: string, key: string): { deleted: boolean };
+  /** 上下文注入（追加 user 消息到工作会话，不触发 run） */
+  contextInject(text: string): { injected: boolean };
+  /** 技能清单（T-115：含逐项启用状态与技能根目录） */
+  skillsList(): Record<string, unknown>;
+  /** 技能刷新（重扫 skills/ 目录） */
+  skillsRefresh(): Promise<Record<string, unknown>>;
+  /** 技能 SKILL.md 全文（T-115 查看技能） */
+  skillContent(name: string): { content: string };
+  /** 技能逐项开关（关=不注入提示词装配） */
+  toggleSkill(name: string, enabled: boolean): { ok: boolean };
+  /** MCP 工具清单（T-115：含逐项启用状态与内置工具名） */
+  mcpList(): Record<string, unknown>;
+  /** MCP 工具逐项开关（关=不进模型工具面） */
+  toggleTool(name: string, enabled: boolean): { ok: boolean };
+  /** 个性化提示词（AGENTS.md 读/写，32KB 上限同装配口径） */
+  promptGet(): { content: string };
+  promptSave(text: string): { saved: boolean; bytes: number };
   /** per-run 事件序列（收件条目工作流视图；空数组=已过保留期） */
   runEvents(runId: string): Array<{ tsMs: number; type: string; data?: unknown }>;
   /** tombstone 删除（谁都不许改，只许删；支持批量）；返回实际删除数 */
@@ -139,9 +158,118 @@ export async function startGateway(opts: {
       return;
     }
 
-    // 运行时面板（T-114 用户知情权：上下文用量/工具/技能/AGENTS.md）
-    if (route === "GET /runtime") {
-      json(res, 200, handlers.runtime());
+    // ---- 七栏目管理面（T-115）：上下文管理/技能/MCP/个性化提示词 ----
+    if (route === "GET /context") {
+      json(res, 200, handlers.contextList());
+      return;
+    }
+    if (route === "POST /context/delete") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { kind, key } = JSON.parse(body) as { kind?: string; key?: string };
+          if (!kind || typeof key !== "string") {
+            json(res, 400, { error: "kind/key required" });
+            return;
+          }
+          json(res, 200, handlers.contextDelete(kind, key));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /context/inject") {
+      void (async () => {
+        try {
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
+          const { text } = JSON.parse(body) as { text?: string };
+          if (typeof text !== "string") {
+            json(res, 400, { error: "text required" });
+            return;
+          }
+          json(res, 200, handlers.contextInject(text));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "GET /skills") {
+      void (async () => {
+        json(res, 200, await handlers.skillsList());
+      })();
+      return;
+    }
+    if (route === "POST /skills/refresh") {
+      void (async () => {
+        json(res, 200, await handlers.skillsRefresh());
+      })();
+      return;
+    }
+    if (route === "GET /skill-content") {
+      const name = url.searchParams.get("name") ?? "";
+      if (!name) {
+        json(res, 400, { error: "name required" });
+        return;
+      }
+      json(res, 200, handlers.skillContent(name));
+      return;
+    }
+    if (route === "POST /skills/toggle") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { name, enabled } = JSON.parse(body) as { name?: string; enabled?: boolean };
+          if (!name || typeof enabled !== "boolean") {
+            json(res, 400, { error: "name/enabled required" });
+            return;
+          }
+          json(res, 200, handlers.toggleSkill(name, enabled));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "GET /mcp") {
+      json(res, 200, handlers.mcpList());
+      return;
+    }
+    if (route === "POST /mcp/toggle") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { name, enabled } = JSON.parse(body) as { name?: string; enabled?: boolean };
+          if (!name || typeof enabled !== "boolean") {
+            json(res, 400, { error: "name/enabled required" });
+            return;
+          }
+          json(res, 200, handlers.toggleTool(name, enabled));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "GET /prompt") {
+      json(res, 200, handlers.promptGet());
+      return;
+    }
+    if (route === "POST /prompt") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 128 * 1024);
+          const { text } = JSON.parse(body) as { text?: string };
+          if (typeof text !== "string") {
+            json(res, 400, { error: "text required" });
+            return;
+          }
+          json(res, 200, handlers.promptSave(text));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
       return;
     }
 

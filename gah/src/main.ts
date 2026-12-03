@@ -6,7 +6,7 @@
 // 缺省 ~/.gah（独立开发调试用）。
 // ============================================================
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   if (ensureAgentsSeed(home))
     console.log("gah agents: 已预置 AGENTS.md（六域清单/双禁令/记忆纪律，用户改写为准）");
 
-  const skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
+  let skills = await loadSkills(config.skillsRoot ?? path.join(home, "skills"));
   const feed = new Feed();
   // 可观测性（用户知情权）：事件持久化+统计，先于一切 publish 订阅——
   // 首启播种等早期事件也入账
@@ -154,10 +154,43 @@ async function main(): Promise<void> {
     console.error("gah mcp: 未配置 MCP server（GAH_MCP_SERVER / config.mcp.command）——仅内置工具可用");
   }
 
+  // web 开关状态（T-115 技能/MCP 页逐项开关）：GAH_HOME/web-state.json，
+  // 重启保持；提示词装配与模型工具面读取时过滤
+  const webStatePath = path.join(home, "web-state.json");
+  const readWebState = (): { disabledSkills: string[]; disabledTools: string[] } => {
+    try {
+      const raw = JSON.parse(readFileSync(webStatePath, "utf8")) as {
+        disabledSkills?: unknown;
+        disabledTools?: unknown;
+      };
+      return {
+        disabledSkills: Array.isArray(raw.disabledSkills) ? (raw.disabledSkills as string[]) : [],
+        disabledTools: Array.isArray(raw.disabledTools) ? (raw.disabledTools as string[]) : [],
+      };
+    } catch {
+      return { disabledSkills: [], disabledTools: [] };
+    }
+  };
+  const writeWebState = (state: { disabledSkills: string[]; disabledTools: string[] }): boolean => {
+    try {
+      writeFileSync(webStatePath, JSON.stringify(state, null, 2) + "\n", "utf8");
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const enabledSkillList = () => {
+    const st = readWebState();
+    return skills.filter((s) => !st.disabledSkills.includes(s.name));
+  };
+
   const loop = new AgentLoop(provider, tools, {
     maxTurns: config.maxTurns,
     turnTimeoutMs: config.turnTimeoutMs,
     spillDir: path.join(home, "spill"), // 单轮超窗兜底（架构核对 A-2）
+    // MCP 页逐项开关（T-115）：禁用工具不进模型工具面，模型点名调用以
+    // 文本回告（可自纠改道）；每次 run 现读状态文件——开关即刻生效
+    toolEnabled: (name) => !readWebState().disabledTools.includes(name),
     onEvent: (e) => {
       feed.publish(e.type, e.runId, e.data);
       captureRunEvent(e.runId, e.tsMs, e.type, e.data); // 收件条目工作流（/run-events）
@@ -274,7 +307,7 @@ async function main(): Promise<void> {
       createdAtMs: item.createdAtMs, finishedAtMs: null, reply: null, error: null });
     try {
       // 提示词每轮装配（当前时刻刷新——长驻进程日期不能陈旧，P-108）
-      const systemPrompt = await buildSystemPrompt({ home, skills, now: new Date() });
+      const systemPrompt = await buildSystemPrompt({ home, skills: enabledSkillList(), now: new Date() });
       const outcome = await loop.run(session.messages(), item.text, item.id, undefined, systemPrompt);
       for (const m of outcome.newMessages) await session.appendMessage(m);
       await session.appendMeta({
@@ -400,7 +433,7 @@ async function main(): Promise<void> {
       rotateIfIdle(); // idle 分集：隔久了的一句话开新集（蓝图 §2 有始有终）
       const runId = randomUUID();
       feed.publish("chat-started", runId, { text: text.slice(0, 200) });
-      const systemPrompt = await buildSystemPrompt({ home, skills, now: new Date() });
+      const systemPrompt = await buildSystemPrompt({ home, skills: enabledSkillList(), now: new Date() });
       runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "running",
         createdAtMs: Date.now(), finishedAtMs: null, reply: null, error: null });
       const outcome = await loop.run(chatSession.messages(), text, runId, onDelta, systemPrompt);
@@ -426,28 +459,122 @@ async function main(): Promise<void> {
 
   // 状态看板提供方（GET /status）：队列/排定/任务/提问/记忆——用户知情权
   const bootMs = Date.now();
-  // 运行时面板提供方（GET /runtime，T-114）：上下文/工具/技能/个性化提示词
-  //——Always-on 不等于隐藏，DSH 可见的这里都要可见。AGENTS.md 每次现读
-  //（用户可改；32KB 截断口径与 buildSystemPrompt 一致）
-  const runtimeSnapshot = () => {
-    let agentsMd = "";
+  // ---- 七栏目管理面提供方（T-115）：上下文管理/技能/MCP/个性化提示词
+  //——Always-on 不等于隐藏；AGENTS.md 每次现读（32KB 截断同装配口径）。
+  const AGENTS_CAP_BYTES = 32 * 1024;
+  const readAgentsMd = (): string => {
     try {
       const raw = readFileSync(path.join(home, "AGENTS.md"), "utf8");
-      agentsMd = raw.length > 32 * 1024 ? raw.slice(0, 32 * 1024) + "\n…[已截断]" : raw;
+      return raw.length > AGENTS_CAP_BYTES ? raw.slice(0, AGENTS_CAP_BYTES) + "\n…[已截断]" : raw;
     } catch {
-      // 无 AGENTS.md = 无个性化指令（面板显示空态）
+      return ""; // 无 AGENTS.md = 无个性化指令
     }
+  };
+  /** 文件名白名单校验（防路径穿越：只允许单段纯名字） */
+  const safeName = (name: string): string | null =>
+    name && !name.includes("/") && !name.includes("\\") && !name.includes("..") ? name : null;
+  const listDirFiles = (dir: string): Array<{ name: string; bytes: number }> => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => ({ name: e.name, bytes: statSync(path.join(dir, e.name)).size }));
+    } catch {
+      return [];
+    }
+  };
+  const contextList = () => {
+    const messages = session.messages().map((m, i) => ({
+      index: i,
+      role: m.role,
+      content: typeof m.content === "string" ? m.content.slice(0, 600) : "",
+      toolCalls: (m.tool_calls ?? []).map((c) => c.function.name),
+    }));
     return {
-      context: {
+      stats: {
         windowTokens: config.provider.contextTokens,
         last: lastUsage,
-        sessionMessages: session.messages().length,
+        sessionMessages: messages.length,
         compactions,
       },
-      tools: { builtin: builtinToolNames, mcp: mcpToolNames },
-      skills: skills.map((s) => ({ name: s.name, description: s.description })),
-      agentsMd,
+      messages,
+      memoryFiles: listDirFiles(path.join(home, "memory")),
+      spillFiles: listDirFiles(path.join(home, "spill")),
     };
+  };
+  const contextDelete = (kind: string, key: string): { deleted: boolean } => {
+    if (kind === "message") {
+      const index = Number(key);
+      const messages = session.messages();
+      if (!Number.isInteger(index) || index < 0 || index >= messages.length) return { deleted: false };
+      messages.splice(index, 1);
+      // 复用压缩基线机制落账（追加式审计；tool 配对由 loop 装配净化兜底）
+      void session.appendCompacted(messages);
+      return { deleted: true };
+    }
+    const name = safeName(key);
+    if (!name) return { deleted: false };
+    const dir = kind === "memory" ? path.join(home, "memory") : kind === "spill" ? path.join(home, "spill") : null;
+    if (!dir) return { deleted: false };
+    try {
+      unlinkSync(path.join(dir, name));
+      return { deleted: true };
+    } catch {
+      return { deleted: false };
+    }
+  };
+  const contextInject = (text: string): { injected: boolean } => {
+    const trimmed = text.trim();
+    if (!trimmed || Buffer.byteLength(trimmed, "utf8") > 64 * 1024) return { injected: false };
+    void session.appendMessage({ role: "user", content: trimmed });
+    return { injected: true };
+  };
+  const skillsRootPath = config.skillsRoot ?? path.join(home, "skills");
+  const skillContent = (name: string): { content: string } => {
+    const base = safeName(name);
+    if (!base) return { content: "" };
+    try {
+      const raw = readFileSync(path.join(skillsRootPath, base, "SKILL.md"), "utf8");
+      return { content: raw.length > 64 * 1024 ? raw.slice(0, 64 * 1024) + "\n…[已截断]" : raw };
+    } catch {
+      return { content: "" };
+    }
+  };
+  const skillsList = () => {
+    const st = readWebState();
+    return {
+      skillsRoot: skillsRootPath,
+      skills: skills.map((s) => ({
+        name: s.name,
+        description: s.description,
+        hint: s.hint,
+        enabled: !st.disabledSkills.includes(s.name),
+      })),
+    };
+  };
+  const setSkillEnabled = (name: string, enabled: boolean): boolean => {
+    if (!skills.some((s) => s.name === name)) return false;
+    const st = readWebState();
+    const next = st.disabledSkills.filter((n) => n !== name);
+    if (!enabled) next.push(name);
+    return writeWebState({ ...st, disabledSkills: next });
+  };
+  const mcpList = () => {
+    const st = readWebState();
+    return {
+      connected: mcpManager !== null,
+      tools: mcpToolNames.map((n) => ({
+        name: n,
+        enabled: !st.disabledTools.includes(n),
+      })),
+      builtin: builtinToolNames,
+    };
+  };
+  const setToolEnabled = (name: string, enabled: boolean): boolean => {
+    if (!mcpToolNames.includes(name)) return false;
+    const st = readWebState();
+    const next = st.disabledTools.filter((n) => n !== name);
+    if (!enabled) next.push(name);
+    return writeWebState({ ...st, disabledTools: next });
   };
   const gateway = await startGateway({
     port: config.gatewayPort,
@@ -470,7 +597,29 @@ async function main(): Promise<void> {
           data: r.data == null ? undefined : (JSON.parse(r.data) as unknown),
         }));
       },
-      runtime: runtimeSnapshot,
+      contextList,
+      contextDelete,
+      contextInject,
+      skillsList: () => skillsList(),
+      skillsRefresh: async () => {
+        skills = await loadSkills(skillsRootPath);
+        return skillsList();
+      },
+      skillContent,
+      toggleSkill: (name, enabled) => ({ ok: setSkillEnabled(name, enabled) }),
+      mcpList,
+      toggleTool: (name, enabled) => ({ ok: setToolEnabled(name, enabled) }),
+      promptGet: () => ({ content: readAgentsMd() }),
+      promptSave: (text) => {
+        const bytes = Buffer.byteLength(text, "utf8");
+        if (!text.trim() || bytes > AGENTS_CAP_BYTES) return { saved: false, bytes: 0 };
+        try {
+          writeFileSync(path.join(home, "AGENTS.md"), text, "utf8");
+          return { saved: true, bytes };
+        } catch {
+          return { saved: false, bytes: 0 };
+        }
+      },
       deleteWakes: (ids) => inbox.deleteIds(ids),
       scheduleGet: () => ({
         builtin: readOverrides(),

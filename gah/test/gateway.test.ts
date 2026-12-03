@@ -29,7 +29,6 @@ interface TestHarness {
   chatCalls: string[];
   obs?: ObsLog;
   select?: (sql: string) => { columns: string[]; rows: Record<string, unknown>[] };
-  runtime?: () => Record<string, unknown>;
 }
 
 async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
@@ -60,7 +59,21 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
           ? [{ tsMs: 1, type: "run-started", data: { note: 1 } }]
           : [],
       deleteWakes: (ids) => inbox.deleteIds(ids),
-      runtime: harness?.runtime ?? (() => ({ context: { windowTokens: 65536 }, tools: {}, skills: [], agentsMd: "" })),
+      // —— 七栏目管理面（T-115）：plumbing 用假数据，读写落临时目录 ——
+      contextList: () => ({
+        stats: { windowTokens: 65536, last: null, sessionMessages: 0, compactions: 0 },
+        messages: [], memoryFiles: [], spillFiles: [],
+      }),
+      contextDelete: (kind, key) => ({ deleted: kind === "spill" && key === "x.txt" }),
+      contextInject: (text) => ({ injected: text.trim().length > 0 }),
+      skillsList: () => ({ skillsRoot: "/tmp", skills: [] }),
+      skillsRefresh: async () => ({ skillsRoot: "/tmp", skills: [] }),
+      skillContent: (name) => ({ content: name === "digest" ? "---\nname: digest\n---" : "" }),
+      toggleSkill: (name, enabled) => ({ ok: name === "digest" && enabled }),
+      mcpList: () => ({ connected: true, tools: [], builtin: ["fs"] }),
+      toggleTool: (name, enabled) => ({ ok: name === "goodybox_system_info" && enabled }),
+      promptGet: () => ({ content: "# AGENTS.md" }),
+      promptSave: (text) => ({ saved: text.length > 0, bytes: text.length }),
       scheduleGet: () => ({ builtin: { digestIntervalHours: 1 }, custom: [] }),
       builtinSet: (patch: Record<string, number>) => ({ written: true, builtin: { ...patch } }),
       customAdd: (name: string, cron: string, prompt: string) => ({ id: "new-1", name, cron, prompt }),
@@ -219,25 +232,31 @@ describe("gateway", () => {
     expect(long.text.endsWith("…[截断]")).toBe(true);
   });
 
-  it("GET /runtime 运行时面板 plumbing（上下文/工具/技能/AGENTS.md）", async () => {
-    const gw = await start(new Feed(), await testInbox(), {
-      runtime: () => ({
-        context: { windowTokens: 65536, last: { promptTokens: 1200, completionTokens: 300 },
-          sessionMessages: 9, compactions: 2 },
-        tools: { builtin: ["fs", "grep"], mcp: ["goodybox_system_info"] },
-        skills: [{ name: "digest", description: "周报技能" }],
-        agentsMd: "# AGENTS.md —— 管家工作区指令",
-      }),
-    });
-    const resp = await fetch(`http://127.0.0.1:${gw.port}/runtime?token=${gw.token}`);
-    const body = (await resp.json()) as Record<string, never>;
-    expect(body).toMatchObject({
-      context: { windowTokens: 65536, sessionMessages: 9, compactions: 2 },
-      tools: { builtin: ["fs", "grep"], mcp: ["goodybox_system_info"] },
-      agentsMd: "# AGENTS.md —— 管家工作区指令",
-    });
-    expect((body.skills as unknown[]).length).toBe(1);
-    const noAuth = await fetch(`http://127.0.0.1:${gw.port}/runtime`);
+  it("七栏目管理面 plumbing：上下文/技能/MCP/提示词端点（T-115）", async () => {
+    const gw = await start(new Feed(), await testInbox());
+    const get = async (p: string) =>
+      (await fetch(`http://127.0.0.1:${gw.port}${p}&token=${gw.token}`)).json() as Promise<Record<string, unknown>>;
+    const send = async (p: string, body: unknown) =>
+      (await post(gw, p, body, gw.token)).json() as Promise<Record<string, unknown>>;
+    // 上下文列表/删除/注入
+    const ctx = (await get("/context?")) as {
+      stats: { windowTokens: number }; messages: unknown[]; memoryFiles: unknown[];
+    };
+    expect(ctx.stats.windowTokens).toBe(65536);
+    expect(await send("/context/delete", { kind: "spill", key: "x.txt" })).toEqual({ deleted: true });
+    expect(await send("/context/delete", { kind: "memory", key: "../escape" })).toEqual({ deleted: false });
+    expect(await send("/context/inject", { text: "注入一条上下文" })).toEqual({ injected: true });
+    // 技能/MCP 开关
+    expect(await send("/skills/toggle", { name: "digest", enabled: true })).toEqual({ ok: true });
+    expect((await get("/skills?")).skills).toBeDefined();
+    expect((await get("/skill-content?name=digest")).content).toContain("digest");
+    expect(await send("/skills/toggle", { name: "nope", enabled: true })).toEqual({ ok: false });
+    expect(await send("/mcp/toggle", { name: "goodybox_system_info", enabled: true })).toEqual({ ok: true });
+    expect((await get("/mcp?")).connected).toBe(true);
+    // 提示词读写
+    expect((await get("/prompt?")).content).toBe("# AGENTS.md");
+    expect(await send("/prompt", { text: "新的提示词" })).toEqual({ saved: true, bytes: 5 });
+    const noAuth = await fetch(`http://127.0.0.1:${gw.port}/prompt`);
     expect(noAuth.status).toBe(401);
   });
 
