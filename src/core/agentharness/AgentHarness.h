@@ -65,10 +65,17 @@ QByteArray wakeRequestBody(const QString &source, const QString &text,
 
 // ---- 三件套调度判定（T-108 M3：DSH 退役后定时器权威回归 GoodyBox）----
 // lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"/"todo"，值=上次
-// 触发时刻 ms），随收件表持久化。判定口径：
-//   digest（记录归纳，每小时）—— 本小时键与上次不同即到期（重启补跑）
-//   monthly（月报探查，每天一次）—— 本日键不同且本地时刻 ≥4 点才到期
-//   todo（待办自动管理，每小时，可开关）—— 开且本小时键不同
+// 触发时刻 ms），随收件表持久化。判定口径（T-109 批3 起间隔可调）：
+//   digest（记录归纳）—— 距上次 ≥ digestIntervalHours（首启即到期）
+//   monthly（月报探查）—— 本日键不同且本地时刻 ≥ monthlyHour 才到期
+//   todo（待办自动管理）—— 距上次 ≥ todoIntervalHours 且开关开
+struct ScheduleIntervals
+{
+    int digestIntervalHours = 1;
+    int monthlyHour = 4;
+    int todoIntervalHours = 1;
+};
+
 struct ScheduledTaskDue
 {
     bool digest = false;
@@ -77,7 +84,8 @@ struct ScheduledTaskDue
 };
 ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
                                    const QHash<QString, qint64> &lastFired,
-                                   bool todoEnabled);
+                                   bool todoEnabled,
+                                   const ScheduleIntervals &iv = {});
 
 } // namespace agentharness
 

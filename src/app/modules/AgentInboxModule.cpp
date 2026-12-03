@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -268,8 +269,27 @@ void AgentInboxModule::updateBadge()
 void AgentInboxModule::scheduleTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // 内置间隔覆盖（T-109 批3）：agentDataDir/builtin-overrides.json——GAH
+    // 网关自动化任务页经 GAH_OVERRIDES_FILE 写入（dirty 文件协议同款），
+    // 此处 30s 缓存读取；缺键走默认（1/4/1）
+    if (now - m_ivAtMs >= 30000) {
+        m_ivAtMs = now;
+        QFile f(Paths::agentDataDir() + QStringLiteral("/builtin-overrides.json"));
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            const auto num = [&o](const QString &k) -> int {
+                return static_cast<int>(o.value(k).toDouble(-1));
+            };
+            if (num(QStringLiteral("digestIntervalHours")) > 0)
+                m_iv.digestIntervalHours = num(QStringLiteral("digestIntervalHours"));
+            if (num(QStringLiteral("monthlyHour")) > 0)
+                m_iv.monthlyHour = num(QStringLiteral("monthlyHour"));
+            if (num(QStringLiteral("todoIntervalHours")) > 0)
+                m_iv.todoIntervalHours = num(QStringLiteral("todoIntervalHours"));
+        }
+    }
     const auto due = agentharness::dueScheduledTasks(
-        now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage());
+        now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage(), m_iv);
     bool fired = false;
     const auto fire = [&](const QString &kind, const QString &text) {
         m_inbox.bookmarks.insert(kind, now);

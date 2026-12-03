@@ -43,6 +43,12 @@ export interface GatewayHandlers {
   }): unknown[];
   /** 类 SQL 高级查询（SELECT-only 白名单） */
   select(sql: string): { columns: string[]; rows: Record<string, unknown>[] };
+  /** 自动化任务页（内置间隔 + 用户自定义清单） */
+  scheduleGet(): { builtin: Record<string, number>; custom: unknown[] };
+  builtinSet(patch: Record<string, number>): { written: boolean; builtin: Record<string, number> };
+  customAdd(name: string, cron: string, prompt: string): { id: string };
+  customUpdate(id: string, patch: Record<string, unknown>): void;
+  customDelete(id: string): void;
 }
 
 export interface Gateway {
@@ -167,6 +173,85 @@ export async function startGateway(opts: {
             return;
           }
           json(res, 200, handlers.select(sql));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+
+    // 自动化任务页（T-109 批3：内置间隔可调 + 用户自定义 CRON）
+    if (route === "GET /schedule") {
+      json(res, 200, handlers.scheduleGet());
+      return;
+    }
+    if (route === "POST /schedule/builtin") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const patch = JSON.parse(body) as Record<string, number>;
+          for (const v of Object.values(patch)) {
+            if (typeof v !== "number" || v <= 0) {
+              json(res, 400, { error: "间隔/时刻须为正数" });
+              return;
+            }
+          }
+          json(res, 200, handlers.builtinSet(patch));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /schedule/custom") {
+      void (async () => {
+        try {
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
+          const p = JSON.parse(body) as { name?: string; cron?: string; prompt?: string };
+          if (!p.name || !p.cron || !p.prompt) {
+            json(res, 400, { error: "name/cron/prompt required" });
+            return;
+          }
+          try {
+            const task = handlers.customAdd(p.name, p.cron, p.prompt);
+            json(res, 200, { accepted: true, task });
+          } catch (err) {
+            json(res, 400, { error: String(err) });
+          }
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /schedule/custom/update") {
+      void (async () => {
+        try {
+          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
+          const p = JSON.parse(body) as { id?: string; patch?: Record<string, unknown> };
+          if (!p.id || !p.patch) {
+            json(res, 400, { error: "id/patch required" });
+            return;
+          }
+          handlers.customUpdate(p.id, p.patch);
+          json(res, 200, { ok: true });
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /schedule/custom/delete") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { id } = JSON.parse(body) as { id?: string };
+          if (!id) {
+            json(res, 400, { error: "id required" });
+            return;
+          }
+          handlers.customDelete(id);
+          json(res, 200, { ok: true });
         } catch (err) {
           json(res, 400, { error: String(err) });
         }

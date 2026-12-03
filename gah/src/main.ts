@@ -6,7 +6,7 @@
 // 缺省 ~/.gah（独立开发调试用）。
 // ============================================================
 
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -15,6 +15,8 @@ import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
 import { RunDb } from "./db/db.ts";
+import { cronMatches } from "./schedule/cron.ts";
+import { UserTaskStore } from "./schedule/usertasks.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop } from "./loop/loop.ts";
 import { McpManager } from "./mcp/client.ts";
@@ -108,6 +110,9 @@ async function main(): Promise<void> {
   await inbox.load();
   const tasks = new TaskStore(path.join(home, "tasks.json"));
   await tasks.load();
+  // 用户自定义自动化任务（T-109 批3：CRON 五段，上限 20 条）
+  const userTasks = new UserTaskStore(path.join(home, "user-tasks.json"));
+  userTasks.load();
   const questions = new QuestionStore(path.join(home, "questions.json"));
   await questions.load();
 
@@ -163,6 +168,61 @@ async function main(): Promise<void> {
   // 轮同锁互斥；工作会话压缩只对自主时间线（对话集整体归档不经压缩）
   let chain: Promise<void> = Promise.resolve();
   let lastSchedule: { kind: string; reply: string; tsMs: number } | null = null;
+
+  // 内置三件套间隔覆盖（跨进程文件协议：GAH 写、GoodyBox AgentInboxModule 读，
+  // 对齐 ExternalSyncWatcher dirty 先例）；路径由 GoodyBox 经环境变量注入
+  const overridesPath = process.env.GAH_OVERRIDES_FILE ?? "";
+  const BUILTIN_DEFAULTS = { digestIntervalHours: 1, monthlyHour: 4, todoIntervalHours: 1 };
+  const readOverrides = (): typeof BUILTIN_DEFAULTS => {
+    const base = { ...BUILTIN_DEFAULTS };
+    try {
+      if (overridesPath && existsSync(overridesPath)) {
+        const raw = JSON.parse(readFileSync(overridesPath, "utf8")) as Record<string, number>;
+        for (const k of Object.keys(base) as Array<keyof typeof base>) {
+          if (typeof raw[k] === "number" && raw[k] > 0) base[k] = raw[k];
+        }
+      }
+    } catch {}
+    return base;
+  };
+  const writeOverrides = (patch: Record<string, number>): boolean => {
+    if (!overridesPath) return false;
+    try {
+      mkdirSync(path.dirname(overridesPath), { recursive: true });
+      const current = readOverrides();
+      for (const k of Object.keys(patch)) {
+        const v = patch[k];
+        if (typeof v === "number" && v > 0) (current as unknown as Record<string, number>)[k] = v;
+      }
+      const tmp = overridesPath + ".tmp";
+      writeFileSync(tmp, JSON.stringify(current, null, 2), "utf8");
+      renameSync(tmp, overridesPath); // 原子替换（dirty 协议同款）
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // 用户自定义 CRON 任务派发：分钟桶去重，同分钟重复评估不重发
+  const minuteBucketOf = (ms: number): string => {
+    const d = new Date(ms);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}`;
+  };
+  const dispatchUserTasks = (): boolean => {
+    const now = new Date();
+    let fired = false;
+    for (const t of userTasks.all()) {
+      if (!t.enabled) continue;
+      const bucket = minuteBucketOf(now.getTime());
+      if (t.lastFireMs && minuteBucketOf(t.lastFireMs) === bucket) continue;
+      if (!cronMatches(t.cron, now)) continue;
+      userTasks.markFired(t.id, now.getTime());
+      inbox.enqueue("schedule", t.prompt, undefined, `user:${t.id}:${bucket}`);
+      fired = true;
+    }
+    return fired;
+  };
 
   // per-run 事件环（收件条目工作流视图，T-109）：runId=收件条目 id 天生一对一；
   // 保留最近 50 个 run × 每件 500 条，超期条目前端显示终态
@@ -311,6 +371,7 @@ async function main(): Promise<void> {
   };
   // 延迟投递节拍（schedule_wake/A3）：30s 一拍，有到期条目才踢排空
   const dueTimer = setInterval(() => {
+    if (dispatchUserTasks()) void processQueue(); // 用户 CRON 到点派发
     if (inbox.hasDue()) void processQueue();
     rotateIfIdle(); // 分集巡检（stat 毫秒级，红线 6）
   }, 30_000);
@@ -357,6 +418,17 @@ async function main(): Promise<void> {
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       runEvents: (runId) => runEventLog.get(runId) ?? [],
       deleteWakes: (ids) => inbox.deleteIds(ids),
+      scheduleGet: () => ({
+        builtin: readOverrides(),
+        custom: userTasks.all() as unknown[],
+      }),
+      builtinSet: (patch) => {
+        const written = writeOverrides(patch);
+        return { written, builtin: readOverrides() };
+      },
+      customAdd: (name, cron, prompt) => userTasks.add(name, cron, prompt),
+      customUpdate: (id, patch) => userTasks.update(id, patch),
+      customDelete: (id) => userTasks.remove(id),
       queryRuns: (f) => runDb.queryRuns(f),
       select: (sql) => runDb.selectReadOnly(sql),
       status: () => {

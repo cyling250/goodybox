@@ -323,6 +323,10 @@ void GahModule::ensureGah()
                               + QStringLiteral("/goodybox_mcp_server.exe");
     if (QFileInfo::exists(mcpServer))
         env.insert(QStringLiteral("GAH_MCP_SERVER"), mcpServer);
+    // 内置间隔覆盖文件路径（T-109 批3：自动化任务页写、AgentInboxModule 读，
+    // 跨进程文件协议对齐 ExternalSyncWatcher dirty 先例）
+    env.insert(QStringLiteral("GAH_OVERRIDES_FILE"),
+               Paths::agentDataDir() + QStringLiteral("/builtin-overrides.json"));
     // 凭据注入（蓝图 §4：经环境变量，不落 GAH 盘）：M0 复用翻译 key，
     // 按预设环境名双注入（DEEPSEEK/GLM），provider 按 config.json 的
     // apiKeyEnv 取用；独立 key 设置随 M3 落地

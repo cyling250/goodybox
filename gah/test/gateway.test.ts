@@ -59,6 +59,11 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
           ? [{ tsMs: 1, type: "run-started", data: { note: 1 } }]
           : [],
       deleteWakes: (ids) => inbox.deleteIds(ids),
+      scheduleGet: () => ({ builtin: { digestIntervalHours: 1 }, custom: [] }),
+      builtinSet: (patch: Record<string, number>) => ({ written: true, builtin: { ...patch } }),
+      customAdd: (name: string, cron: string, prompt: string) => ({ id: "new-1", name, cron, prompt }),
+      customUpdate: () => undefined,
+      customDelete: () => undefined,
       queryRuns: () => [{ id: "r1", source: "manual", text: "t", status: "done", createdAtMs: 1, finishedAtMs: 2, reply: "r", error: null }],
       select: harness?.select ?? ((sql: string) => { throw new Error("仅允许单条 SELECT 语句（" + sql.slice(0, 40) + "…）"); }),
     },

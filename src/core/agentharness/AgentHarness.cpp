@@ -115,21 +115,26 @@ QByteArray wakeRequestBody(const QString &source, const QString &text, const QSt
 
 ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
                                    const QHash<QString, qint64> &lastFired,
-                                   bool todoEnabled)
+                                   bool todoEnabled,
+                                   const ScheduleIntervals &iv)
 {
     ScheduledTaskDue due;
     const QDateTime now = QDateTime::fromMSecsSinceEpoch(nowMs);
-    const auto dueFor = [&now, &lastFired](const QString &kind, const QString &fmt) {
+    const auto hoursSince = [&nowMs, &lastFired](const QString &kind) -> double {
         const auto it = lastFired.constFind(kind);
         if (it == lastFired.constEnd())
-            return true; // 从未跑过（首启补跑）
-        return now.toString(fmt)
-               != QDateTime::fromMSecsSinceEpoch(it.value()).toString(fmt);
+            return 1e9; // 从未跑过（首启补跑）
+        return static_cast<double>(nowMs - it.value()) / 3600'000.0;
     };
-    due.digest = dueFor(QStringLiteral("digest"), QStringLiteral("yyyyMMddHH"));
-    due.todo = todoEnabled && dueFor(QStringLiteral("todo"), QStringLiteral("yyyyMMddHH"));
-    due.monthly =
-        dueFor(QStringLiteral("monthly"), QStringLiteral("yyyyMMdd")) && now.time().hour() >= 4;
+    due.digest = hoursSince(QStringLiteral("digest")) >= iv.digestIntervalHours;
+    due.todo = todoEnabled &&
+               hoursSince(QStringLiteral("todo")) >= iv.todoIntervalHours;
+    // 月报：本日未跑且到点（monthlyHour 闸）
+    const auto it = lastFired.constFind(QStringLiteral("monthly"));
+    const bool ranToday =
+        it != lastFired.constEnd() &&
+        QDateTime::fromMSecsSinceEpoch(it.value()).date() == now.date();
+    due.monthly = !ranToday && now.time().hour() >= iv.monthlyHour;
     return due;
 }
 

@@ -55,6 +55,7 @@
   <nav>
     <button id="tab-chat" class="active">对话</button>
     <button id="tab-inbox">收件箱</button>
+    <button id="tab-sched">自动化任务</button>
     <button id="tab-task">任务</button>
   </nav>
   <span class="muted" id="conn">连接中…</span>
@@ -87,6 +88,26 @@
       <div id="inboxList">加载中…</div>
     </div>
   </section>
+  <section id="view-sched" hidden>
+    <div class="panel">
+      <div class="muted">内置任务（内容锁定；间隔可调，GoodyBox 定时器驱动）</div>
+      <div class="task"><b>记录归纳</b> <span class="muted">增量更新本日工作记录</span> —— 每
+        <input id="ivDigest" type="number" min="1" max="72" style="width:60px"> 小时</div>
+      <div class="task"><b>月报探查</b> <span class="muted">补收当月月报缺漏（只记本日之前）</span> —— 每日
+        <input id="ivMonthly" type="number" min="0" max="23" style="width:60px"> 点</div>
+      <div class="task"><b>待办自动管理</b> <span class="muted">推断待办线索自动增删改查</span> —— 每
+        <input id="ivTodo" type="number" min="1" max="72" style="width:60px"> 小时</div>
+      <div class="row" style="justify-content:flex-end"><button class="act" id="ivSave">保存间隔</button></div>
+    </div>
+    <div class="panel">
+      <div class="muted">用户自定义（完整定义权限：CRON 五段 = 分 时 日 月 周）</div>
+      <div class="row"><input id="ctName" placeholder="名称，如：工作日早报">
+        <input id="ctCron" placeholder="CRON，如：0 9 * * 1-5"></div>
+      <div class="row"><input id="ctPrompt" placeholder="提示词全文（到点唤醒 agent 执行）">
+        <button class="act" id="ctAdd">新建</button></div>
+      <div id="customList">加载中…</div>
+    </div>
+  </section>
   <section id="view-task" hidden>
     <div class="panel">
       <div class="row"><input id="taskTitle" placeholder="任务标题"><button class="act" id="taskCreate">建任务</button></div>
@@ -113,8 +134,8 @@ const TYPE_LABEL = { "run-started": "开工", "run-finished": "完成", "run-err
   "outbox-reply": "回信落 outbox", "chat-archived": "对话集归档" };
 
 // ---- 视图切换 ----
-const views = ["chat", "inbox", "task"];
-const refreshers = { inbox: refreshInbox, task: refreshTasks };
+const views = ["chat", "inbox", "sched", "task"];
+const refreshers = { inbox: refreshInbox, sched: refreshSched, task: refreshTasks };
 for (const v of views) {
   $("tab-" + v).onclick = () => {
     views.forEach((x) => { $("view-" + x).hidden = x !== v; $("tab-" + x).classList.toggle("active", x === v); });
@@ -336,6 +357,61 @@ setInterval(() => {
 }, 3000);
 setInterval(() => { if (!$("view-inbox").hidden) refreshInbox(); }, 60000);
 refreshInbox();
+
+// ---- 自动化任务（内置间隔 + 用户自定义 CRON） ----
+async function refreshSched() {
+  try {
+    const st = await (await api("/schedule")).json();
+    $("ivDigest").value = st.builtin.digestIntervalHours ?? 1;
+    $("ivMonthly").value = st.builtin.monthlyHour ?? 4;
+    $("ivTodo").value = st.builtin.todoIntervalHours ?? 1;
+    const list = Array.isArray(st.custom) ? st.custom : [];
+    if (list.length === 0) {
+      $("customList").innerHTML = '<div class="muted">（暂无自定义任务——上方表单新建）</div>';
+      return;
+    }
+    $("customList").innerHTML = "";
+    for (const t of list) {
+      const div = document.createElement("div");
+      div.className = "task";
+      div.innerHTML =
+        `<label class="muted" style="gap:4px"><input type="checkbox" data-en="${t.id}" ${t.enabled ? "checked" : ""}> 启用</label> ` +
+        `<b>${esc(t.name)}</b> <span class="tag">${esc(t.cron)}</span>` +
+        `<div class="muted">${esc(t.prompt)}</div>` +
+        `<button class="danger" data-del="${t.id}">删除</button>`;
+      $("customList").appendChild(div);
+    }
+    $("customList").querySelectorAll("[data-en]").forEach((cb) => {
+      cb.onclick = async () => {
+        await api("/schedule/custom/update", { method: "POST",
+          body: JSON.stringify({ id: cb.dataset.en, patch: { enabled: cb.checked } }) });
+        refreshSched();
+      };
+    });
+    $("customList").querySelectorAll("[data-del]").forEach((b) => {
+      b.onclick = async () => {
+        await api("/schedule/custom/delete", { method: "POST", body: JSON.stringify({ id: b.dataset.del }) });
+        refreshSched();
+      };
+    });
+  } catch (e) { $("customList").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
+}
+$("ivSave").onclick = async () => {
+  await api("/schedule/builtin", { method: "POST", body: JSON.stringify({
+    digestIntervalHours: Number($("ivDigest").value) || 1,
+    monthlyHour: Number($("ivMonthly").value),
+    todoIntervalHours: Number($("ivTodo").value) || 1,
+  }) });
+  refreshSched();
+};
+$("ctAdd").onclick = async () => {
+  const name = $("ctName").value.trim(), cron = $("ctCron").value.trim(), prompt = $("ctPrompt").value.trim();
+  if (!name || !cron || !prompt) return;
+  const resp = await api("/schedule/custom", { method: "POST", body: JSON.stringify({ name, cron, prompt }) });
+  if (!resp.ok) { $("ctName").placeholder = "新建失败：" + ((await resp.json()).error ?? ""); return; }
+  $("ctName").value = $("ctCron").value = $("ctPrompt").value = "";
+  refreshSched();
+};
 
 // ---- 任务与提问 ----
 async function refreshTasks() {
