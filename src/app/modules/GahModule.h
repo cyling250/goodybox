@@ -53,6 +53,7 @@ private:
     QString m_gatewayUrl;                // 带 token 的网关地址（stdout 捕获）
     bool m_openWhenReady = false;        // 唤起请求先于 URL 就绪（捕获后补开）
     QString m_appliedKey, m_appliedUrl, m_appliedModel; // T-119：已应用的 provider 三元组（差量重启）
+    QTimer *m_cfgSyncDebounce = nullptr; // T-119：设置联动 3s 去抖（逐字输入合并，侧车不抖动）
     bool m_probeWakePending = false;     // 探针模式：URL 就绪后补发 wake
     QNetworkAccessManager *m_nam = nullptr;
     QString m_probeRunId;                // 探针 wake 对应的 run（feed 轮询匹配用）

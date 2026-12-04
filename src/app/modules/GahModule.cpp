@@ -162,9 +162,15 @@ void GahModule::init(AppServices &services)
     // GAH config.json 重写 + 侧车热重启（env 注入新 key + config 重载）。
     // 首次调用为初值快照：只在 config.json 与 ini 发散时写盘，不触发重启
     //（首拉侧车即读新 config）。仅 OpenAI 兼容格式联动（anthropic 非 GAH 协议面）
+    // 首次直接同步（boot 快照+写盘，首拉侧车即读新档）；此后变更走 3s 去抖
+    //——即时保存语义下逐字输入会连发广播，去抖合并后侧车只热重启一次
     syncProviderConfig();
+    m_cfgSyncDebounce = new QTimer(this);
+    m_cfgSyncDebounce->setSingleShot(true);
+    m_cfgSyncDebounce->setInterval(3000);
+    connect(m_cfgSyncDebounce, &QTimer::timeout, this, [this] { syncProviderConfig(); });
     connect(&services, &AppServices::settingsChanged, this,
-            [this] { syncProviderConfig(); });
+            [this] { m_cfgSyncDebounce->start(); });
 
     // 设置页双槽（T-108 整页重写）：总开关（开=启看门狗并立即保活一拍；
     // 关=停看门狗并收口侧车——GAH 无手动唤起面，关停即完全停摆）与
