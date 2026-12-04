@@ -69,10 +69,11 @@
 
 ## 历史任务
 
-### T-118 代办卡片展开简介块内滚动补全（超 4 行文字滚不到底的 bug）
+### T-118 代办卡片展开简介块内滚动补全（超 4 行文字滚不到底的 bug）+反装配补拉竞态
 - **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户报简介文字过多鼠标滚轮滚不全——根因=展开简介区只是 drawText 进固定 4 行卡体（圆角裁剪裁掉超出部分），块内滚动在 T-100 编辑下沉重构时丢失且 wheelEvent 只滚列表；补 m_descScroll 按条目键的块内偏移（wheel 落在简介视口且内容超高时驱动偏移吃掉滚轮，绘制整体上移+卡体裁剪即视口，mutateItems 时重置）；build-check 0 警 ctest 绿+生产重链（exe 11:19>源码 11:18，实例 34592）
+- **结果**：✅ 用户报简介文字过多鼠标滚轮滚不全——根因=展开简介区只是 drawText 进固定 4 行卡体（圆角裁剪裁掉超出部分），块内滚动在 T-100 编辑下沉重构时丢失且 wheelEvent 只滚列表；补 m_descScroll 按条目键的块内偏移（wheel 落在简介视口且内容超高时驱动偏移吃掉滚轮，绘制整体上移+卡体裁剪即视口，mutateItems 时重置）。**追加（用户截图报简介与标题文字重叠）**：偏移上移后需简介视口相交裁剪（IntersectClip）不越标题行。**追加（重链时 --quit 卡死 20 分钟取证）**：反装配中 GahModule 补拉竞态（waitForFinished 派发点复活侧车拖死退出路径）——补 m_shuttingDown 反装配闸（ensureGah 早退）；另修双实例互斥弹窗先于 QApplication 的 qFatal（弹窗改到 app 构造后）；卡死实例已自解/强杀备用未用
 - **相关坑**：无 ｜ 细档：无
+- **验证**：build-check 0 警 ctest 绿；生产重链（exe 11:30>源码 11:29，实例 19136）；**--quit 一次干净退出=teardown 闸生效实证**
 
 ### T-116 用户验收反馈批（溢出 bug+提示词双层+CRON 化三件套+AI 回复文档化+思考强度+对齐/开目录/撤删）
 - **执行智能体**：Agent_20261203163000
@@ -436,6 +437,7 @@
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
 | 2026-12-04 11:2x | Agent_20261203163000 | 历史任务(T-118) / 头部 / 台账 / ui(CalendarTodoPanel m_descScroll+wheel 分流+绘制平移) / git(一笔) / 本机(重链重启 34592) | 用户报代办卡片简介超 4 行滚不到底：展开简介块内滚动在 T-100 编辑下沉重构时丢失（wheelEvent 只滚列表+圆角裁剪裁掉超出）——补按条目键的块内偏移（wheel 落简介视口且超高即驱动偏移，mutateItems 重置） | build-check 0 警 ctest 绿；生产重链；待用户双击格子实测滚轮 |
+| 2026-12-04 11:3x | Agent_20261203163000 | 历史(T-118 追加) / ui(简介视口 IntersectClip) / app(GahModule m_shuttingDown 闸+main 双实例弹窗后置) / 本机(重链重启 19136——--quit 一次净退=闸生效实证) / git(一笔) | 用户截图报简介与标题文字重叠——偏移上移需视口相交裁剪；重链时 --quit 卡死取证=反装配中补拉竞态（waitForFinished 派发点复活侧车）+双实例弹窗 qFatal，两处小修 | 生产重链（exe 11:30>源码 11:29）；卡死实例未强杀自解，强杀路径未动用 |
 | 2026-12-03 18:4x | Agent_20261203163000 | 历史任务(T-116) / 头部 / 台账 / core(agentharness CRON 五段解析器+dueScheduledTasks CRON 口径) / app(AgentInboxModule overrides Cron 键+旧数字键兼容) / gah(cron cronValid+overrides 迁移+builtinSet 校验 / web 溢出修复+双层提示词+文档流+思考强度+对齐+open-dir+撤删) / tests(domain_tests CRON 组+gateway 用例) / git(一笔) / 本机(重链重启 35624+侧车 30980) | 用户九条验收反馈逐条落地：溢出 bug 根修（[hidden] 被 display:flex 压过）/三件套 CRON 化（权威仍在 GoodyBox，协议扩 Cron 键）/AI 回复全宽 markdown 文档+工作秒数/思考强度逐商映射热切换/提示词双层人格锁定/开关对齐/打开文件夹/撤消息删除 | build-check 0 警 ctest 绿+vitest 106 绿+scratch E2E；生产重链（exe 18:39>源码 18:33） |
 | 2026-12-03 18:1x | Agent_20261203163000 | 历史任务(T-115) / 头部 / 当前任务(批次合并块) / 台账 / requirements(gah-web-v2 需求单) / gah(loop toolEnabled+main web-state/七提供方+server 十端点 / web 整页重构七栏目) / tests(gateway 管理面用例) / git(一笔) / 本机(重启 36644+侧车 33912——gah 改动无需重链 exe) | 用户口述七栏目全面需求（选择题跳过→四条推荐项代决，需求单记明可推翻）：对话 DSH 风格/删任务页（提问迁收件箱卡）/上下文管理（删注入）/技能/MCP 逐项开关/提示词编辑；scratch 浏览器 E2E 七栏全过 | vitest 106 绿；web-state.json 重启保持；AI 建任务暂由 schedule_wake+待办承担 |
 | 2026-12-03 17:2x | Agent_20261203163000 | 历史任务(T-114) / 头部 / 台账 / requirements(需求单落盘) / gah(main runEvents 读 DB+删内存环+runtimeSnapshot+压缩回信补抓 / server GET /runtime / web 模型输出渲染+运行时面板) / tests(gateway runtime 用例) / git(一笔) / 本机(重链重启 6808+侧车 35916) | 用户批注「看不到对话过程/要展示 skills·MCP·提示词·上下文」：时间线改读 gah.db（内存环重启清零=根因）、assistant-message 按「模型输出」文本渲染、GET /runtime+运行时面板四块信息；scratch 浏览器 E2E 全过（9 行对话过程） | vitest 106 绿；AGENTS.md 每次现读 32KB 同口径；usage 只记最近一轮；runtime 面板已随 T-115 撤除分拆 |

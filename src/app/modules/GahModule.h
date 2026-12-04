@@ -46,6 +46,7 @@ private:
 
     AppServices *m_services = nullptr;
     QTimer *m_keepAliveTimer = nullptr;  // 60s 周期断活补拉（parent=this）
+    bool m_shuttingDown = false;         // T-118 追加：反装配闸——禁一切补拉
     QProcess *m_gah = nullptr;           // GAH sidecar（parent=this）
     QString m_gatewayUrl;                // 带 token 的网关地址（stdout 捕获）
     bool m_openWhenReady = false;        // 唤起请求先于 URL 就绪（捕获后补开）

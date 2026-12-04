@@ -21,6 +21,7 @@ int main(int argc, char *argv[])
 
 #ifdef Q_OS_WIN
     HANDLE quitEvent = nullptr; // --quit 接球面句柄（常驻实例创建，见下）
+    bool doubleLaunch = false;  // T-118：互斥命中改到 QApplication 后弹窗（弹窗需 app）
 #endif
 
 #ifdef Q_OS_WIN
@@ -52,13 +53,15 @@ int main(int argc, char *argv[])
         if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
             if (guard != INVALID_HANDLE_VALUE)
                 ReleaseMutex(guard);
-            QMessageBox::information(nullptr, QStringLiteral("GoodyBox"),
-                                     QStringLiteral("GoodyBox 已在运行（托盘图标处）"));
-            return 0;
+            // T-118：弹窗改到 QApplication 构造之后——此前在此处直接
+            // QMessageBox::information 会 qFatal（Must construct a
+            // QApplication before a QWidget），双实例误启直接崩掉
+            doubleLaunch = true;
+        } else {
+            // 常驻实例接球面：auto-reset 命名事件（在 QWinEventNotifier 挂监听前
+            // 到达的 SetEvent 不会丢——事件保持有信号态，挂监听即触发）
+            quitEvent = CreateEventW(nullptr, FALSE, FALSE, L"GoodyBox.GracefulQuit.Event");
         }
-        // 常驻实例接球面：auto-reset 命名事件（在 QWinEventNotifier 挂监听前
-        // 到达的 SetEvent 不会丢——事件保持有信号态，挂监听即触发）
-        quitEvent = CreateEventW(nullptr, FALSE, FALSE, L"GoodyBox.GracefulQuit.Event");
     }
 #endif
 
@@ -89,6 +92,14 @@ int main(int argc, char *argv[])
                              QStringLiteral("Microsoft YaHei UI")});
         app.setFont(appFont);
     }
+
+#ifdef Q_OS_WIN
+    if (doubleLaunch) {
+        QMessageBox::information(nullptr, QStringLiteral("GoodyBox"),
+                                 QStringLiteral("GoodyBox 已在运行（托盘图标处）"));
+        return 0;
+    }
+#endif
 
     // 主题强制覆盖（验证/演示用）：GOODYBOX_COLOR_SCHEME=light|dark；
     // 未设置时跟随系统明暗

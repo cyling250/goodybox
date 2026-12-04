@@ -1403,6 +1403,8 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                 const int visible = qMax(0, descArea.height() - kDescPad);
                 const int maxOff = qMax(0, lines * lh - visible);
                 const int off = qBound(0, m_descScroll.value(itemKey(row), 0), maxOff);
+                // 简介视口相交裁剪（T-118 追加）：偏移上移后文字不得越过标题行
+                g.setClipRect(descArea, Qt::IntersectClip);
                 g.drawText(QRect(descArea.left(), descArea.top() + 4 - off,
                                  descArea.width(), 10000),
                            Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,

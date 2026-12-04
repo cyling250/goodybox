@@ -213,6 +213,8 @@ void GahModule::init(AppServices &services)
 
 void GahModule::shutdown()
 {
+    m_shuttingDown = true; // T-118：teardown 期间的派发点（waitForFinished 等）
+                           // 不得再补拉——反装配中复活的侧车会拖死退出路径
     if (m_keepAliveTimer) {
         m_keepAliveTimer->stop(); // parent=this，本体随模块析构
         m_keepAliveTimer = nullptr;
@@ -250,6 +252,8 @@ void GahModule::shutdownSidecar()
 // 变量注入、不落 GAH 盘——蓝图 §4）。父死子活同 DSH，退出路径才显式收口
 void GahModule::ensureGah()
 {
+    if (m_shuttingDown)
+        return; // 反装配闸（T-118）：补拉竞态——网关刚就绪即被二次收口拖死退出
     const QString root = gahSourceRoot();
     if (root.isEmpty()) {
         static bool warned = false; // 看门狗 60s 一拍，缺失告警只发一次
