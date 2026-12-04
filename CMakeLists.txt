@@ -154,33 +154,42 @@ if(EXISTS "${RAPIDOCR_DIR}/RapidOCR-json.exe")
     )
 endif()
 
-# ---- M2 MCP 能力桥服务器（T-074）：dsh mcp-manager 经 stdio 拉起，桌面能力
-# 以工具面暴露（活动数据/日报月报落盘/截图/OCR）。工具本体在 goodybox_mcpserver
-# 静态库（纯函数可单测），exe 只做 MCP 协议框架；console 子系统（stdio 通信）
+# ---- M2 MCP 能力桥服务器（T-074）：GAH 侧车经 stdio 拉起，桌面能力以工具面
+# 暴露。工具本体在 goodybox_mcpserver 静态库（纯函数可单测），exe 只做 MCP
+# 协议框架；console 子系统（stdio 通信）
 add_library(goodybox_mcpserver STATIC
     src/mcpserver/McpTools.cpp
     src/mcpserver/McpTools.h
     src/mcpserver/McpToolsDomain.cpp
+    src/mcpserver/McpModules.cpp
+    src/mcpserver/McpModules.h
 )
 target_link_libraries(goodybox_mcpserver PUBLIC goodybox_core Qt6::Core Qt6::Gui)
 target_include_directories(goodybox_mcpserver PUBLIC "${CMAKE_SOURCE_DIR}/src")
 
-add_executable(goodybox_mcp_server
-    src/mcpserver/main.cpp
-)
-target_link_libraries(goodybox_mcp_server PRIVATE
-    goodybox_mcpserver
-    goodybox_core # RapidOcrService（OCR 工具异步引擎子进程）
-    Qt6::Core
-    Qt6::Gui
-)
-if(EXISTS "${QT_BIN_DIR}/windeployqt.exe")
-    add_custom_command(TARGET goodybox_mcp_server POST_BUILD
-        COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release -no-translations
-            "$<TARGET_FILE:goodybox_mcp_server>"
-        COMMENT "Deploying Qt runtime for goodybox_mcp_server"
+# ---- T-120 域拆分：每功能模块一个独立 MCP server exe（goodybox_mcp_<模块>），
+# 工具面按模块隔离（GAH McpHub 按模块拉起/停收，网页按模块卡片分组）；
+# 模块 id 经编译期宏注入薄入口 module_main.cpp
+set(GOODYBOX_MCP_MODULES calendar todo activity box translate system capture search digest)
+foreach(_mod ${GOODYBOX_MCP_MODULES})
+    add_executable(goodybox_mcp_${_mod}
+        src/mcpserver/module_main.cpp
     )
-endif()
+    target_compile_definitions(goodybox_mcp_${_mod} PRIVATE GOODYBOX_MCP_MODULE=${_mod})
+    target_link_libraries(goodybox_mcp_${_mod} PRIVATE
+        goodybox_mcpserver
+        goodybox_core # RapidOcrService（capture 模块 OCR 工具异步引擎子进程）
+        Qt6::Core
+        Qt6::Gui
+    )
+    if(EXISTS "${QT_BIN_DIR}/windeployqt.exe")
+        add_custom_command(TARGET goodybox_mcp_${_mod} POST_BUILD
+            COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release -no-translations
+                "$<TARGET_FILE:goodybox_mcp_${_mod}>"
+            COMMENT "Deploying Qt runtime for goodybox_mcp_${_mod}"
+        )
+    endif()
+endforeach()
 
 # （T-078 M1）dsh_poc 与 WebView2Loader 部署随 DshWindow/WebView2Host 嵌入壳
 # 退役——主界面切换 dsh 官方 Electron 桌面端，GoodyBox 退居后台服务。

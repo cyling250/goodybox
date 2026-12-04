@@ -30,6 +30,7 @@ signals:
     void settingsDirty();
     void calendarDirty();
     void boxDirty();
+    void todoProposalsDirty(); // T-122：AI 待办提案待裁决（弹裁决对话框）
 
 private:
     void onDataChanged(const QString &path);

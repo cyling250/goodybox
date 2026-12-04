@@ -62,10 +62,10 @@ const DEFAULT_RETRIES = 2;
 const RETRY_DELAYS_MS = [1000, 5000];
 
 export class OpenAiCompatProvider implements ChatProvider {
-  private readonly baseURL: string;
-  private readonly apiKey: string;
-  private readonly model: string;
-  private readonly presetId: string;
+  private baseURL: string;
+  private apiKey: string;
+  private model: string;
+  private presetId: string;
   private thinking: ThinkingLevel;
   private readonly maxRetries: number;
   private readonly fetchImpl: typeof fetch;
@@ -89,6 +89,22 @@ export class OpenAiCompatProvider implements ChatProvider {
 
   getThinking(): ThinkingLevel {
     return this.thinking;
+  }
+
+  /**
+   * 模型 API 热更新（T-120 智能体设置页唯一编辑口）：baseURL/apiKey/model/
+   * 预设进程内重建，下一轮即用新值（免侧车重启）；字段缺省 = 保持现值。
+   */
+  updateConfig(patch: { baseURL?: string; apiKey?: string; model?: string; presetId?: string }): void {
+    if (typeof patch.baseURL === "string" && patch.baseURL.trim()) this.baseURL = patch.baseURL.trim().replace(/\/+$/, "");
+    if (typeof patch.apiKey === "string") this.apiKey = patch.apiKey;
+    if (typeof patch.model === "string" && patch.model.trim()) this.model = patch.model.trim();
+    if (typeof patch.presetId === "string") this.presetId = patch.presetId;
+  }
+
+  /** 当前生效配置（网页回显用；apiKey 原样——本地单用户页面） */
+  getConfig(): { baseURL: string; apiKey: string; model: string; presetId: string; thinking: ThinkingLevel } {
+    return { baseURL: this.baseURL, apiKey: this.apiKey, model: this.model, presetId: this.presetId, thinking: this.thinking };
   }
 
   /**

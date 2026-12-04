@@ -1,7 +1,12 @@
 #include "Settings.h"
 
+#include "core/paths/Paths.h"
+
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTime>
 
 namespace goodybox {
@@ -181,7 +186,32 @@ void Settings::setSearchHotKey(quint32 vk, quint32 mod)
     syncChecked();
 }
 
+// GAH config.json provider 节字段读取（T-120）：网页「智能体设置」唯一编辑
+// 口后的真源。文件小（KB 级）且调用点均为用户动作路径（翻译/划词），现读
+// 不缓存；空 = config 无该字段或缺文件，由调用方回落 INI 旧键
+namespace {
+QString gahProviderField(const QString &field)
+{
+    QFile f(Paths::gahHome() + QStringLiteral("/config.json"));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject provider = QJsonDocument::fromJson(f.readAll())
+                                     .object()
+                                     .value(QStringLiteral("provider"))
+                                     .toObject();
+    return provider.value(field).toString();
+}
+} // namespace
+
 QString Settings::apiBaseUrl() const
+{
+    const QString fromCfg = gahProviderField(QStringLiteral("baseURL"));
+    return fromCfg.isEmpty()
+               ? m_s.value("translate/apiBaseUrl", "https://api.deepseek.com/v1").toString()
+               : fromCfg;
+}
+
+QString Settings::apiBaseUrlRaw() const
 {
     return m_s.value("translate/apiBaseUrl", "https://api.deepseek.com/v1").toString();
 }
@@ -194,7 +224,14 @@ void Settings::setApiBaseUrl(const QString &url)
 
 QString Settings::apiKey() const
 {
-    // 默认无 API Key，由用户在设置中填写
+    // T-120 起真源 config.json provider.apiKey（网页智能体设置编辑），INI 旧
+    // 键只读兜底；默认无 API Key，由用户在网页中填写
+    const QString fromCfg = gahProviderField(QStringLiteral("apiKey"));
+    return fromCfg.isEmpty() ? m_s.value("translate/apiKey", "").toString() : fromCfg;
+}
+
+QString Settings::apiKeyRaw() const
+{
     return m_s.value("translate/apiKey", "").toString();
 }
 
@@ -205,6 +242,14 @@ void Settings::setApiKey(const QString &key)
 }
 
 QString Settings::apiModel() const
+{
+    const QString fromCfg = gahProviderField(QStringLiteral("model"));
+    return fromCfg.isEmpty()
+               ? m_s.value("translate/apiModel", "deepseek-v4-flash").toString()
+               : fromCfg;
+}
+
+QString Settings::apiModelRaw() const
 {
     return m_s.value("translate/apiModel", "deepseek-v4-flash").toString();
 }

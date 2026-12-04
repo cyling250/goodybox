@@ -36,6 +36,8 @@ QJsonArray tasksToArray(const QVector<CalendarTaskItem> &tasks)
             o.insert("Title", t.title);
         if (!t.description.isEmpty())
             o.insert("Desc", t.description);
+        if (t.ai)
+            o.insert("Ai", true); // T-122：缺键即 false（旧档零迁移，旧版读新档不炸）
         arr.append(o);
     }
     return arr;
@@ -59,6 +61,7 @@ QVector<CalendarTaskItem> tasksFromArray(const QJsonValue &value)
         t.notified = o.value("Notified").toBool(false);
         t.title = o.value("Title").toString();
         t.description = o.value("Desc").toString();
+        t.ai = o.value("Ai").toBool(false);
         out.append(t);
     }
     return out;

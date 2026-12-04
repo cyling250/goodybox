@@ -21,6 +21,7 @@ ExternalSyncWatcher::ExternalSyncWatcher(const QString &dataRoot, QObject *paren
         onDataChanged(dataRoot + QStringLiteral("/settings.dirty"));
         onDataChanged(dataRoot + QStringLiteral("/calendar.dirty"));
         onDataChanged(dataRoot + QStringLiteral("/box.dirty"));
+        onDataChanged(dataRoot + QStringLiteral("/todo-proposal.dirty"));
     });
 }
 
@@ -40,6 +41,8 @@ void ExternalSyncWatcher::onDataChanged(const QString &path)
         emit calendarDirty();
     else if (name == QLatin1String("box.dirty"))
         emit boxDirty();
+    else if (name == QLatin1String("todo-proposal.dirty"))
+        emit todoProposalsDirty(); // T-122：提案裁决入口（读后即删同款纪律）
 }
 
 } // namespace goodybox

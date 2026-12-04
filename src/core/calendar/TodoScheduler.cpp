@@ -27,6 +27,8 @@ QVector<TodoDue> TodoScheduler::dueTodos(const CalendarTaskStore &store,
         const QVector<CalendarTaskItem> items = store.get(date);
         for (int i = 0; i < items.size(); ++i) {
             const CalendarTaskItem &item = items.at(i);
+            if (item.ai)
+                continue; // T-122：AI 待办用户不可见，不弹提醒（agent 自管口径）
             if (item.done || item.notified || item.time.isEmpty())
                 continue;
             const QTime t = QTime::fromString(item.time, QStringLiteral("HH:mm"));

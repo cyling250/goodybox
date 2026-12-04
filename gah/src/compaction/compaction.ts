@@ -68,12 +68,17 @@ export interface CompactionResult {
 }
 
 export class Compactor {
-  private readonly cfg: CompactionConfig;
+  private cfg: CompactionConfig;
   private readonly tools: Tool[];
 
   constructor(cfg: Partial<CompactionConfig>, tools: Tool[]) {
     this.cfg = { ...DEFAULT_COMPACTION, ...cfg };
     this.tools = tools;
+  }
+
+  /** 上下文窗口热更新（T-120 智能体设置页改 contextTokens 即时生效） */
+  setContextTokens(tokens: number): void {
+    if (Number.isFinite(tokens) && tokens > 0) this.cfg.contextTokens = tokens;
   }
 
   shouldCompact(lastRunPromptTokens: number): boolean {

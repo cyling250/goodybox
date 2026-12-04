@@ -1,4 +1,5 @@
 #include "SettingsDialog.h"
+#include "ElasticNavIndicator.h"
 #include "HotkeyButton.h"
 #include "SettingCard.h"
 #include "ToggleSwitch.h"
@@ -8,7 +9,6 @@
 #include "core/hotkey/HotKeyNames.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
-#include "core/translation/ApiTester.h"
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
 
@@ -105,6 +105,13 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->addItem(QStringLiteral("智能体"));
     m_nav->addItem(QStringLiteral("桌面日历"));
 
+    // 弹性侧划线（T-120）：左导航竖直弹性指示条，与 GAH 网页侧边栏同物理
+    // 口径（前沿 300/20 过冲、后沿 90/17 收拢）；先于 setCurrentRow 创建，
+    // 首定位瞬移不播动画
+    m_navIndicator = new ElasticNavIndicator(m_nav);
+    connect(m_nav, &QListWidget::currentRowChanged, m_navIndicator,
+            &ElasticNavIndicator::followRow);
+
     m_pages = new QStackedWidget(this);
     m_pages->setObjectName("settingsPages");
     const auto wrapInScroll = [](QWidget *page) {
@@ -136,7 +143,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     // ---- 即时生效：控件变更 → commitSettings（连接置后，避开构建期
     // setCurrentIndex 等触发的多余提交；commitSettings 内另有控件齐套防御） ----
     const std::initializer_list<QWidget *> instantControls = {
-        m_formatCombo, m_urlEdit, m_keyEdit, m_modelEdit, m_domainEdit, m_termsEdit,
+        m_domainEdit, m_termsEdit,
         m_dirEdit, m_monEnabledSwitch, m_monOcrSwitch, m_monIdleSpin, m_monRetentionSpin,
         m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch,
         m_calGuideSwitch, m_calListSwitch, m_calFontSpin, m_calRemindSpin,
@@ -196,16 +203,14 @@ void SettingsDialog::connectInstant(QWidget *w)
 void SettingsDialog::commitSettings()
 {
     // 控件齐套防御：任何分页控件为空说明构建未完成，不落盘
-    if (!m_formatCombo || !m_calFontSpin || !m_calRemindSpin || !m_calThemeCombo
+    if (!m_domainEdit || !m_calFontSpin || !m_calRemindSpin || !m_calThemeCombo
         || !m_calOpacitySlider)
         return;
 
     Settings &s = Settings::instance();
     s.beginBatch(); // T-071：~20 个 setter 合并为一次整 INI 落盘（endBatch 收口）
-    s.setApiFormat(m_formatCombo->currentData().toString());
-    s.setApiBaseUrl(m_urlEdit->text().trimmed());
-    s.setApiKey(m_keyEdit->text().trimmed());
-    s.setApiModel(m_modelEdit->text().trimmed());
+    // T-120：大模型 API 四项已移驻网页「智能体设置」（config.json provider 节
+    // 唯一真源，本对话框不再写 INI API 键）
     s.setTranslateDomains(parseDomains());
     s.setTranslateTerms(parseTerms());
     s.setPinSaveDir(m_dirEdit->text().trimmed());
@@ -585,9 +590,9 @@ QWidget *SettingsDialog::buildCapturePage()
     return page;
 }
 
-// 翻译页：领域/术语表注入项 + 记录 + 参数。「大模型 API」卡片组已移驻
-// 「智能体」页（GAH 管家为该凭据的主消费者，翻译只是共用方）——本页不再
-// 有凭据项，切换格式改 Base URL 占位提示的逻辑随组同迁
+// 翻译页：领域/术语表注入项 + 记录 + 参数。「大模型 API」卡片组 T-096 移驻
+// 智能体页、T-120 再移驻网页「智能体设置」（config.json provider 节唯一真源）
+// ——本页不再有凭据项，翻译消费方经 Settings 读同一份配置
 QWidget *SettingsDialog::buildTranslatePage()
 {
     auto *page = newPage(QStringLiteral("翻译"));
@@ -689,122 +694,32 @@ QWidget *SettingsDialog::buildMonitorPage()
     return page;
 }
 
-// 智能体页（T-108 M3 起 GAH 独立键区）：大模型 API（主配置位，凭据主家
-// 是智能体，翻译/划词/截图翻译只是共用方——T-096 组自翻译页移驻）+
-// 总开关/运行状态行/对话入口/待办自动管理。DSH 已退役，过渡组随之整组摘除
+// 智能体页（T-108 M3 起 GAH 独立键区；T-120 模型 API 组移驻网页——config.json
+// provider 节唯一真源，本页只留应用级控制与网页直达入口）
 QWidget *SettingsDialog::buildGoodyPage()
 {
     auto *page = newPage(QStringLiteral("智能体"));
     auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
     Q_ASSERT(lay);
 
-    // ---- 大模型 API（全局唯一：凭据主家=GAH 智能体，T-096 建组、自「翻译」页移驻） ----
-    auto *apiGroup = new SettingCardGroup(QStringLiteral("大模型 API（全局唯一）"), page);
-    lay->addWidget(apiGroup);
+    // ---- 智能体设置（网页）跳转卡（T-120）：模型 API / 生成参数 / 提示词 /
+    // MCP 全部在网页「智能体设置」配置（侧车内热生效，免重启）----
+    auto *webGroup = new SettingCardGroup(QStringLiteral("智能体设置（网页）"), page);
+    lay->addWidget(webGroup);
 
-    auto *formatCard = new SettingCard(
-        QStringLiteral("接口格式"),
-        QStringLiteral("OpenAI 兼容（DeepSeek / Ollama 等）或 Anthropic（Claude / "
-                       "DeepSeek 兼容端点）"), page);
-    m_formatCombo = new QComboBox(formatCard);
-    m_formatCombo->addItem(QStringLiteral("OpenAI 兼容"),
-                           QStringLiteral("openai"));
-    m_formatCombo->addItem(QStringLiteral("Anthropic"),
-                           QStringLiteral("anthropic"));
-    // T-062 修复: connect 原在 m_urlEdit 构造之前，setCurrentIndex 触发
-    // currentIndexChanged 时 m_urlEdit 尚为 nullptr——构造/连接/设初值全部
-    // 提前到 setCurrentIndex 前（改版后连接集中到构造末尾，本序约束仍在）
-    m_urlEdit = new QLineEdit(Settings::instance().apiBaseUrl(), formatCard);
-    m_urlEdit->setPlaceholderText("https://api.deepseek.com/v1");
-    m_urlEdit->setMinimumWidth(300);
-    // 切换格式时同步 Base URL 占位提示（Anthropic 端点挂在 …/anthropic 前缀下）
-    connect(m_formatCombo, &QComboBox::currentIndexChanged, formatCard, [this](int index) {
-        m_urlEdit->setPlaceholderText(index == 1
-            ? QStringLiteral("https://api.deepseek.com/anthropic")
-            : QStringLiteral("https://api.deepseek.com/v1"));
+    auto *webCard = new SettingCard(
+        QStringLiteral("模型 API · 生成参数 · 提示词 · MCP"),
+        QStringLiteral("已迁驻 GAH 管家网页「智能体设置」：接口格式 / Base URL / "
+                       "API Key / 模型 / 思考强度 / 上下文上限 / 提示词 / MCP "
+                       "模块与自定义 server——保存后热生效；翻译与划词共用此配置"), page);
+    auto *openWebBtn = new QPushButton(QStringLiteral("打开网页设置"), webCard);
+    openWebBtn->setToolTip(QStringLiteral("打开 GAH 管家网页并直达「智能体设置」栏目"));
+    connect(openWebBtn, &QPushButton::clicked, webCard, [this] {
+        if (m_services && m_services->gahOpenView)
+            m_services->gahOpenView(QStringLiteral("agent"));
     });
-    // apiFormat() 读侧已白名单归一（Settings.cpp），返回值恒在 combo 两项之内；
-    // qMax(0,…) 仅为防御未来 findData 失配（如新增枚举忘同步 addItem）
-    m_formatCombo->setCurrentIndex(qMax(0, m_formatCombo->findData(Settings::instance().apiFormat())));
-    formatCard->setTrailingWidget(m_formatCombo);
-    apiGroup->addCard(formatCard);
-
-    auto *urlCard = new SettingCard(QStringLiteral("Base URL"),
-                                    QStringLiteral("API 服务地址，含版本路径"), page);
-    urlCard->setTrailingWidget(m_urlEdit);
-    apiGroup->addCard(urlCard);
-
-    auto *keyCard = new SettingCard(QStringLiteral("API Key"),
-                                    QStringLiteral("全局唯一：GAH 智能体管家 / 翻译 / 划词 / 截图翻译共用（默认 DeepSeek 官方端点）；只存本机 GoodyBox.ini，不入仓库"), page);
-    m_keyEdit = new QLineEdit(Settings::instance().apiKey(), keyCard);
-    m_keyEdit->setEchoMode(QLineEdit::Password);
-    m_keyEdit->setPlaceholderText("sk-xxxxxxxxxxxxxxxx");
-    m_keyEdit->setMinimumWidth(300);
-    // 密码框看不见内容、粘贴错 Key 无法察觉（401 报错难排查），提供显示切换
-    m_keyToggle = new QToolButton(keyCard);
-    m_keyToggle->setText(QStringLiteral("显示"));
-    m_keyToggle->setToolTip(QStringLiteral("显示/隐藏 API Key，便于核对是否粘贴正确"));
-    connect(m_keyToggle, &QToolButton::clicked, keyCard, [this] {
-        const bool show = m_keyEdit->echoMode() == QLineEdit::Password;
-        m_keyEdit->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
-        m_keyToggle->setText(show ? QStringLiteral("隐藏") : QStringLiteral("显示"));
-    });
-    auto *keyRow = new QWidget(keyCard);
-    auto *keyLay = new QHBoxLayout(keyRow);
-    keyLay->setContentsMargins(0, 0, 0, 0);
-    keyLay->setSpacing(8);
-    keyLay->addWidget(m_keyEdit);
-    keyLay->addWidget(m_keyToggle);
-    keyCard->setTrailingWidget(keyRow);
-    apiGroup->addCard(keyCard);
-
-    auto *modelCard = new SettingCard(QStringLiteral("模型"),
-                                      QStringLiteral("如 deepseek-chat"), page);
-    m_modelEdit = new QLineEdit(Settings::instance().apiModel(), modelCard);
-    m_modelEdit->setPlaceholderText("deepseek-chat");
-    m_modelEdit->setMinimumWidth(300);
-    modelCard->setTrailingWidget(m_modelEdit);
-    apiGroup->addCard(modelCard);
-
-    auto *testCard = new SettingCard(
-        QStringLiteral("测试连接"),
-        QStringLiteral("用上方当前值按所选接口格式发一次真实翻译请求"), page);
-    m_testBtn = new QPushButton(QStringLiteral("测试连接"), testCard);
-    m_testBtn->setToolTip(QStringLiteral("用上方填写的接口格式 / Base URL / API Key / Model 发起一次真实翻译请求"));
-    m_testStatus = new QLabel(testCard);
-    m_tester = new ApiTester(testCard);
-    connect(m_tester, &ApiTester::finished, testCard, [this](bool ok, const QString &message) {
-        m_testBtn->setEnabled(true);
-        m_testBtn->setText(QStringLiteral("测试连接"));
-        m_testStatus->setText(ok ? QStringLiteral("✓ ") + message
-                                 : QStringLiteral("✗ ") + message);
-        // 成功/失败色取 Fluent token（改版前取旧 ThemeColors 语义色）
-        const FluentTokens t = fluentTheme(systemSchemeDark());
-        m_testStatus->setStyleSheet(QStringLiteral("color: %1;")
-                                        .arg(ok ? t.successText : t.errText));
-    });
-    connect(m_testBtn, &QPushButton::clicked, testCard, [this] {
-        if (m_tester->busy())
-            return;
-        m_testBtn->setEnabled(false);
-        m_testBtn->setText(QStringLiteral("测试中…"));
-        // 请求期间在结果位显示灰字中间态（textTertiary），按钮不再旁边纯空白；
-        // 成功/失败回包（含 10 秒超时，ApiTester 全路径必发 finished）在上方
-        // 处理器里更新为既有结果文案与语义色
-        const FluentTokens t = fluentTheme(systemSchemeDark());
-        m_testStatus->setText(QStringLiteral("连接中…"));
-        m_testStatus->setStyleSheet(QStringLiteral("color: %1;").arg(t.textTertiary));
-        m_tester->test(m_urlEdit->text(), m_keyEdit->text(), m_modelEdit->text(),
-                       apiFormatFromSetting(m_formatCombo->currentData().toString()));
-    });
-    auto *testRow = new QWidget(testCard);
-    auto *testLay = new QHBoxLayout(testRow);
-    testLay->setContentsMargins(0, 0, 0, 0);
-    testLay->setSpacing(8);
-    testLay->addWidget(m_testBtn);
-    testLay->addWidget(m_testStatus, 1);
-    testCard->setTrailingWidget(testRow);
-    apiGroup->addCard(testCard);
+    webCard->setTrailingWidget(openWebBtn);
+    webGroup->addCard(webCard);
 
     // ---- GAH 管家（主）----
     auto *gahGroup = new SettingCardGroup(QStringLiteral("GAH 管家（自研侧车）"), page);
@@ -815,8 +730,8 @@ QWidget *SettingsDialog::buildGoodyPage()
     auto *gahKeepCard = new SettingCard(
         QStringLiteral("GAH 管家随 GoodyBox 常驻"),
         QStringLiteral("自研 always-on 智能体：事件唤醒工作，启动即后台拉起、"
-                       "每分钟检查自动拉回；模型与 API Key 即本页上方「大模型 "
-                       "API」组。关闭即停看门狗并收口侧车"), page);
+                       "每分钟检查自动拉回；模型与 API Key 在上方「智能体设置"
+                       "（网页）」入口的网页页配置。关闭即停看门狗并收口侧车"), page);
     m_gahKeepAliveSwitch = new ToggleSwitch(gahKeepCard);
     m_gahKeepAliveSwitch->setChecked(Settings::instance().gahKeepAlive());
     connect(m_gahKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
@@ -1126,14 +1041,16 @@ void SettingsDialog::applyTheme()
                       "  padding: 6px 8px 8px 8px; }"
                       "QListWidget#settingsNavList { background: transparent; border: none;"
                       "  outline: 0; font-size: 14px; }"
-                      // Win11 NavigationView 语义：选中项左侧 3px accent 指示条；
+                      // T-120 批二：选中指示唯一化——QSS 不再画选中底与静态左条
+                      //（与 ElasticNavIndicator 叠成双高亮，用户反馈根修），选中
+                      // 态只留文字加重；左缘弹性条由 ElasticNavIndicator 独家绘制。
                       // 全部 item 常挂透明 3px 左边框，选中切换无文本位移
                       "QListWidget#settingsNavList::item { color: %3;"
                       "  padding: 9px 14px 9px 11px; border-left: 3px solid transparent;"
                       "  border-radius: 4px; margin: 1px 6px; }"
                       "QListWidget#settingsNavList::item:hover { background: %4; }"
-                      "QListWidget#settingsNavList::item:selected { background: %5;"
-                      "  border-left-color: %10; color: %3; font-weight: 600; }"
+                      "QListWidget#settingsNavList::item:selected { background: transparent;"
+                      "  border-left-color: transparent; color: %3; font-weight: 600; }"
                       "QStackedWidget#settingsPages { background: %1; }"
                       "QScrollArea#settingsPageScroll { background: %1; border: none; }"
                       "QWidget#settingsPage { background: %1; }"

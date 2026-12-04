@@ -39,7 +39,14 @@ struct McpToolResult
 };
 
 // ---- 工具描述（tools/list 载荷；与 run* 一一对应） ----
+// 全量（无参口径，单测沿用）；moduleId 过滤版见下方重载
 QJsonArray mcpToolDescriptors();
+// T-120 拆分：核心工具按模块过滤（id 空 = 全量）。模块归属见 coreToolModule
+QJsonArray mcpToolDescriptors(const QString &moduleId);
+// 核心工具的模块归属（T-120 拆分；非核心工具返回 nullptr）：
+//   activity_daily → activity；write/read_daily|monthly_digest → digest；
+//   capture_screenshot / capture_ocr_image → capture
+const char *coreToolModule(const QString &name);
 
 // ---- 工具实现 ----
 // 活动数据读取（原 monitor.query 逻辑移植，流白名单防路径穿越）
@@ -57,10 +64,12 @@ McpToolResult runCaptureScreenshot(const QJsonObject &args);
 //（不同前缀/后缀）一律不动
 int pruneMcpCaptureTempPngs(const QString &dir, int keep = 10);
 
-// ---- 域工具扩展（T-074 M2.5「全功能交底」）：日历/活动设置/收纳盒/翻译/
-// 系统/上下文管理。runDomainTool 未命中时返回 false（协议层回落核心工具），
-// domainToolDescriptors 追加进 tools/list ----
+// ---- 域工具扩展（T-074 M2.5「全功能交底」）：日历/代办/活动设置/收纳盒/
+// 翻译/系统/截图历史/全盘秒搜/摘要索引。runDomainTool 未命中时返回 false
+//（协议层回落核心工具），domainToolDescriptors 追加进 tools/list ----
 QJsonArray domainToolDescriptors();
+// T-120 拆分：域工具按模块过滤（id 空 = 全量；归属由注册表条目前缀派生）
+QJsonArray domainToolDescriptors(const QString &moduleId);
 bool runDomainTool(const QString &monitorBaseDir, const QString &dataRoot,
                    const QString &name, const QJsonObject &args, McpToolResult *out);
 // 心跳触碰：每次 tools/call 由协议层调（写 dataRoot/mcp.heartbeat，失败忽略）
@@ -75,11 +84,13 @@ void touchMcpHeartbeat(const QString &dataRoot);
 // + serverInfo goodybox/1.0.0；notifications/ 前缀 → 无应答（initialize 先于
 // 通知判断的现行顺序保持不变）；ping → 空结果；tools/list → {"tools": tools}；
 // tools/call → content[0]={type:text,text:payload compact}+isError；
-// 未知方法 → 非通知才回 -32601
+// 未知方法 → 非通知才回 -32601。serverName = initialize 应答的 serverInfo.name
+//（T-120 拆分后各模块 server 自报 goodybox-<模块>，客户端可分辨连接对象）
 bool mcpHandleFrame(const QString &line, const QJsonArray &tools,
                     const std::function<QJsonObject(const QString &name,
                                                     const QJsonObject &args,
                                                     bool *isError)> &onCall,
-                    QByteArray *lineOut);
+                    QByteArray *lineOut,
+                    const QString &serverName = QStringLiteral("goodybox"));
 
 } // namespace goodybox

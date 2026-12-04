@@ -13,14 +13,33 @@ export interface ProviderConfig {
   baseURL: string;
   model: string;
   apiKeyEnv: string;
+  /** API Key 直存（T-120 智能体设置页成为唯一编辑口；env 缺失时兜底。
+   *  本机单用户文件，与 GoodyBox.ini 旧档同保密级） */
+  apiKey?: string;
   contextTokens: number;
   /** 思考强度（T-116）：off/low/medium/high——逐商映射见 provider.applyThinking */
   thinking?: ThinkingLevel;
 }
 
+/** 用户自定义 MCP server（T-120：多 server 管理，网页增删改查） */
+export interface McpUserServer {
+  /** stdio 启动命令（绝对路径或 PATH 上的命令名） */
+  command: string;
+  args?: string[];
+  /** 额外环境变量（机密经此注入，不进日志） */
+  env?: Record<string, string>;
+  /** 关=不拉起、工具不进工具面（缺省 true） */
+  enabled?: boolean;
+}
+
 export interface McpConfig {
-  /** goodybox_mcp_server 绝对路径；缺省依次取 GAH_MCP_SERVER 环境变量、
-   *  都没有则 MCP 不接入（仅内置工具），启动日志明示 */
+  /** 内置模块 server 目录（缺省取 GAH_MCP_DIR 环境变量，GoodyBox 注入 exe 同目录） */
+  dir?: string;
+  /** 内置模块启停（缺省键 = 启用；关 = 不拉起、工具不进工具面） */
+  builtin?: Record<string, { enabled?: boolean }>;
+  /** 用户自定义 server（键 = 显示名；网页增删改查，热生效） */
+  servers?: Record<string, McpUserServer>;
+  /** @deprecated T-120 前的单 server 配置：加载时迁移为 servers.custom，仅读不写 */
   command?: string;
   args?: string[];
 }
@@ -76,5 +95,12 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   }
   if (typeof overrides.skillsRoot === "string") config.skillsRoot = overrides.skillsRoot;
   if (typeof overrides.chatIdleMinutes === "number") config.chatIdleMinutes = overrides.chatIdleMinutes;
+  // T-120 迁移：T-120 前的单 server 配置 {command,args} → servers.custom
+  //（只读不写回，下次保存 provider/MCP 时自然落成新结构）
+  if (config.mcp.command && (!config.mcp.servers || Object.keys(config.mcp.servers).length === 0)) {
+    config.mcp.servers = {
+      custom: { command: config.mcp.command, args: config.mcp.args, enabled: true },
+    };
+  }
   return config;
 }

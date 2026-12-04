@@ -19,8 +19,10 @@ import { RunDb } from "./db/db.ts";
 import { cronMatches, cronValid } from "./schedule/cron.ts";
 import { UserTaskStore } from "./schedule/usertasks.ts";
 import { startGateway } from "./gateway/server.ts";
-import { AgentLoop } from "./loop/loop.ts";
-import { McpManager } from "./mcp/client.ts";
+import { AgentLoop, type Tool } from "./loop/loop.ts";
+import { McpHub, type McpServerSpec } from "./mcp/client.ts";
+import { MCP_MODULES, normalizeToolName } from "./mcp/modules.ts";
+import { PROVIDER_PRESETS } from "./provider/presets.ts";
 import { ObsLog, scheduleKind } from "./obs/obs.ts";
 import { ensureAgentsSeed } from "./prompt/agents-seed.ts";
 import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
@@ -63,11 +65,13 @@ async function main(): Promise<void> {
   writeFileSync(pidFile, String(process.pid));
 
   const config = await loadConfig(home);
-  const apiKey = process.env[config.provider.apiKeyEnv] ?? "";
+  // key 三级解析（T-120 起 web 智能体设置页为唯一编辑口）：环境变量
+  //（GoodyBox 注入，蓝图 §4）→ config.json provider.apiKey（本机单用户档）→ 空
+  const apiKey = process.env[config.provider.apiKeyEnv] || config.provider.apiKey || "";
   if (!apiKey) {
     console.error(
-      `gah: 未设置 ${config.provider.apiKeyEnv}（GoodyBox 经环境变量注入，` +
-        `蓝图 §4 凭据不落盘）——网关照常起服，模型调用将失败`,
+      `gah: 未配置 API Key（环境变量 ${config.provider.apiKeyEnv} / config.json ` +
+        `provider.apiKey 均空）——网关照常起服，可在网页「智能体设置」补填`,
     );
   }
 
@@ -125,40 +129,68 @@ async function main(): Promise<void> {
     thinking: config.provider.thinking ?? "off",
   });
 
-  // 工具面：内置围栏三件（fs/grep/shell）+ MCP 域工具（越界能力唯一通道，
-  // 蓝图 §1），全部过审批闸（M1 规则引擎：白名单放行，卡片应答 M2 接入）。
-  // server 路径三级解析：config.mcp.command → GAH_MCP_SERVER（GoodyBox 注入
-  // exe 同目录口径）→ 缺省不接入（启动日志明示）
+  // 工具面：内置围栏五件（fs/grep/shell/ask/schedule_wake）+ MCP 域工具
+  //（越界能力唯一通道，蓝图 §1），全部过审批闸。T-120 起多 server：
+  // 内置按模块（goodybox_mcp_<模块>.exe，9 件）+ 用户自定义（config.mcp
+  // .servers），McpHub 统一拉起/对账，网页可热增删启停
   const approvalGate = new ApprovalGate();
-  const tools = [
+  const withGate = (t: Tool): Tool => withApproval(t, approvalGate);
+  const builtinNativeTools = [
     createFsTool(home),
     createGrepTool(home),
     createShellTool(home),
     createAskUserTool(questions),
     createScheduleWakeTool(inbox),
-  ].map((t) => withApproval(t, approvalGate));
-  const mcpCommand = config.mcp.command || process.env.GAH_MCP_SERVER || "";
-  let mcpManager: McpManager | null = null;
-  const builtinToolNames = tools.map((t) => t.spec.name); // 运行时面板（T-114）
-  const mcpToolNames: string[] = [];
-  if (mcpCommand) {
-    mcpManager = new McpManager({ command: mcpCommand });
-    try {
-      const mcpTools = await mcpManager.start();
-      tools.push(...mcpTools.map((t) => withApproval(t, approvalGate)));
-      mcpToolNames.push(...mcpTools.map((t) => t.spec.name));
-      console.log(`gah mcp: ${mcpTools.length} 件域工具已接入（${mcpCommand}）`);
-    } catch (err) {
-      console.error(`gah mcp: 域工具接入失败（仅内置工具可用）：${String(err)}`);
-      await mcpManager.close().catch(() => {});
-      mcpManager = null;
-    }
+  ].map(withGate);
+  const builtinToolNames = builtinNativeTools.map((t) => t.spec.name); // 运行时面板（T-114）
+  // MCP server 目录四级解析：config.mcp.dir → GAH_MCP_DIR（GoodyBox 注入
+  // exe 同目录口径，T-120）→ 旧 GAH_MCP_SERVER 的目录 → 缺省不接入
+  const mcpDir =
+    config.mcp.dir ||
+    process.env.GAH_MCP_DIR ||
+    (process.env.GAH_MCP_SERVER ? path.dirname(process.env.GAH_MCP_SERVER) : "");
+  const builtinMcpSpecs = (): McpServerSpec[] =>
+    MCP_MODULES.map((m) => {
+      const command = mcpDir ? path.join(mcpDir, m.exe) : "";
+      return {
+        key: m.id,
+        kind: "builtin" as const,
+        title: m.title,
+        command,
+        enabled: Boolean(mcpDir && existsSync(command)) &&
+          (config.mcp.builtin?.[m.id]?.enabled ?? true),
+      };
+    });
+  const userMcpSpecs = (): McpServerSpec[] =>
+    Object.entries(config.mcp.servers ?? {}).map(([name, s]) => ({
+      key: name,
+      kind: "user" as const,
+      title: name,
+      command: s.command,
+      args: s.args,
+      env: s.env,
+      enabled: s.enabled !== false,
+    }));
+  const mcpSpecs = (): McpServerSpec[] => [...builtinMcpSpecs(), ...userMcpSpecs()];
+  const mcpHub = new McpHub();
+  await mcpHub.reconcile(mcpSpecs());
+  const snap = mcpHub.snapshot();
+  const connectedCount = snap.filter((s) => s.status === "connected").length;
+  const failedKeys = snap.filter((s) => s.status === "failed").map((s) => `${s.title}（${s.error ?? ""}）`);
+  if (!mcpDir) {
+    console.error("gah mcp: 未找到内置模块目录（config.mcp.dir / GAH_MCP_DIR）——仅内置工具可用");
+  } else if (failedKeys.length > 0) {
+    console.error(`gah mcp: ${connectedCount}/${snap.length} 个 server 已接入；失败：${failedKeys.join("、")}`);
   } else {
-    console.error("gah mcp: 未配置 MCP server（GAH_MCP_SERVER / config.mcp.command）——仅内置工具可用");
+    console.log(`gah mcp: ${connectedCount}/${snap.length} 个 server 已接入`);
   }
+  // 工具面热更新闭环：MCP 增删启停后重建（T-120；下一轮 run 生效）
+  const allTools = () => [...builtinNativeTools, ...mcpHub.allTools().map(withGate)];
+  const tools = allTools();
 
   // web 开关状态（T-115 技能/MCP 页逐项开关）：GAH_HOME/web-state.json，
-  // 重启保持；提示词装配与模型工具面读取时过滤
+  // 重启保持；提示词装配与模型工具面读取时过滤。工具名读时经旧→新归一
+  //（T-120 拆分改名迁移：旧档开关状态无损落到新名，文件本身不重写）
   const webStatePath = path.join(home, "web-state.json");
   const readWebState = (): { disabledSkills: string[]; disabledTools: string[] } => {
     try {
@@ -168,7 +200,9 @@ async function main(): Promise<void> {
       };
       return {
         disabledSkills: Array.isArray(raw.disabledSkills) ? (raw.disabledSkills as string[]) : [],
-        disabledTools: Array.isArray(raw.disabledTools) ? (raw.disabledTools as string[]) : [],
+        disabledTools: Array.isArray(raw.disabledTools)
+          ? (raw.disabledTools as string[]).map(normalizeToolName)
+          : [],
       };
     } catch {
       return { disabledSkills: [], disabledTools: [] };
@@ -580,29 +614,86 @@ async function main(): Promise<void> {
     if (!enabled) next.push(name);
     return writeWebState({ ...st, disabledSkills: next });
   };
+  // ---- MCP 管理面（T-120 重做：内置模块卡片 + 用户自定义 server CRUD）----
   const mcpList = () => {
     const st = readWebState();
+    const decorate = (entry: ReturnType<McpHub["snapshot"]>[number]) => ({
+      key: entry.key,
+      kind: entry.kind,
+      title: entry.title,
+      command: entry.command,
+      enabled: entry.enabled,
+      status: entry.status,
+      error: entry.error,
+      tools: entry.tools.map((t) => {
+        const name = normalizeToolName(t.name);
+        return { name, description: t.description, enabled: !st.disabledTools.includes(name) };
+      }),
+    });
+    const snap = mcpHub.snapshot();
     return {
-      connected: mcpManager !== null,
-      tools: mcpToolNames.map((n) => ({
-        name: n,
-        enabled: !st.disabledTools.includes(n),
-      })),
-      builtin: builtinToolNames,
+      modules: snap.filter((s) => s.kind === "builtin").map(decorate),
+      servers: snap.filter((s) => s.kind === "user").map(decorate),
+      builtinTools: builtinToolNames,
     };
   };
+  const knownMcpToolNames = (): string[] =>
+    mcpHub.snapshot().flatMap((s) => s.tools.map((t) => normalizeToolName(t.name)));
   const setToolEnabled = (name: string, enabled: boolean): boolean => {
-    if (!mcpToolNames.includes(name)) return false;
+    const key = normalizeToolName(name);
+    if (!knownMcpToolNames().includes(key)) return false;
     const st = readWebState();
-    const next = st.disabledTools.filter((n) => n !== name);
-    if (!enabled) next.push(name);
+    const next = st.disabledTools.filter((n) => n !== key);
+    if (!enabled) next.push(key);
     return writeWebState({ ...st, disabledTools: next });
   };
-  // 模型思考强度（T-116）：热切换 provider + 持久化 config.json（重启保持）
-  const modelConfigSet = (thinking: string): { ok: boolean } => {
-    const levels = ["off", "low", "medium", "high"];
-    if (!levels.includes(thinking)) return { ok: false };
-    provider.setThinking(thinking as "off" | "low" | "medium" | "high");
+  /** MCP 形态变更后统一收口：对账 hub → 重建工具面（热生效，免侧车重启） */
+  const applyMcpSpecs = async (): Promise<boolean> => {
+    try {
+      await mcpHub.reconcile(mcpSpecs());
+      loop.setTools(allTools());
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const upsertUserServer = (
+    name: string,
+    data: { command?: unknown; args?: unknown; env?: unknown; enabled?: unknown },
+  ): { ok: boolean; error?: string } => {
+    const key = (name ?? "").trim();
+    const command = typeof data.command === "string" ? data.command.trim() : "";
+    if (!key || /[\\/:*?"<>|]/.test(key)) return { ok: false, error: "名称必填且不得含路径分隔符" };
+    if (!command) return { ok: false, error: "command 必填（stdio 启动命令）" };
+    const args = Array.isArray(data.args) ? (data.args as unknown[]).filter((a): a is string => typeof a === "string") : undefined;
+    let env: Record<string, string> | undefined;
+    if (data.env && typeof data.env === "object") {
+      env = {};
+      for (const [k, v] of Object.entries(data.env as Record<string, unknown>)) {
+        if (typeof k === "string" && k && typeof v === "string") env[k] = v;
+      }
+      if (Object.keys(env).length === 0) env = undefined;
+    }
+    const servers = { ...(config.mcp.servers ?? {}) };
+    servers[key] = {
+      command,
+      ...(args && args.length > 0 ? { args } : {}),
+      ...(env ? { env } : {}),
+      enabled: data.enabled !== false,
+    };
+    config.mcp.servers = servers;
+    return { ok: true };
+  };
+  const deleteUserServer = (name: string): { ok: boolean } => {
+    const servers = { ...(config.mcp.servers ?? {}) };
+    if (!servers[name]) return { ok: false };
+    delete servers[name];
+    config.mcp.servers = servers;
+    return { ok: true };
+  };
+  // config.json 持久化（provider/mcp 两节共用；tmp+rename 原子替换，对齐
+  // builtin-overrides 写盘先例）
+  const persistConfig = (): boolean => {
     try {
       const cfgPath = path.join(home, "config.json");
       let raw: Record<string, unknown> = {};
@@ -611,16 +702,126 @@ async function main(): Promise<void> {
       } catch {
         // 无 config.json = 从空开始写
       }
-      const providerCfg = { ...(raw.provider as Record<string, unknown> ?? {}), thinking };
-      writeFileSync(cfgPath, JSON.stringify({ ...raw, provider: providerCfg }, null, 2) + "\n", "utf8");
-      return { ok: true };
+      const next = { ...raw, provider: { ...(config.provider as unknown as Record<string, unknown>) }, mcp: { ...(config.mcp as unknown as Record<string, unknown>) } };
+      const tmp = cfgPath + ".tmp";
+      writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", "utf8");
+      renameSync(tmp, cfgPath);
+      return true;
     } catch {
-      return { ok: false };
+      return false;
     }
   };
-  // 打开文件夹（T-116 技能/MCP 页）：explorer 起独立进程不拖累网关
-  const openDir = (kind: string): { ok: boolean } => {
-    const dir = kind === "skills" ? skillsRootPath : kind === "home" ? home : null;
+  // 模型 API（T-120 智能体设置页唯一编辑口）：读现值 + 热更新 + 持久化
+  const providerGet = () => ({
+    id: config.provider.id,
+    baseURL: provider.getConfig().baseURL,
+    apiKey: provider.getConfig().apiKey,
+    apiKeyEnv: config.provider.apiKeyEnv,
+    model: provider.getConfig().model,
+    thinking: provider.getThinking(),
+    contextTokens: config.provider.contextTokens,
+    presets: Object.values(PROVIDER_PRESETS).map((p) => ({
+      id: p.id, label: p.label, baseURL: p.baseURL, model: p.model,
+    })),
+  });
+  const providerSet = (
+    patch: Record<string, unknown>,
+  ): { ok: boolean; error?: string } => {
+    const id = typeof patch.id === "string" && (PROVIDER_PRESETS[patch.id] || patch.id === "custom") ? patch.id : null;
+    if (!id) return { ok: false, error: "预设 id 非法（deepseek/glm/openai/custom）" };
+    const baseURL = typeof patch.baseURL === "string" ? patch.baseURL.trim() : "";
+    if (!/^https?:\/\/.+/.test(baseURL)) return { ok: false, error: "Base URL 需为 http(s) 地址" };
+    const model = typeof patch.model === "string" ? patch.model.trim() : "";
+    if (!model) return { ok: false, error: "模型名必填" };
+    if (typeof patch.apiKey !== "string") return { ok: false, error: "apiKey 必填（可为空串）" };
+    const contextTokens = Number(patch.contextTokens);
+    if (!Number.isFinite(contextTokens) || contextTokens < 4096 || contextTokens > 10_000_000)
+      return { ok: false, error: "上下文上限需为 4096~10000000 的数值" };
+    const thinking = typeof patch.thinking === "string" && ["off", "low", "medium", "high"].includes(patch.thinking)
+      ? (patch.thinking as "off" | "low" | "medium" | "high")
+      : provider.getThinking();
+    const apiKeyEnv = id === "custom" ? config.provider.apiKeyEnv : PROVIDER_PRESETS[id].apiKeyEnv;
+    // 热应用（进程内重建，下一轮生效，免侧车重启）
+    provider.updateConfig({ baseURL, apiKey: patch.apiKey, model, presetId: id });
+    provider.setThinking(thinking);
+    config.provider.id = id;
+    config.provider.baseURL = baseURL;
+    config.provider.model = model;
+    config.provider.apiKey = patch.apiKey;
+    config.provider.apiKeyEnv = apiKeyEnv;
+    config.provider.contextTokens = contextTokens;
+    config.provider.thinking = thinking;
+    compactor.setContextTokens(contextTokens);
+    const persisted = persistConfig();
+    return persisted ? { ok: true } : { ok: true, error: "已热生效，但 config.json 写盘失败（重启后回旧值）" };
+  };
+  // 测试连接：用表单现值起一次性 provider 发真实最小请求（20s 上限）
+  const providerTest = async (
+    patch: Record<string, unknown>,
+  ): Promise<{ ok: boolean; reply?: string; error?: string }> => {
+    const cur = provider.getConfig();
+    const baseURL = typeof patch.baseURL === "string" && patch.baseURL.trim() ? patch.baseURL.trim() : cur.baseURL;
+    const apiKey = typeof patch.apiKey === "string" ? patch.apiKey : cur.apiKey;
+    const model = typeof patch.model === "string" && patch.model.trim() ? patch.model.trim() : cur.model;
+    const id = typeof patch.id === "string" && (PROVIDER_PRESETS[patch.id] || patch.id === "custom") ? patch.id : cur.presetId || config.provider.id;
+    if (!/^https?:\/\/.+/.test(baseURL)) return { ok: false, error: "Base URL 非法" };
+    if (!apiKey.trim()) return { ok: false, error: "API Key 为空" };
+    if (!model) return { ok: false, error: "模型名为空" };
+    const tester = new OpenAiCompatProvider({ baseURL, apiKey, model, presetId: id, maxRetries: 0 });
+    try {
+      const out = await tester.turn(
+        [{ role: "user", content: "连接测试：只回复两个字「正常」" }],
+        [],
+        undefined,
+        AbortSignal.timeout(20_000),
+      );
+      const text = typeof out.message.content === "string" ? out.message.content : "";
+      return { ok: true, reply: text.trim().slice(0, 80) || "（空回复，端点可达）" };
+    } catch (err) {
+      return { ok: false, error: String(err).slice(0, 300) };
+    }
+  };
+  // 内置模块启停（热生效）
+  const mcpModuleSet = async (id: string, enabled: boolean): Promise<{ ok: boolean }> => {
+    if (!MCP_MODULES.some((m) => m.id === id)) return { ok: false };
+    const builtin = { ...(config.mcp.builtin ?? {}) };
+    if (enabled) delete builtin[id]; // 缺省键 = 启用（配置面保持最小）
+    else builtin[id] = { enabled: false };
+    config.mcp.builtin = builtin;
+    if (!persistConfig()) return { ok: false };
+    return { ok: await applyMcpSpecs() };
+  };
+  // 用户自定义 server 增改（热生效；name 为键）
+  const mcpServerUpsert = async (
+    name: string,
+    data: Record<string, unknown>,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = upsertUserServer(name, data);
+    if (!res.ok) return res;
+    if (!persistConfig()) return { ok: false, error: "config.json 写盘失败" };
+    const applied = await applyMcpSpecs();
+    return applied ? { ok: true } : { ok: false, error: "server 启动失败（配置已保存）" };
+  };
+  const mcpServerDelete = async (name: string): Promise<{ ok: boolean }> => {
+    if (!deleteUserServer(name).ok) return { ok: false };
+    if (!persistConfig()) return { ok: false };
+    return { ok: await applyMcpSpecs() };
+  };
+  // 打开文件夹（T-116 技能页 / T-120 用户自定义 MCP）：explorer 起独立进程
+  const openDir = (kind: string, name?: string): { ok: boolean } => {
+    let dir: string | null = null;
+    if (kind === "skills") dir = skillsRootPath;
+    else if (kind === "home") dir = home;
+    else if (kind === "mcp-user") {
+      const server = name ? config.mcp.servers?.[name] : undefined;
+      if (!server) return { ok: false };
+      // 命令带路径分隔符 → 其所在目录；裸命令名（PATH 上）→ GAH 家目录
+      if (server.command.includes("/") || server.command.includes("\\")) {
+        dir = path.dirname(server.command);
+      } else {
+        dir = home;
+      }
+    }
     if (!dir || !existsSync(dir)) return { ok: false };
     try {
       const child = spawn("explorer.exe", [dir], { detached: true, stdio: "ignore" });
@@ -629,6 +830,15 @@ async function main(): Promise<void> {
     } catch {
       return { ok: false };
     }
+  };
+  // 模型思考强度快捷口（T-116 语义保留）：provider 热切换 + 持久化
+  //（T-120 起落 persistConfig 统一写盘；完整模型 API 编辑走 /provider）
+  const modelConfigSet = (thinking: string): { ok: boolean } => {
+    const levels = ["off", "low", "medium", "high"];
+    if (!levels.includes(thinking)) return { ok: false };
+    provider.setThinking(thinking as "off" | "low" | "medium" | "high");
+    config.provider.thinking = thinking as "off" | "low" | "medium" | "high";
+    return { ok: persistConfig() };
   };
   const gateway = await startGateway({
     port: config.gatewayPort,
@@ -663,6 +873,12 @@ async function main(): Promise<void> {
       toggleSkill: (name, enabled) => ({ ok: setSkillEnabled(name, enabled) }),
       mcpList,
       toggleTool: (name, enabled) => ({ ok: setToolEnabled(name, enabled) }),
+      mcpModuleSet,
+      mcpServerUpsert,
+      mcpServerDelete,
+      providerGet,
+      providerSet,
+      providerTest,
       modelConfigGet: () => ({
         thinking: provider.getThinking(),
         model: config.provider.model,
@@ -733,7 +949,7 @@ async function main(): Promise<void> {
       // 已被并发收口
     }
     runDb.close();
-    void mcpManager?.close().catch(() => {});
+    void mcpHub.stop().catch(() => {});
     void gateway.close().finally(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);

@@ -35,15 +35,22 @@ public:
     quint32 pinHotKeyModifiers() const;
     void setPinHotKey(quint32 vk, quint32 mod);
 
-    // 大模型 API 配置（支持 OpenAI 兼容与 Anthropic 两种接口格式，默认 DeepSeek）
+    // 大模型 API 配置（T-120 起真源 = GAH config.json provider 节——网页
+    // 「智能体设置」唯一编辑口；下列 getter 先读 config.json，空则回落 INI
+    // 旧键（只读遗档）。setter 保留接口签名但不再被 UI 调用，仍写 INI 以免
+    // 破坏既有测试/调用点语义）
     QString apiBaseUrl() const;
     void setApiBaseUrl(const QString &url);
+    // INI 旧键直读（跳过 config.json；一次性迁移用，GahModule 调用）
+    QString apiBaseUrlRaw() const;
 
     QString apiKey() const;
     void setApiKey(const QString &key);
+    QString apiKeyRaw() const;
 
     QString apiModel() const;
     void setApiModel(const QString &model);
+    QString apiModelRaw() const;
 
     // API 接口格式："openai"（OpenAI 兼容 /chat/completions，默认）或
     // "anthropic"（Anthropic /v1/messages）

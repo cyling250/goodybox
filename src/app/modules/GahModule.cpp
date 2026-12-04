@@ -158,19 +158,10 @@ void GahModule::init(AppServices &services)
     m_probeWakePending =
         qEnvironmentVariable("GOODYBOX_PROBE") == QStringLiteral("1");
 
-    // 智能体页设置联动（T-119）：大模型 API 组（key/baseURL/model）变更 →
-    // GAH config.json 重写 + 侧车热重启（env 注入新 key + config 重载）。
-    // 首次调用为初值快照：只在 config.json 与 ini 发散时写盘，不触发重启
-    //（首拉侧车即读新 config）。仅 OpenAI 兼容格式联动（anthropic 非 GAH 协议面）
-    // 首次直接同步（boot 快照+写盘，首拉侧车即读新档）；此后变更走 3s 去抖
-    //——即时保存语义下逐字输入会连发广播，去抖合并后侧车只热重启一次
-    syncProviderConfig();
-    m_cfgSyncDebounce = new QTimer(this);
-    m_cfgSyncDebounce->setSingleShot(true);
-    m_cfgSyncDebounce->setInterval(3000);
-    connect(m_cfgSyncDebounce, &QTimer::timeout, this, [this] { syncProviderConfig(); });
-    connect(&services, &AppServices::settingsChanged, this,
-            [this] { m_cfgSyncDebounce->start(); });
+    // T-120：模型 API 的唯一编辑口移驻网页「智能体设置」（config.json provider
+    // 节为真源，侧车内热生效），本模块退役 T-119 的 INI→config 联动与热重启；
+    // 旧 INI 键在首启做一次性迁移（config 缺 key 而 INI 有 → 迁入）
+    migrateProviderFromIni();
 
     // 设置页双槽（T-108 整页重写）：总开关（开=启看门狗并立即保活一拍；
     // 关=停看门狗并收口侧车——GAH 无手动唤起面，关停即完全停摆）与
@@ -212,6 +203,15 @@ void GahModule::init(AppServices &services)
             QDesktopServices::openUrl(QUrl(m_gatewayUrl));
         }
     };
+    // 网页栏目直达（T-120：原生设置「智能体设置」跳转卡 → 网页智能体设置页）
+    services.gahOpenView = [this](const QString &view) {
+        m_pendingView = view;
+        ensureGah();
+        if (!m_gatewayUrl.isEmpty()) {
+            openGatewayView(m_pendingView);
+            m_pendingView.clear();
+        }
+    };
 
     // 保活看门狗（照 DshModule T-089 批注沿袭）：init 只装配（红线 6），
     // 3s 后首拍拉起，60s 周期断活补拉。回调=进程快照毫秒级
@@ -241,41 +241,36 @@ void GahModule::shutdown()
 // 设置页双槽防悬垂。退出路径与总开关关停共用；**/T 杀进程树**——node 的
 // 子进程 mcp_server 随树收口（架构核对 2026-12-02：QProcess::kill 只杀
 // node 本体，mcp_server 会成孤儿）。退出后无看门狗，不会有机制复活 GAH
-// 智能体页设置联动（T-119）：translate 组（key/baseURL/model）→ GAH
-// config.json provider 节（id 按 baseURL 逐商映射；thinking/contextTokens
-// 保留既有档），发散才写盘；侧车在跑且三元组有变 → 热重启（env 新 key +
-// config 重载）。修复：换 GLM key 后侧车仍持旧 env 打 deepseek 端点 → 401
-void GahModule::syncProviderConfig()
+// INI 旧 API 键一次性迁移（T-120）：模型 API 编辑口移驻网页后，config.json
+// provider 节成为唯一真源。仅当 config 缺 apiKey 且 INI translate/apiKey 有值
+// 时迁入（key/baseURL/model + id 按 baseURL 逐商映射 + apiKeyEnv/contextTokens
+// 兜底）——老用户升级首启自动搬家，之后 INI 键成只读遗档不再写
+void GahModule::migrateProviderFromIni()
 {
-    if (!m_services || m_shuttingDown)
-        return;
-    Settings &st = Settings::instance();
-    const QString key = st.apiKey();
-    const QString url = st.apiBaseUrl();
-    const QString model = st.apiModel();
-    // 初值快照口径：首次调用只记不判（boot 时 config.json 若与 ini 发散，
-    // 由下方写盘收敛，首拉侧车即读新档——不算「变更」）
-    const bool bootSnapshot = m_appliedKey.isEmpty() && m_appliedUrl.isEmpty()
-                              && m_appliedModel.isEmpty();
-    const bool changed = !bootSnapshot &&
-                         (key != m_appliedKey || url != m_appliedUrl || model != m_appliedModel);
-    if (st.apiFormat() != QStringLiteral("openai")) {
-        m_appliedKey = key;
-        m_appliedUrl = url;
-        m_appliedModel = model;
-        return; // anthropic 非 GAH 协议面：保留既有 config.json 不动
-    }
     const QString cfgPath = Paths::gahHome() + QStringLiteral("/config.json");
-    const QJsonObject existing = QJsonDocument::fromJson(
-                                     [&] {
-                                         QFile f(cfgPath);
-                                         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-                                     }())
-                                     .object();
-    const QJsonObject oldProvider = existing.value(QStringLiteral("provider")).toObject();
+    QJsonObject root;
+    {
+        QFile f(cfgPath);
+        if (f.open(QIODevice::ReadOnly))
+            root = QJsonDocument::fromJson(f.readAll()).object();
+    }
+    QJsonObject provider = root.value(QStringLiteral("provider")).toObject();
+    if (!provider.value(QStringLiteral("apiKey")).toString().isEmpty())
+        return; // 已有新档（网页已配置/已迁移）——绝不清用户的网页配置
 
-    // id 按 baseURL 逐商映射（思考强度 mapping 依赖 preset id）
-    QString id = oldProvider.value(QStringLiteral("id")).toString(QStringLiteral("deepseek"));
+    Settings &st = Settings::instance();
+    const QString key = st.apiKeyRaw();
+    if (key.isEmpty())
+        return; // INI 也没有：全新安装，网页里现配
+    QString url = st.apiBaseUrlRaw();
+    QString model = st.apiModelRaw();
+    if (url.isEmpty())
+        url = QStringLiteral("https://api.deepseek.com/v1");
+    if (model.isEmpty())
+        model = QStringLiteral("deepseek-chat");
+
+    // id 按 baseURL 逐商映射（与网页 providerSet / T-119 同规则）
+    QString id = provider.value(QStringLiteral("id")).toString(QStringLiteral("deepseek"));
     const QString host = url.toLower();
     if (host.contains(QStringLiteral("bigmodel")))
         id = QStringLiteral("glm");
@@ -284,53 +279,35 @@ void GahModule::syncProviderConfig()
     else if (host.contains(QStringLiteral("openai.com")))
         id = QStringLiteral("openai");
 
-    QJsonObject provider = oldProvider; // thinking/contextTokens/apiKeyEnv 保留
     provider[QStringLiteral("id")] = id;
     provider[QStringLiteral("baseURL")] = url;
     provider[QStringLiteral("model")] = model;
-    provider[QStringLiteral("apiKeyEnv")] =
-        oldProvider.value(QStringLiteral("apiKeyEnv")).toString(QStringLiteral("DEEPSEEK_API_KEY"));
+    provider[QStringLiteral("apiKey")] = key;
+    if (provider.value(QStringLiteral("apiKeyEnv")).toString().isEmpty())
+        provider[QStringLiteral("apiKeyEnv")] = QStringLiteral("DEEPSEEK_API_KEY");
     if (provider.value(QStringLiteral("contextTokens")).toDouble(0) <= 0)
         provider[QStringLiteral("contextTokens")] = 131072;
-
-    const bool diverged = oldProvider.value(QStringLiteral("baseURL")).toString() != url ||
-                          oldProvider.value(QStringLiteral("model")).toString() != model ||
-                          oldProvider.value(QStringLiteral("id")).toString() != id;
-    QJsonObject root = existing;
     root[QStringLiteral("provider")] = provider;
-    const QByteArray body = QJsonDocument(root).toJson(QJsonDocument::Indented);
     QDir().mkpath(Paths::gahHome());
     QSaveFile f(cfgPath);
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(body);
-        if (!f.commit())
-            return; // 写盘失败不动侧车（旧档仍可用）
-    } else {
-        return;
+        f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+        if (f.commit())
+            qInfo("GahModule: INI 旧 API 键已迁入 GAH config.json（网页智能体设置为唯一编辑口）");
     }
-
-    if (!bootSnapshot && changed && diverged && m_gah &&
-        m_gah->state() == QProcess::Running)
-        hotRestartSidecar(); // 热重启：env 新 key + config.json 重载
-    m_appliedKey = key;
-    m_appliedUrl = url;
-    m_appliedModel = model;
 }
 
-// 热重启（T-119）：与 shutdownSidecar 的差异 = 不撤设置页双槽（联动继续
-// 在线）；杀树口径一致（mcp_server 随树收口）
-void GahModule::hotRestartSidecar()
+// 网页栏目直达（T-120）：网关 URL 追加 &view=<栏目>（index.html 按 query
+// 参数切视图）；URL 未就绪时由捕获回调补开（m_pendingView）
+void GahModule::openGatewayView(const QString &view)
 {
-    qInfo("GahModule: 智能体页设置变更 → 侧车热重启（新 key/模型生效）");
-    if (m_gah && m_gah->state() != QProcess::NotRunning) {
-        const qint64 pid = m_gah->processId();
-        m_gah->kill();
-        m_gah->waitForFinished(3000);
-        QProcess::execute(QStringLiteral("taskkill"),
-                          {QStringLiteral("/PID"), QString::number(pid),
-                           QStringLiteral("/T"), QStringLiteral("/F")});
-    }
-    ensureGah();
+    if (m_gatewayUrl.isEmpty())
+        return;
+    QUrl url(m_gatewayUrl);
+    QUrlQuery query(url);
+    query.addQueryItem(QStringLiteral("view"), view);
+    url.setQuery(query);
+    QDesktopServices::openUrl(url);
 }
 
 void GahModule::shutdownSidecar()
@@ -340,6 +317,7 @@ void GahModule::shutdownSidecar()
         m_services->gahEngineStatus = nullptr;
         m_services->gahGatewayUrl = nullptr;
         m_services->gahOpenChat = nullptr;
+        m_services->gahOpenView = nullptr;
     }
     if (m_gah && m_gah->state() != QProcess::NotRunning) {
         const qint64 pid = m_gah->processId();
@@ -414,6 +392,10 @@ void GahModule::ensureGah()
                 m_openWhenReady = false;
                 QDesktopServices::openUrl(QUrl(m_gatewayUrl));
             }
+            if (!m_pendingView.isEmpty()) {
+                openGatewayView(m_pendingView);
+                m_pendingView.clear();
+            }
             if (m_probeWakePending) {
                 m_probeWakePending = false;
                 sendProbeWake();
@@ -428,12 +410,12 @@ void GahModule::ensureGah()
     m_gah->setWorkingDirectory(root);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GAH_HOME"), Paths::gahHome());
-    // MCP 域工具桥：goodybox_mcp_server.exe 与本 exe 同目录（打包位与开发
-    // 树口径一致——build/Release 含该产物）；GAH 侧三级解析的权威来源
-    const QString mcpServer = QCoreApplication::applicationDirPath()
-                              + QStringLiteral("/goodybox_mcp_server.exe");
-    if (QFileInfo::exists(mcpServer))
-        env.insert(QStringLiteral("GAH_MCP_SERVER"), mcpServer);
+    // MCP 域工具桥（T-120 域拆分）：goodybox_mcp_<模块>.exe 系列与本 exe
+    // 同目录（打包位与开发树口径一致——build/Release 含全部产物）；GAH 侧
+    // 按 GAH_MCP_DIR 逐模块解析权威来源
+    const QString mcpDir = QCoreApplication::applicationDirPath();
+    if (QFileInfo::exists(mcpDir + QStringLiteral("/goodybox_mcp_calendar.exe")))
+        env.insert(QStringLiteral("GAH_MCP_DIR"), mcpDir);
     // 内置间隔覆盖文件路径（T-109 批3：自动化任务页写、AgentInboxModule 读，
     // 跨进程文件协议对齐 ExternalSyncWatcher dirty 先例）
     env.insert(QStringLiteral("GAH_OVERRIDES_FILE"),

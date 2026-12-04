@@ -17,16 +17,19 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include <QSet>
 #include "core/agentharness/AgentHarness.h"
 #include "core/annotation/AnnotationCanvas.h"
 #include "core/calendar/CalendarLayout.h"
 #include "core/box/BoxLayout.h"
 #include "core/box/BoxCatalog.h"
 #include "mcpserver/McpTools.h"
+#include "mcpserver/McpModules.h"
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTheme.h"
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/ChineseCalendar.h"
+#include "core/calendar/TodoProposal.h"
 #include "core/calendar/TodoScheduler.h"
 #include "core/annotation/AnnotationItem.h"
 #include "core/annotation/AnnotationPainter.h"
@@ -820,10 +823,12 @@ private slots:
         s.setSelectionTranslateHotKey(0, 0x0002);
         QCOMPARE(s.selectionTranslateHotKeyVk(), quint32(0x54));
 
-        // 持久化：同路径重新打开读到已保存值
+        // 持久化：同路径重新打开读到已保存值（T-120 起 apiBaseUrl() 优先读
+        // GAH config.json provider 节，会遮住注入实例的 INI 往返——INI 语义
+        // 改用 Raw 口径断言；apiBaseUrl() 的 config 优先由智能体设置链路消费）
         s.setApiBaseUrl(QStringLiteral("https://example.com/v1"));
         Settings s2(dir.filePath("test.ini"));
-        QCOMPARE(s2.apiBaseUrl(), QStringLiteral("https://example.com/v1"));
+        QCOMPARE(s2.apiBaseUrlRaw(), QStringLiteral("https://example.com/v1"));
     }
 
     void settings_hotkey_modifiers_validated()
@@ -2101,12 +2106,31 @@ private slots:
 
     void mcp_domain_todo_tools()
     {
-        // 数据目录重定向到临时目录，绝不写真实用户数据
+        // 数据目录重定向到临时目录，绝不写真实用户数据。T-122 提案制：
+        // add/complete/edit/delete 生成提案文件（dataRoot/todo-proposals），
+        // 裁决（applyTodoProposal）后才落盘；add 落盘强制 ai=true。
         QTemporaryDir dataDir;
         QVERIFY(dataDir.isValid());
         CalendarSettings::setDataDirOverride(dataDir.path());
+        const QString propDir = dataDir.path() + QStringLiteral("/todo-proposals");
         McpToolResult r;
         const QString day = QStringLiteral("2026-11-30");
+        // 提案裁决 helper：取最新提案 apply 进 store（模拟用户点「认可」）
+        // lambda 体内禁用 QVERIFY/QCOMPARE（宏展开含 void return，与返回值
+        // 类型冲突）；失败经由调用点的 action 断言与后续数据断言暴露
+        const auto approveLatest = [&](const QString &expectAction) -> goodybox::TodoProposal {
+            const QVector<goodybox::TodoProposal> ps =
+                goodybox::readTodoProposals(propDir);
+            goodybox::TodoProposal p =
+                ps.isEmpty() ? goodybox::TodoProposal{} : ps.last();
+            CalendarTaskStore store = CalendarTaskStore::load();
+            QString note;
+            if (!goodybox::applyTodoProposal(store, p, &note))
+                qWarning("domain_tests: apply 失败：%s", qUtf8Printable(note));
+            store.save();
+            goodybox::removeTodoProposal(propDir, p.id);
+            return p;
+        };
         // 参数校验：缺参 / 坏时间 / 坏日期 / id+match 均缺
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_add"), QJsonObject{}, &r));
@@ -2120,66 +2144,115 @@ private slots:
                 QStringLiteral("goodybox_todo_complete"),
                 QJsonObject{{"date", day}}, &r));
         QVERIFY(r.isError);
-        // add：带时间与提前量 → 返回 8 位 id
-        QString todoId;
+        // add：带时间与提前量 → 返回提案 id（不落盘，等裁决）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"text", QStringLiteral("写周报")},
-                            {"time", QStringLiteral("10:00")}, {"remind_minutes", 10}}, &r));
+                            {"time", QStringLiteral("10:00")}, {"remind_minutes", 10},
+                            {"reason", QStringLiteral("活动记录显示用户说要写周报")}}, &r));
         QVERIFY(!r.isError);
-        todoId = r.payload.value(QStringLiteral("id")).toString();
-        QCOMPARE(todoId.size(), 8);
+        QCOMPARE(r.payload.value(QStringLiteral("proposal_id")).toString().size(), 8);
+        {
+            // 落盘前 store 无条目（提案制语义）
+            CalendarSettings::setDataDirOverride(dataDir.path());
+            const CalendarTaskStore store = CalendarTaskStore::load();
+            const QDate d = QDate::fromString(day, QStringLiteral("yyyy-MM-dd"));
+            QVERIFY(store.get(d).isEmpty());
+        }
+        const goodybox::TodoProposal addP = approveLatest(QStringLiteral("add"));
+        QCOMPARE(addP.remindMinutes, 10);
+        QCOMPARE(addP.time, QStringLiteral("10:00"));
+        // apply 后：条目在档且 ai=true（MCP 来源即 AI）
+        {
+            const CalendarTaskStore store = CalendarTaskStore::load();
+            const QDate d = QDate::fromString(day, QStringLiteral("yyyy-MM-dd"));
+            QCOMPARE(store.get(d).size(), 1);
+            QVERIFY(store.get(d).at(0).ai);
+            const QString todoId = store.get(d).at(0).id;
+            QCOMPARE(todoId.size(), 8);
+        }
         // add：全天代办（无时间）也可入
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_add"),
-                QJsonObject{{"date", day}, {"text", QStringLiteral("买水果")}}, &r));
+                QJsonObject{{"date", day}, {"text", QStringLiteral("买水果")},
+                            {"reason", QStringLiteral("记录显示要买水果")}}, &r));
         QVERIFY(!r.isError);
-        // list：两条俱全，字段齐
+        approveLatest(QStringLiteral("add"));
+        // list：两条俱全，字段齐（含 ai 输出）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
         QVERIFY(!r.isError);
+        QString todoId;
         {
             const QJsonArray items = r.payload.value(QStringLiteral("days"))
                                          .toObject().value(day).toArray();
             QCOMPARE(items.size(), 2);
-            QCOMPARE(items.at(0).toObject().value(QStringLiteral("id")).toString(), todoId);
+            todoId = items.at(0).toObject().value(QStringLiteral("id")).toString();
             QCOMPARE(items.at(0).toObject().value(QStringLiteral("remind_minutes")).toDouble(), 10.0);
             QCOMPARE(items.at(0).toObject().value(QStringLiteral("time")).toString(),
                     QStringLiteral("10:00"));
+            QCOMPARE(items.at(0).toObject().value(QStringLiteral("ai")).toBool(), true);
         }
-        // complete by id → done=true；再 complete 用 match 取消完成
+        // complete by id → 提案 → apply → done=true；再 complete 用 match 取消完成
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_complete"),
-                QJsonObject{{"date", day}, {"id", todoId}}, &r));
+                QJsonObject{{"date", day}, {"id", todoId},
+                            {"reason", QStringLiteral("记录显示周报已发")}}, &r));
         QVERIFY(!r.isError);
+        {
+            const goodybox::TodoProposal p = approveLatest(QStringLiteral("complete"));
+            QVERIFY(p.done);
+            QCOMPARE(p.beforeTitle, QStringLiteral("写周报")); // 快照供对话框展示
+        }
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_complete"),
                 QJsonObject{{"date", day}, {"match", QStringLiteral("周报")},
-                            {"done", false}}, &r));
+                            {"done", false},
+                            {"reason", QStringLiteral("发现周报还没发")}}, &r));
         QVERIFY(!r.isError);
+        approveLatest(QStringLiteral("complete"));
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
         QCOMPARE(r.payload.value(QStringLiteral("days")).toObject().value(day)
                      .toArray().at(0).toObject().value(QStringLiteral("done")).toBool(), false);
-        // edit：改时间（10:00 → 14:00）后条目回传
+        // edit：改时间（10:00 → 14:00）提案 → apply 生效
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_edit"),
                 QJsonObject{{"date", day}, {"id", todoId},
-                            {"time", QStringLiteral("14:00")}}, &r));
+                            {"time", QStringLiteral("14:00")},
+                            {"reason", QStringLiteral("改约到下午")}}, &r));
         QVERIFY(!r.isError);
-        QCOMPARE(r.payload.value(QStringLiteral("todo")).toObject()
-                     .value(QStringLiteral("time")).toString(), QStringLiteral("14:00"));
-        // delete by match
+        {
+            const goodybox::TodoProposal p = approveLatest(QStringLiteral("edit"));
+            QVERIFY(p.hasTime);
+            QCOMPARE(p.newTime, QStringLiteral("14:00"));
+        }
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QCOMPARE(r.payload.value(QStringLiteral("days")).toObject().value(day)
+                     .toArray().at(0).toObject().value(QStringLiteral("time")).toString(),
+                QStringLiteral("14:00"));
+        // delete by match → 提案 → apply 删除
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_delete"),
-                QJsonObject{{"date", day}, {"match", QStringLiteral("水果")}}, &r));
+                QJsonObject{{"date", day}, {"match", QStringLiteral("水果")},
+                            {"reason", QStringLiteral("已完成并已清理")}}, &r));
         QVERIFY(!r.isError);
+        approveLatest(QStringLiteral("delete"));
         // 定点操作打不到的条目 → 明确报错（不静默成功）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_delete"),
-                QJsonObject{{"date", day}, {"id", QStringLiteral("zzzzzzzz")}}, &r));
+                QJsonObject{{"date", day}, {"id", QStringLiteral("zzzzzzzz")}},
+                &r));
+        QVERIFY(r.isError);
+        // reason 缺失 → isError（reason 展示给用户裁决，必填）
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("无原因")},
+                            {"reason", QString()}}, &r));
         QVERIFY(r.isError);
         // settings 透传：全局默认提前量读写（0..720 钳制）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
@@ -2200,29 +2273,134 @@ private slots:
         CalendarSettings::setDataDirOverride(QString());
     }
 
-    void mcp_domain_todo_card_fields()
+    void mcp_todo_proposal_ai_invisible()
     {
-        // T-095：todo_add/edit 的 title/desc 增参与 todo_list 回显；旧调用方
-        // （仅 text）不变
+        // T-122：ai 条目在调度/往返层面的口径——①TodoScheduler 不产生提醒；
+        // ②提案 JSON 往返字段无损；③超期提案自动作废。
         QTemporaryDir dataDir;
         QVERIFY(dataDir.isValid());
         CalendarSettings::setDataDirOverride(dataDir.path());
+        const QString propDir = dataDir.path() + QStringLiteral("/todo-proposals");
+        // ① 调度跳过 ai 条目
+        {
+            CalendarTaskStore store;
+            CalendarTaskItem human;
+            human.text = QStringLiteral("人工待办");
+            human.time = QStringLiteral("09:00");
+            CalendarTaskItem ai;
+            ai.text = QStringLiteral("AI 待办");
+            ai.time = QStringLiteral("09:00");
+            ai.ai = true;
+            const QDate d = QDate::currentDate();
+            store.set(d, {human, ai});
+            const QDateTime now(d, QTime(9, 0, 30)); // 两件的默认提醒均已到点
+            const QVector<TodoDue> due =
+                TodoScheduler::dueTodos(store, now, 15);
+            QCOMPARE(due.size(), 1); // 只剩人工条目（ai 不弹提醒）
+            QCOMPARE(due.at(0).text, QStringLiteral("人工待办"));
+        }
+        // ② 提案 JSON 往返：字段无损
+        {
+            goodybox::TodoProposal p;
+            p.id = QStringLiteral("abcd1234");
+            p.tsMs = QDateTime::currentMSecsSinceEpoch();
+            p.action = QStringLiteral("edit");
+            p.date = QDate(2026, 12, 5);
+            p.reason = QStringLiteral("改约");
+            p.targetId = QStringLiteral("tgt0001");
+            p.done = false;
+            p.hasTitle = true;
+            p.newTitle = QStringLiteral("新标题");
+            p.hasTime = true;
+            p.newTime = QStringLiteral("15:30");
+            p.beforeTitle = QStringLiteral("旧标题");
+            p.beforeText = QStringLiteral("旧标题");
+            p.beforeDone = false;
+            QVERIFY(goodybox::writeTodoProposal(propDir, p));
+            const QVector<goodybox::TodoProposal> ps =
+                goodybox::readTodoProposals(propDir);
+            QCOMPARE(ps.size(), 1);
+            QCOMPARE(ps.at(0).id, p.id);
+            QCOMPARE(ps.at(0).action, p.action);
+            QCOMPARE(ps.at(0).reason, p.reason);
+            QCOMPARE(ps.at(0).targetId, p.targetId);
+            QVERIFY(ps.at(0).hasTitle);
+            QCOMPARE(ps.at(0).newTitle, p.newTitle);
+            QVERIFY(ps.at(0).hasTime);
+            QCOMPARE(ps.at(0).newTime, p.newTime);
+            QCOMPARE(ps.at(0).beforeTitle, p.beforeTitle);
+            QCOMPARE(ps.at(0).beforeDone, false);
+            goodybox::removeTodoProposal(propDir, p.id);
+        }
+        // ③ 超期自动作废（expireMs 边界；过期读取即删——先宽后窄断言）
+        {
+            goodybox::TodoProposal old = goodybox::TodoProposal::fromJson(
+                QJsonObject{{"id", QStringLiteral("old00001")},
+                            {"tsMs", double(QDateTime::currentMSecsSinceEpoch()
+                                            - 3 * 3600 * 1000)},
+                            {"action", QStringLiteral("add")},
+                            {"date", QStringLiteral("2026-12-06")},
+                            {"reason", QStringLiteral("旧提案")}});
+            QVERIFY(goodybox::writeTodoProposal(propDir, old));
+            QVERIFY(goodybox::readTodoProposals(propDir, 4 * 3600 * 1000).size() == 1);
+            QVERIFY(goodybox::readTodoProposals(propDir, 2 * 3600 * 1000).isEmpty());
+        }
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
+    void mcp_domain_todo_card_fields()
+    {
+        // T-095：todo_add/edit 的 title/desc 增参与 todo_list 回显；旧调用方
+        // （仅 text）不变。T-122 提案制：add/edit 经提案→裁决（认可）落盘。
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        const QString propDir = dataDir.path() + QStringLiteral("/todo-proposals");
+        const auto approveLatest = [&] {
+            const QVector<goodybox::TodoProposal> ps =
+                goodybox::readTodoProposals(propDir);
+            if (ps.isEmpty())
+                return; // 调用点后续数据断言会暴露（此处不能展开 QVERIFY）
+            const goodybox::TodoProposal p = ps.last();
+            CalendarTaskStore store = CalendarTaskStore::load();
+            QString note;
+            if (!goodybox::applyTodoProposal(store, p, &note))
+                qWarning("domain_tests: apply 失败：%s", qUtf8Printable(note));
+            store.save();
+            goodybox::removeTodoProposal(propDir, p.id);
+        };
         McpToolResult r;
         const QString day = QStringLiteral("2026-12-01");
-        // add：title+desc → text/title 同值、desc 入库
+        // add：title+desc → text/title 同值、desc 入库（提案 → 认可）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_add"),
                 QJsonObject{{"date", day}, {"title", QStringLiteral("写周报")},
-                            {"desc", QStringLiteral("汇总本周进展，重点写阻塞项")}}, &r));
+                            {"desc", QStringLiteral("汇总本周进展，重点写阻塞项")},
+                            {"reason", QStringLiteral("周例会要求")}}, &r));
         QVERIFY(!r.isError);
-        const QString todoId = r.payload.value(QStringLiteral("id")).toString();
-        QCOMPARE(todoId.size(), 8);
+        approveLatest();
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QString todoId;
+        {
+            const QJsonArray days = r.payload.value(QStringLiteral("days")).toObject()
+                                        .value(day).toArray();
+            QCOMPARE(days.size(), 1);
+            todoId = days.at(0).toObject().value(QStringLiteral("id")).toString();
+            QCOMPARE(days.at(0).toObject().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("写周报"));
+            QVERIFY(days.at(0).toObject().value(QStringLiteral("desc")).toString()
+                        .contains(QStringLiteral("阻塞项")));
+        }
         // add 兼容：仅 text（旧调用方）→ title/text 同值写入（新条目统一
         // 有 title；displayTitle 回退只服务旧磁盘档案，见存储槽）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_add"),
-                QJsonObject{{"date", day}, {"text", QStringLiteral("旧口径条目")}}, &r));
+                QJsonObject{{"date", day}, {"text", QStringLiteral("旧口径条目")},
+                            {"reason", QStringLiteral("记录提到")}}, &r));
         QVERIFY(!r.isError);
+        approveLatest();
         // list 回显 title/desc
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_list"),
@@ -2239,16 +2417,20 @@ private slots:
                  QStringLiteral("旧口径条目"));
         QCOMPARE(days.at(1).toObject().value(QStringLiteral("text")).toString(),
                  QStringLiteral("旧口径条目"));
-        // edit：title 与 text 同值刷新；desc 传空串 = 清除
+        // edit：title 与 text 同值刷新；desc 传空串 = 清除（各自提案 → 认可）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_edit"),
                 QJsonObject{{"date", day}, {"id", todoId},
-                            {"title", QStringLiteral("周报定稿")}}, &r));
+                            {"title", QStringLiteral("周报定稿")},
+                            {"reason", QStringLiteral("已定稿")}}, &r));
         QVERIFY(!r.isError);
+        approveLatest();
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_edit"),
-                QJsonObject{{"date", day}, {"id", todoId}, {"desc", QString()}}, &r));
+                QJsonObject{{"date", day}, {"id", todoId}, {"desc", QString()},
+                            {"reason", QStringLiteral("简化")}}, &r));
         QVERIFY(!r.isError);
+        approveLatest();
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_list"),
                 QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
@@ -2260,12 +2442,13 @@ private slots:
         // add 校验：title/text 均缺 → 明确报错
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_add"),
-                QJsonObject{{"date", day}}, &r));
+                QJsonObject{{"date", day}, {"reason", QStringLiteral("x")}}, &r));
         QVERIFY(r.isError);
         // edit 校验：title 显式传空 → 报错（清标题没有语义）
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_todo_edit"),
-                QJsonObject{{"date", day}, {"id", todoId}, {"title", QString()}}, &r));
+                QJsonObject{{"date", day}, {"id", todoId}, {"title", QString()},
+                            {"reason", QStringLiteral("x")}}, &r));
         QVERIFY(r.isError);
         CalendarSettings::setDataDirOverride(QString());
     }
@@ -2618,6 +2801,93 @@ private slots:
                 QStringLiteral("goodybox_nonexistent_tool"), QJsonObject{}, &r));
         QVERIFY(r.payload.isEmpty());
         QVERIFY(!r.isError);
+    }
+
+    // ---- T-120 域拆分：模块目录 / 分模块工具面 / 旧名别名 ----
+    void mcp_module_split_catalog()
+    {
+        // 模块目录：9 个、id 唯一、exe 名一致
+        const auto &specs = goodybox::mcpModuleSpecs();
+        QCOMPARE(specs.size(), 9);
+        QSet<QString> ids;
+        for (const auto &s : specs) {
+            const QString id = QString::fromLatin1(s.id);
+            QVERIFY(!ids.contains(id));
+            ids.insert(id);
+            QCOMPARE(QString::fromLatin1(s.exeName),
+                     QStringLiteral("goodybox_mcp_%1.exe").arg(id));
+            QVERIFY(goodybox::mcpModuleSpec(id) != nullptr);
+            QVERIFY(goodybox::mcpModuleSpec(id)->id == s.id);
+        }
+        QVERIFY(goodybox::mcpModuleSpec(QStringLiteral("nope")) == nullptr);
+
+        // 全集（无过滤口径）= 31 件，且与九模块过滤结果的不重复并集全等——
+        // 每件核心/域工具都恰属一个模块（拆分不丢工具）
+        const QJsonArray allCore = goodybox::mcpToolDescriptors();
+        const QJsonArray allDomain = goodybox::domainToolDescriptors();
+        QCOMPARE(allCore.size() + allDomain.size(), 31);
+        QSet<QString> allNames;
+        for (const QJsonValue &v : allCore)
+            allNames.insert(v.toObject().value(QStringLiteral("name")).toString());
+        for (const QJsonValue &v : allDomain)
+            allNames.insert(v.toObject().value(QStringLiteral("name")).toString());
+        QCOMPARE(allNames.size(), 31);
+        QSet<QString> unionNames;
+        for (const QString &id : ids) {
+            QSet<QString> perModule;
+            for (const QJsonValue &v : goodybox::mcpToolDescriptors(id))
+                perModule.insert(v.toObject().value(QStringLiteral("name")).toString());
+            for (const QJsonValue &v : goodybox::domainToolDescriptors(id))
+                perModule.insert(v.toObject().value(QStringLiteral("name")).toString());
+            QVERIFY2(!perModule.isEmpty(), qUtf8Printable(QStringLiteral("模块 %1 工具面为空").arg(id)));
+            for (const QString &n : perModule)
+                QVERIFY2(!unionNames.contains(n),
+                         qUtf8Printable(QStringLiteral("%1 同时属于两个模块").arg(n)));
+            unionNames.unite(perModule);
+        }
+        QCOMPARE(unionNames, allNames);
+
+        // 改名与别名（5 件）：新名在全集、旧名不在；mcpNormalizeToolName 一一归一
+        const QStringList renamed = {
+            QStringLiteral("goodybox_capture_ocr_image"),
+            QStringLiteral("goodybox_digest_write_daily"),
+            QStringLiteral("goodybox_digest_read_daily"),
+            QStringLiteral("goodybox_digest_write_monthly"),
+            QStringLiteral("goodybox_digest_read_monthly"),
+        };
+        for (const QString &n : renamed)
+            QVERIFY2(allNames.contains(n), qUtf8Printable(QStringLiteral("缺改名工具 %1").arg(n)));
+        const QStringList legacy = {
+            QStringLiteral("goodybox_ocr_image"),
+            QStringLiteral("goodybox_write_daily_digest"),
+            QStringLiteral("goodybox_read_daily_digest"),
+            QStringLiteral("goodybox_write_monthly_digest"),
+            QStringLiteral("goodybox_read_monthly_digest"),
+        };
+        for (const QString &old : legacy) {
+            QVERIFY2(!allNames.contains(old), qUtf8Printable(QStringLiteral("旧名 %1 不应再暴露").arg(old)));
+            const QString normalized = goodybox::mcpNormalizeToolName(old);
+            QVERIFY2(allNames.contains(normalized),
+                     qUtf8Printable(QStringLiteral("别名 %1 → %2 落空").arg(old, normalized)));
+        }
+        QCOMPARE(goodybox::mcpNormalizeToolName(QStringLiteral("goodybox_todo_list")),
+                 QStringLiteral("goodybox_todo_list")); // 未改名原样返回
+
+        // 抽查两个模块的工具面（capture=4 件含 OCR 改名；calendar=5 件全保留旧名）
+        QSet<QString> capture;
+        for (const QJsonValue &v : goodybox::mcpToolDescriptors(QStringLiteral("capture")))
+            capture.insert(v.toObject().value(QStringLiteral("name")).toString());
+        for (const QJsonValue &v : goodybox::domainToolDescriptors(QStringLiteral("capture")))
+            capture.insert(v.toObject().value(QStringLiteral("name")).toString());
+        QCOMPARE(capture.size(), 4);
+        QVERIFY(capture.contains(QStringLiteral("goodybox_capture_screenshot")));
+        QVERIFY(capture.contains(QStringLiteral("goodybox_capture_ocr_image")));
+        QSet<QString> calendar;
+        for (const QJsonValue &v : goodybox::domainToolDescriptors(QStringLiteral("calendar")))
+            calendar.insert(v.toObject().value(QStringLiteral("name")).toString());
+        QCOMPARE(calendar.size(), 5);
+        QVERIFY(calendar.contains(QStringLiteral("goodybox_calendar_tasks_get")));
+        QVERIFY(calendar.contains(QStringLiteral("goodybox_calendar_settings_set")));
     }
 
     void output_default_png_name()

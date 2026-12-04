@@ -47,15 +47,28 @@ export interface GatewayHandlers {
   skillContent(name: string): { content: string };
   /** 技能逐项开关（关=不注入提示词装配） */
   toggleSkill(name: string, enabled: boolean): { ok: boolean };
-  /** MCP 工具清单（T-115：含逐项启用状态与内置工具名） */
+  /** MCP 清单（T-120 重做：modules=内置模块卡片 / servers=用户自定义） */
   mcpList(): Record<string, unknown>;
   /** MCP 工具逐项开关（关=不进模型工具面） */
   toggleTool(name: string, enabled: boolean): { ok: boolean };
-  /** 模型思考强度（T-116：读/热切换+持久化 config.json） */
+  /** 内置模块启停（T-120：热生效 + 持久化 config.mcp.builtin） */
+  mcpModuleSet(id: string, enabled: boolean): Promise<{ ok: boolean }>;
+  /** 用户自定义 server 增改（T-120：name 为键，热生效） */
+  mcpServerUpsert(
+    name: string,
+    data: Record<string, unknown>,
+  ): Promise<{ ok: boolean; error?: string }>;
+  /** 用户自定义 server 删除（T-120：热收口连接） */
+  mcpServerDelete(name: string): Promise<{ ok: boolean }>;
+  /** 模型 API（T-120 智能体设置页唯一编辑口：读/热更新+持久化/测试连接） */
+  providerGet(): Record<string, unknown>;
+  providerSet(patch: Record<string, unknown>): { ok: boolean; error?: string };
+  providerTest(patch: Record<string, unknown>): Promise<{ ok: boolean; reply?: string; error?: string }>;
+  /** 模型思考强度（T-116：读/热切换+持久化 config.json；T-120 起为 provider 快捷口） */
   modelConfigGet(): Record<string, unknown>;
   modelConfigSet(thinking: string): { ok: boolean };
-  /** 打开文件夹（T-116：skills=技能根目录 / home=GAH 家目录） */
-  openDir(kind: string): { ok: boolean };
+  /** 打开文件夹（skills=技能根目录 / home=GAH 家目录 / mcp-user=自定义 server 所在目录） */
+  openDir(kind: string, name?: string): { ok: boolean };
   /** 个性化提示词（双层：persona 固定层只读 + AGENTS.md 个性化层可写，32KB 上限同装配口径） */
   promptGet(): Record<string, unknown>;
   promptSave(text: string): { saved: boolean; bytes: number };
@@ -258,6 +271,82 @@ export async function startGateway(opts: {
       })();
       return;
     }
+    // ---- MCP 管理面（T-120）：内置模块启停 + 用户自定义 server CRUD ----
+    if (route === "POST /mcp/module") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { id, enabled } = JSON.parse(body) as { id?: string; enabled?: boolean };
+          if (!id || typeof enabled !== "boolean") {
+            json(res, 400, { error: "id/enabled required" });
+            return;
+          }
+          json(res, 200, await handlers.mcpModuleSet(id, enabled));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /mcp/servers") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 16 * 1024);
+          const p = JSON.parse(body) as { name?: string } & Record<string, unknown>;
+          if (!p.name || typeof p.name !== "string") {
+            json(res, 400, { error: "name required" });
+            return;
+          }
+          json(res, 200, await handlers.mcpServerUpsert(p.name, p));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /mcp/servers/delete") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 4096);
+          const { name } = JSON.parse(body) as { name?: string };
+          if (!name || typeof name !== "string") {
+            json(res, 400, { error: "name required" });
+            return;
+          }
+          json(res, 200, await handlers.mcpServerDelete(name));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    // ---- 模型 API（T-120 智能体设置页唯一编辑口）----
+    if (route === "GET /provider") {
+      json(res, 200, handlers.providerGet());
+      return;
+    }
+    if (route === "POST /provider") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 16 * 1024);
+          json(res, 200, handlers.providerSet(JSON.parse(body) as Record<string, unknown>));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
+    if (route === "POST /provider/test") {
+      void (async () => {
+        try {
+          const body = await readBody(req, 16 * 1024);
+          json(res, 200, await handlers.providerTest(JSON.parse(body) as Record<string, unknown>));
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      })();
+      return;
+    }
     if (route === "GET /prompt") {
       json(res, 200, handlers.promptGet());
       return;
@@ -286,12 +375,12 @@ export async function startGateway(opts: {
       void (async () => {
         try {
           const body = await readBody(req, 4096);
-          const { kind } = JSON.parse(body) as { kind?: string };
+          const { kind, name } = JSON.parse(body) as { kind?: string; name?: string };
           if (typeof kind !== "string") {
             json(res, 400, { error: "kind required" });
             return;
           }
-          json(res, 200, handlers.openDir(kind));
+          json(res, 200, handlers.openDir(kind, typeof name === "string" ? name : undefined));
         } catch (err) {
           json(res, 400, { error: String(err) });
         }

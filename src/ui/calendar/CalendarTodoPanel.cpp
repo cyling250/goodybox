@@ -1,6 +1,8 @@
 #include "CalendarTodoPanel.h"
 
 #include "CalendarPaintUtils.h" // 圆角矩形路径（S-03 模块内收敛）
+#include <algorithm>
+
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/ChineseCalendar.h"
 #include "core/calendar/TodoScheduler.h" // kMaxLeadMinutes（提醒子菜单上限）
@@ -220,6 +222,11 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
     move(pos);
 
     m_items = store->get(date);
+    // T-122：AI 条目用户不可见——展示视图过滤（写路径 mutateItems 为全量
+    // 读改写，ai 条目不丢；agent 经 MCP 自管）
+    m_items.erase(std::remove_if(m_items.begin(), m_items.end(),
+                                 [](const CalendarTaskItem &it) { return it.ai; }),
+                  m_items.end());
     clampScroll();
 
     // 底部输入区两行（T-100 改版）：第一行 = 标题（≤10 字硬限，可拖入）｜
@@ -405,6 +412,11 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
             it.id = CalendarTaskItem::makeId();
     m_store->set(m_date, items); // 空表 = 删键 + 落盘（store 内部语义）
     m_items = items;
+    // T-122：AI 条目用户不可见——展示视图过滤（写路径 mutateItems 为全量
+    // 读改写，ai 条目不丢；agent 经 MCP 自管）
+    m_items.erase(std::remove_if(m_items.begin(), m_items.end(),
+                                 [](const CalendarTaskItem &it) { return it.ai; }),
+                  m_items.end());
     clampScroll();
     m_xRects.clear();
     m_editRects.clear();

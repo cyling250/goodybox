@@ -132,6 +132,8 @@ add_library(goodybox_ui_calendar STATIC
     calendar/CalendarPanel.h
     calendar/CalendarTodoPanel.cpp
     calendar/CalendarTodoPanel.h
+    calendar/TodoProposalDialog.cpp
+    calendar/TodoProposalDialog.h
     calendar/TodoAlertDialog.cpp
     calendar/TodoAlertDialog.h
     calendar/CalendarSearchForm.cpp
@@ -210,6 +212,8 @@ target_include_directories(goodybox_ui_agent PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}
 add_library(goodybox_ui_settings STATIC
     settings/SettingsDialog.cpp
     settings/SettingsDialog.h
+    settings/ElasticNavIndicator.cpp
+    settings/ElasticNavIndicator.h
     settings/SettingCard.cpp
     settings/SettingCard.h
     settings/HotkeyButton.cpp

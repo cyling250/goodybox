@@ -70,8 +70,14 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
       skillsRefresh: async () => ({ skillsRoot: "/tmp", skills: [] }),
       skillContent: (name) => ({ content: name === "digest" ? "---\nname: digest\n---" : "" }),
       toggleSkill: (name, enabled) => ({ ok: name === "digest" && enabled }),
-      mcpList: () => ({ connected: true, tools: [], builtin: ["fs"] }),
+      mcpList: () => ({ modules: [], servers: [], builtinTools: ["fs"] }),
       toggleTool: (name, enabled) => ({ ok: name === "goodybox_system_info" && enabled }),
+      mcpModuleSet: async (id, enabled) => ({ ok: id === "calendar" && enabled }),
+      mcpServerUpsert: async (name, data) => ({ ok: Boolean(name) && typeof data.command === "string" }),
+      mcpServerDelete: async (name) => ({ ok: name === "gone" }),
+      providerGet: () => ({ id: "deepseek", baseURL: "https://api.deepseek.com/v1", apiKey: "sk", model: "deepseek-chat", thinking: "off", contextTokens: 131072, presets: [] }),
+      providerSet: (patch) => ({ ok: patch.id === "deepseek" }),
+      providerTest: async () => ({ ok: true, reply: "正常" }),
       modelConfigGet: () => ({ thinking: "off", model: "deepseek-chat", preset: "deepseek" }),
       modelConfigSet: (thinking) => ({ ok: ["off", "low", "medium", "high"].includes(thinking) }),
       openDir: (kind) => ({ ok: kind === "skills" || kind === "home" }),
@@ -255,7 +261,9 @@ describe("gateway", () => {
     expect((await get("/skill-content?name=digest")).content).toContain("digest");
     expect(await send("/skills/toggle", { name: "nope", enabled: true })).toEqual({ ok: false });
     expect(await send("/mcp/toggle", { name: "goodybox_system_info", enabled: true })).toEqual({ ok: true });
-    expect((await get("/mcp?")).connected).toBe(true);
+    const mcp = (await get("/mcp?")) as { modules: unknown[]; servers: unknown[] };
+    expect(Array.isArray(mcp.modules)).toBe(true);
+    expect(Array.isArray(mcp.servers)).toBe(true);
     // 提示词双层（persona 固定层+AGENTS.md 个性化层）与思考强度/打开文件夹
     const prompt = (await get("/prompt?")) as { persona: string; content: string };
     expect(prompt.persona).toBe("（内置人格）");

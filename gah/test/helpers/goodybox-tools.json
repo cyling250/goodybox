@@ -1,5 +1,5 @@
 {
-  "comment": "goodybox_mcp_server 工具契约（与 McpTools.cpp/McpToolsDomain.cpp 保持同步；测试断言真 server 与 mock 均覆盖此清单）。safe=true 的工具无副作用，可在真 server 上实测（args 为最小合法入参）；__today__ 占位符由测试替换为当天日期。",
+  "comment": "goodybox 域工具契约（T-120 起按模块拆为 9 个 server，本清单仍是工具全集口径；与 McpTools.cpp/McpToolsDomain.cpp 保持同步；测试断言真模块 server 与 mock 均覆盖此清单）。safe=true 的工具无副作用，可在真 server 上实测（args 为最小合法入参）；__today__ 占位符由测试替换为当天日期。",
   "tools": [
     { "name": "goodybox_activity_daily", "safe": true, "args": { "date": "__today__" } },
     { "name": "goodybox_activity_settings_get", "safe": true, "args": {} },
@@ -14,12 +14,14 @@
     { "name": "goodybox_calendar_tasks_get", "safe": true, "args": {} },
     { "name": "goodybox_capture_history_list", "safe": true, "args": {} },
     { "name": "goodybox_capture_history_search", "safe": true, "args": { "query": "test" } },
+    { "name": "goodybox_capture_ocr_image", "safe": false, "args": {} },
     { "name": "goodybox_capture_screenshot", "safe": false, "args": {} },
     { "name": "goodybox_digest_list", "safe": true, "args": {} },
+    { "name": "goodybox_digest_read_daily", "safe": true, "args": { "date": "__today__" } },
+    { "name": "goodybox_digest_read_monthly", "safe": true, "args": {} },
     { "name": "goodybox_digest_search", "safe": true, "args": { "query": "test" } },
-    { "name": "goodybox_ocr_image", "safe": false, "args": {} },
-    { "name": "goodybox_read_daily_digest", "safe": true, "args": { "date": "__today__" } },
-    { "name": "goodybox_read_monthly_digest", "safe": true, "args": {} },
+    { "name": "goodybox_digest_write_daily", "safe": false, "args": {} },
+    { "name": "goodybox_digest_write_monthly", "safe": false, "args": {} },
     { "name": "goodybox_search_files", "safe": true, "args": { "query": "gah" } },
     { "name": "goodybox_system_info", "safe": true, "args": {} },
     { "name": "goodybox_system_settings_get", "safe": true, "args": {} },
@@ -29,8 +31,6 @@
     { "name": "goodybox_todo_delete", "safe": false, "args": {} },
     { "name": "goodybox_todo_edit", "safe": false, "args": {} },
     { "name": "goodybox_todo_list", "safe": true, "args": {} },
-    { "name": "goodybox_translate_text", "safe": false, "args": {} },
-    { "name": "goodybox_write_daily_digest", "safe": false, "args": {} },
-    { "name": "goodybox_write_monthly_digest", "safe": false, "args": {} }
+    { "name": "goodybox_translate_text", "safe": false, "args": {} }
   ]
 }

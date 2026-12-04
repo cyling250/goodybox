@@ -2,8 +2,11 @@
 
 #include "CaptureHistoryJob.h"
 #include "ExternalSyncWatcher.h"
+#include "core/calendar/TodoProposal.h"
+#include "ui/calendar/TodoProposalDialog.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QDesktopServices>
 #include <QMessageBox>
 #include <QPainter>
@@ -127,6 +130,43 @@ MainWindow::MainWindow(QObject *parent)
     connect(syncWatcher, &ExternalSyncWatcher::boxDirty, this, [this] {
         Settings::instance().syncExternal();
         m_services->notifySettingsChanged();
+    });
+    // ---- T-122 AI 待办提案裁决：dirty → 5s 防抖聚合（agent 一轮可连发多提案）
+    // → 裁决对话框常驻单例热刷新；关闭后 10 分钟冷却不再自动弹（提案保留） ----
+    if (!m_todoProposalDebounce) {
+        m_todoProposalDebounce = new QTimer(this);
+        m_todoProposalDebounce->setSingleShot(true);
+        m_todoProposalDebounce->setInterval(5000);
+        connect(m_todoProposalDebounce, &QTimer::timeout, this, [this] {
+            const QString root = Paths::dataRoot();
+            const QDir propDir(root + QStringLiteral("/todo-proposals"));
+            if (m_todoProposalCooldown.isValid()
+                && m_todoProposalCooldown.elapsed() < 10 * 60 * 1000)
+                return; // 冷却期：用户刚关过弹窗，不重复打扰（提案保留待下次）
+            if (readTodoProposals(propDir.absolutePath()).isEmpty())
+                return; // 全部已裁决/过期：静默清场
+            m_todoProposalCooldown.start();
+            // parent=nullptr：MainWindow 是 QObject 非窗体，托不住 QWidget——
+            // 裁决对话框作为独立顶层窗（非模态，关后冷却不重复打扰）
+            m_todoProposalDialog = new TodoProposalDialog(
+                root, propDir.absolutePath(),
+                [this](const QString &feedback) {
+                    if (m_services)
+                        m_services->submitAgentEvent(QStringLiteral("answer"), feedback);
+                });
+            connect(m_todoProposalDialog, &TodoProposalDialog::destroyed, this,
+                    [this] {
+                        m_todoProposalDialog = nullptr;
+                        m_todoProposalCooldown.restart(); // 关闭即冷却
+                    });
+            m_todoProposalDialog->show();
+        });
+    }
+    connect(syncWatcher, &ExternalSyncWatcher::todoProposalsDirty, this, [this] {
+        if (m_todoProposalDialog)
+            m_todoProposalDialog->refresh(); // 已开窗：新提案热刷新
+        else
+            m_todoProposalDebounce->start();
     });
 
     // 截图历史层后台服务（T-074：标注 + 30 天清理；OCR 走共享服务子进程）

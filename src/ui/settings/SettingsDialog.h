@@ -22,8 +22,8 @@ class QToolButton;
 
 namespace goodybox {
 
-class ApiTester;
 class AppServices;
+class ElasticNavIndicator;
 class ToggleSwitch;
 
 // ============================================================
@@ -34,7 +34,8 @@ class ToggleSwitch;
 // 交互语义（改版后）：所有设置【即时生效】——控件变更即写 Settings/
 // CalendarSettings 并经 AppServices::notifySettingsChanged 广播（原
 // OK/Cancel 确认制移除；文本框走 400ms 防抖，关闭前冲刷防丢尾）。
-// 「测试连接」用当前值（=已保存值）发一次真实请求，结果就地显示。
+// T-120：大模型 API 组移驻网页「智能体设置」（本页变跳转卡）；左导航带
+// 弹性侧划线（ElasticNavIndicator，网页同物理口径）。
 // 主题跟随系统明暗（QStyleHints::colorSchemeChanged → applyTheme 全量
 // 重设，色值一律 Fluent token，见 ui/theming/FluentTheme.h）。
 // ============================================================
@@ -75,6 +76,7 @@ private:
     // 导航
     QListWidget *m_nav = nullptr;
     QStackedWidget *m_pages = nullptr;
+    ElasticNavIndicator *m_navIndicator = nullptr; // T-120：左导航弹性侧划线
 
     // 通用
     QPushButton *m_autoStart = nullptr; // 开机启动开关（加入/取消）
@@ -85,15 +87,7 @@ private:
     QHash<QString, QPair<quint32, quint32>> m_hotkeyBefore; // 录入前键位（失败回显）
     QLabel *m_hotkeyStatus = nullptr;               // 改键结果行（错误就地显示）
 
-    // 翻译
-    QComboBox *m_formatCombo = nullptr; // API 接口格式（OpenAI 兼容 / Anthropic）
-    QLineEdit *m_urlEdit = nullptr;
-    QLineEdit *m_keyEdit = nullptr;
-    QToolButton *m_keyToggle = nullptr; // 显示/隐藏 API Key（防密码框粘贴错）
-    QLineEdit *m_modelEdit = nullptr;
-    QPushButton *m_testBtn = nullptr; // 测试连接
-    QLabel *m_testStatus = nullptr;   // 测试结果（绿/红文字）
-    ApiTester *m_tester = nullptr;
+    // 翻译（T-120：API 凭据组已迁网页「智能体设置」，本页只剩注入项）
     QLineEdit *m_domainEdit = nullptr; // 翻译领域（逗号分隔）
     QPlainTextEdit *m_termsEdit = nullptr; // 专有名词翻译对（每行 "原文=译文"）
 

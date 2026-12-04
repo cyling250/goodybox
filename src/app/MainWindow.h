@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QMenu>
 #include <QPointer>
 #include <QObject>
@@ -12,6 +13,7 @@
 
 namespace goodybox {
 
+class TodoProposalDialog;
 class AppServices;
 class DesktopSurfaceHost;
 class CaptureHistoryJob;
@@ -53,6 +55,9 @@ private:
     CaptureHistoryJob *m_captureHistory = nullptr; // 截图历史标注+清理（T-074）
     DesktopSurfaceHost *m_desktopSurface = nullptr; // 桌面表面（贴壁纸面板共用注入通道）
     AppServices *m_services = nullptr;  // 共享服务与贡献点
+    QTimer *m_todoProposalDebounce = nullptr;      // T-122：提案弹窗 5s 防抖
+    TodoProposalDialog *m_todoProposalDialog = nullptr; // 裁决弹窗常驻单例
+    QElapsedTimer m_todoProposalCooldown;          // 关闭后 10 分钟冷却
     FeatureRegistry m_registry;         // 功能模块注册表
 };
 

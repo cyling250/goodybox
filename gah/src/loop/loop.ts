@@ -93,7 +93,7 @@ export async function executeToolCalls(
 
 export class AgentLoop {
   private readonly provider: ChatProvider;
-  private readonly tools: Tool[];
+  private tools: Tool[];
   private readonly maxTurns: number;
   private readonly turnTimeoutMs: number;
   private readonly systemPrompt?: string;
@@ -110,6 +110,11 @@ export class AgentLoop {
     this.spillDir = opts.spillDir;
     this.toolEnabled = opts.toolEnabled;
     this.onEvent = opts.onEvent ?? (() => {});
+  }
+
+  /** 工具面热更新（T-120 MCP 模块/自定义 server 增删改查后调；下一轮生效） */
+  setTools(tools: Tool[]): void {
+    this.tools = tools;
   }
 
   specs(): ToolSpec[] {

@@ -77,6 +77,9 @@ public:
     std::function<QString()> gahGatewayUrl;
     // 打开 GAH 三视图（设置页对话入口卡；URL 未就绪时先拉起、就绪后补开）
     std::function<void()> gahOpenChat;
+    // 网页栏目直达（T-120：原生设置「智能体设置」跳转卡 → ?view=agent）；
+    // URL 未就绪时同 gahOpenChat 先拉起后补开
+    std::function<void(const QString &view)> gahOpenView;
 
     // ---- 贡献点：agent 收件表（AgentInboxModule 发布，T-108 M2） ----
     // 事件入收件表（持久 inbox.json，60s 排空拍投 GAH 网关；3 次退避进死信）

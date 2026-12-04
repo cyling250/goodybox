@@ -28,6 +28,8 @@ add_library(goodybox_core STATIC
     calendar/CalendarTaskStore.cpp
     calendar/CalendarTaskStore.h
     calendar/TodoScheduler.cpp
+    calendar/TodoProposal.cpp
+    calendar/TodoProposal.h
     calendar/TodoScheduler.h
     box/BoxCatalog.cpp
     box/BoxCatalog.h

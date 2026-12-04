@@ -1,23 +1,9 @@
 // ============================================================
-// goodybox_mcp_server：GoodyBox MCP 能力桥服务器（T-074 M2）。
-//
-// 形态：MCP stdio 服务器（newline-delimited JSON-RPC 2.0）——由 dsh 的
-// mcp-manager 作为子进程拉起（profiles/web/cordis.patch.yml 配置 command），
-// 桌面能力以工具面暴露给 dsh agent：
-//   goodybox_activity_daily      活动监控日志读取（日报/「今天干了什么」取数）
-//   goodybox_write/read_daily_digest     日报落盘/读取（dsh/daily 约定路径，
-//                                桌面日历摘要链路续命）
-//   goodybox_write/read_monthly_digest   月报落盘/读取（dsh/monthly）
-//   goodybox_capture_screenshot  整虚拟桌面截图（PNG 落临时目录）
-//   goodybox_ocr_image           RapidOCR 离线识别（图片路径 → 文本）
-//
-// 实现纪律：
-//   * 工具本体与协议帧分支（mcpHandleFrame）都在 McpTools（纯函数可单测），
-//     本文件只做 stdio 泵 + 心跳注入 + OCR 异步；
-//   * stdin 读取线程 → 主线程队列处理（QMetaObject::invokeMethod），
-//     stdout 写入互斥；stdin EOF = 客户端关闭 → 退出；
-//   * OCR 为异步服务调用，QEventLoop 等待信号（120s 看门狗）。
+// McpModules 实现：模块目录 + 旧名归一 + 模块 server 公共 stdio 泵
+//（原 goodybox_mcp_server main.cpp 主体，T-120 拆分参数化为按模块装配）
 // ============================================================
+
+#include "McpModules.h"
 
 #include "McpTools.h"
 
@@ -38,7 +24,26 @@
 #include <string>
 #include <thread>
 
+namespace goodybox {
+
 namespace {
+
+// 模块目录（title/exeName 与 gah/src/mcp/modules.ts 镜像，两处同步改）
+const QVector<McpModuleSpec> &moduleCatalog()
+{
+    static const QVector<McpModuleSpec> specs = {
+        {"calendar", "日历",     "goodybox_mcp_calendar.exe"},
+        {"todo",     "代办",     "goodybox_mcp_todo.exe"},
+        {"activity", "活动监控", "goodybox_mcp_activity.exe"},
+        {"box",      "收纳盒",   "goodybox_mcp_box.exe"},
+        {"translate", "翻译",    "goodybox_mcp_translate.exe"},
+        {"system",   "系统设置", "goodybox_mcp_system.exe"},
+        {"capture",  "截图识别", "goodybox_mcp_capture.exe"},
+        {"search",   "全局搜索", "goodybox_mcp_search.exe"},
+        {"digest",   "摘要",     "goodybox_mcp_digest.exe"},
+    };
+    return specs;
+}
 
 QMutex g_stdoutMutex;
 
@@ -57,24 +62,70 @@ QJsonObject wrapPayload(const goodybox::McpToolResult &result, bool *isError)
 
 } // namespace
 
-int main(int argc, char *argv[])
+const QVector<McpModuleSpec> &mcpModuleSpecs()
 {
-    // QGuiApplication（非 Core）：goodybox_capture_screenshot 需要 QScreen；
-    // 应用名与主程序同口径（AppLocalDataLocation = %LOCALAPPDATA%/GoodyBox/GoodyBox）
+    return moduleCatalog();
+}
+
+const McpModuleSpec *mcpModuleSpec(const QString &id)
+{
+    for (const McpModuleSpec &s : moduleCatalog()) {
+        if (id == QLatin1String(s.id))
+            return &s;
+    }
+    return nullptr;
+}
+
+QString mcpNormalizeToolName(const QString &name)
+{
+    if (name == QLatin1String("goodybox_write_daily_digest"))
+        return QStringLiteral("goodybox_digest_write_daily");
+    if (name == QLatin1String("goodybox_read_daily_digest"))
+        return QStringLiteral("goodybox_digest_read_daily");
+    if (name == QLatin1String("goodybox_write_monthly_digest"))
+        return QStringLiteral("goodybox_digest_write_monthly");
+    if (name == QLatin1String("goodybox_read_monthly_digest"))
+        return QStringLiteral("goodybox_digest_read_monthly");
+    if (name == QLatin1String("goodybox_ocr_image"))
+        return QStringLiteral("goodybox_capture_ocr_image");
+    return name;
+}
+
+int runMcpServerModule(const char *moduleIdRaw, int argc, char *argv[])
+{
+    // 模块 id 由薄入口运行时传入（GOODYBOX_MCP_MODULE 宏在 exe 的
+    // module_main.cpp 编译单元生效），启动期自检防呆
+    const QString moduleId = QString::fromLatin1(moduleIdRaw ? moduleIdRaw : "");
+    const McpModuleSpec *spec = mcpModuleSpec(moduleId);
+    if (!spec) {
+        std::cerr << "goodybox mcp: unknown module '" << qUtf8Printable(moduleId)
+                  << "'\n";
+        return 2;
+    }
+
+    // QGuiApplication（非 Core）：capture 模块 goodybox_capture_screenshot 需要
+    // QScreen；应用名与主程序同口径（AppLocalDataLocation = %LOCALAPPDATA%/
+    // GoodyBox/GoodyBox）。全模块统一用 QGuiApplication（行为零分叉）
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("GoodyBox"));
     QCoreApplication::setOrganizationName(QStringLiteral("GoodyBox"));
 
+    // OCR 引擎只随 capture 模块装配（RapidOcr-json 子进程冷启动有成本，
+    // 其余 8 模块不付这份代价）
+    const bool needsOcr = moduleId == QLatin1String("capture");
     goodybox::RapidOcrService ocr(&app);
     std::atomic<bool> closed{false};
 
-    // 工具分发（tools/call）：纯文件工具走 McpTools 同步实现，OCR 走异步等待
-    auto dispatchTool = [&](const QString &name, const QJsonObject &args,
+    // 工具分发（tools/call）：纯文件工具走 McpTools 同步实现，OCR 走异步等待。
+    // 旧名经 mcpNormalizeToolName 归一（旧档会话缓存里的改名前工具仍可用）
+    auto dispatchTool = [&](const QString &rawName, const QJsonObject &args,
                             bool *isError) -> QJsonObject {
         using namespace goodybox;
+        const QString name = mcpNormalizeToolName(rawName);
         const QString dataRoot = Paths::dataRoot();
         *isError = false;
-        // M2.5 域工具优先（日历/活动设置/收纳盒/翻译/系统/上下文管理）
+        // 域工具优先（单表注册表全量查表——未在 tools/list 暴露的他模块工具
+        // 不可见但可受理，与合并版 server 行为一致，不做二次隔离）
         {
             goodybox::McpToolResult domainResult;
             if (runDomainTool(Paths::monitorDir(), dataRoot, name, args,
@@ -83,22 +134,26 @@ int main(int argc, char *argv[])
         }
         if (name == QLatin1String("goodybox_activity_daily"))
             return wrapPayload(runActivityDaily(Paths::monitorDir(), args), isError);
-        if (name == QLatin1String("goodybox_write_daily_digest"))
+        if (name == QLatin1String("goodybox_digest_write_daily"))
             return wrapPayload(
                 runWriteDailyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("goodybox_read_daily_digest"))
+        if (name == QLatin1String("goodybox_digest_read_daily"))
             return wrapPayload(
                 runReadDailyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("goodybox_write_monthly_digest"))
+        if (name == QLatin1String("goodybox_digest_write_monthly"))
             return wrapPayload(
                 runWriteMonthlyDigest(Paths::digestDir(), args), isError);
-        if (name == QLatin1String("goodybox_read_monthly_digest"))
+        if (name == QLatin1String("goodybox_digest_read_monthly"))
             return wrapPayload(
                 runReadMonthlyDigest(Paths::digestDir(), args), isError);
         if (name == QLatin1String("goodybox_capture_screenshot"))
             return wrapPayload(runCaptureScreenshot(args), isError);
 
-        if (name == QLatin1String("goodybox_ocr_image")) {
+        if (name == QLatin1String("goodybox_capture_ocr_image")) {
+            if (!needsOcr)
+                return QJsonObject{{"ok", false},
+                                   {"error", QStringLiteral("本 server 未装配 OCR 引擎"
+                                                            "（goodybox_mcp_capture 才提供）")}};
             const QString path = args.value(QStringLiteral("image_path")).toString();
             QImage image(path);
             if (image.isNull())
@@ -145,12 +200,15 @@ int main(int argc, char *argv[])
         return QJsonObject{{"error", QStringLiteral("未知工具：%1").arg(name)}};
     };
 
-    // 工具全集只构建一次（reader 线程启动前）：核心 + 域合并，结果与原先
-    // 每次 tools/list 时合并一致（描述符是静态纯函数输出）
-    QJsonArray tools = goodybox::mcpToolDescriptors();
-    const QJsonArray domainTools = goodybox::domainToolDescriptors();
+    // 工具全集只构建一次（reader 线程启动前）：核心 + 域按模块过滤合并
+    //（描述符是静态纯函数输出）
+    QJsonArray tools = goodybox::mcpToolDescriptors(moduleId);
+    const QJsonArray domainTools = goodybox::domainToolDescriptors(moduleId);
     for (const QJsonValue &t : domainTools)
         tools.append(t);
+
+    // serverInfo 名（initialize 应答）：goodybox-<模块>，客户端可分辨连接对象
+    const QString serverName = QStringLiteral("goodybox-") + moduleId;
 
     // 请求处理（主线程）：协议分支已抽纯到 mcpHandleFrame（McpTools，可单测）；
     // 本壳只负责注入「心跳 + 工具分发」回调与写回应答
@@ -163,7 +221,7 @@ int main(int argc, char *argv[])
                     goodybox::touchMcpHeartbeat(goodybox::Paths::dataRoot());
                     return dispatchTool(name, args, isError);
                 },
-                &out))
+                &out, serverName))
             writeLine(out);
     };
 
@@ -192,3 +250,5 @@ int main(int argc, char *argv[])
         reader.detach();
     return rc;
 }
+
+} // namespace goodybox

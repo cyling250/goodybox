@@ -102,7 +102,11 @@ void CalendarSearchForm::rebuild()
         const QDate date = QDate::fromString(key, QStringLiteral("yyyy-MM-dd"));
         if (!date.isValid())
             continue;
-        const QVector<CalendarTaskItem> tasks = m_store.all().value(key);
+        const QVector<CalendarTaskItem> all = m_store.all().value(key);
+        QVector<CalendarTaskItem> tasks;
+        for (const CalendarTaskItem &t : all)
+            if (!t.ai) // T-122：AI 待办用户不可见（搜索同样滤除）
+                tasks.append(t);
         for (const auto &t : tasks) {
             if (q.isEmpty() || t.text.contains(q, Qt::CaseInsensitive)) {
                 m_list->addItem(

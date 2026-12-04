@@ -24,6 +24,10 @@ struct CalendarTaskItem
     bool notified = false;  // 已弹过提醒（防重复；时间/提前量变更时复位）
     QString title;          // 卡片标题（≤10 字软约束，T-095）；空 = 旧档回退 text
     QString description;    // 卡片简介（任意长度，面板展开可见）；空 = 无简介不展开
+    bool ai = false;        // T-122：AI 生成（goodybox_todo_add 落盘时强制打标，
+                            // 用户手写条目永无此标）——日历渲染/代办面板/内容搜索/
+                            // 提醒扫描一律跳过（用户不可见、不弹提醒），MCP
+                            // todo_list 照常输出（agent 自管口径）
 
     // 短随机 id（8 位 hex）：进程内唯一性足够；本地单机数据无跨机合并诉求
     static QString makeId();

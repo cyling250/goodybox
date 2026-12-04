@@ -37,6 +37,26 @@ bool validDate(const QString &date)
 
 QJsonArray mcpToolDescriptors()
 {
+    return mcpToolDescriptors(QString());
+}
+
+const char *coreToolModule(const QString &name)
+{
+    if (name == QLatin1String("goodybox_activity_daily"))
+        return "activity";
+    if (name == QLatin1String("goodybox_digest_write_daily")
+        || name == QLatin1String("goodybox_digest_read_daily")
+        || name == QLatin1String("goodybox_digest_write_monthly")
+        || name == QLatin1String("goodybox_digest_read_monthly"))
+        return "digest";
+    if (name == QLatin1String("goodybox_capture_screenshot")
+        || name == QLatin1String("goodybox_capture_ocr_image"))
+        return "capture";
+    return nullptr;
+}
+
+QJsonArray mcpToolDescriptors(const QString &moduleId)
+{
     // 嵌套 schema 用命名局部量构建（MSVC 对深层大括号初始化列表易炸 C2440）
     const auto strProp = [](const QString &desc) {
         return QJsonObject{{"type", QStringLiteral("string")}, {"description", desc}};
@@ -93,23 +113,25 @@ QJsonArray mcpToolDescriptors()
                        "回答「今天干了什么」或写日报时用本工具取数。"
                        "stream 传 all 一次取全部（默认）。"),
         objectSchema(activityProps));
+    // T-120 拆分改名：write/read_daily|monthly_digest → goodybox_digest_*（摘要模块；
+    // 旧名经 mcpNormalizeToolName 别名兼容，CRON 提示词已同步换新名）
     tools += tool(
-        QStringLiteral("goodybox_write_daily_digest"),
+        QStringLiteral("goodybox_digest_write_daily"),
         QStringLiteral("写入指定日期的「本日工作记录」（Markdown）。这是 GoodyBox "
                        "桌面日历摘要链路的约定路径：写完后日历面板对应日期格会出现摘要链接。"
                        "日报任务成文后必须经本工具落盘。"),
         objectSchema(writeDailyProps));
     tools += tool(
-        QStringLiteral("goodybox_read_daily_digest"),
+        QStringLiteral("goodybox_digest_read_daily"),
         QStringLiteral("读取指定日期的「本日工作记录」内容（月报汇总时逐日取数用）。"),
         objectSchema(readDailyProps));
     tools += tool(
-        QStringLiteral("goodybox_write_monthly_digest"),
+        QStringLiteral("goodybox_digest_write_monthly"),
         QStringLiteral("写入指定月份的工作月报（Markdown，滚动更新当月）。"
                        "月报链接展示在桌面日历左上角。"),
         objectSchema(writeMonthlyProps));
     tools += tool(
-        QStringLiteral("goodybox_read_monthly_digest"),
+        QStringLiteral("goodybox_digest_read_monthly"),
         QStringLiteral("读取指定月份的工作月报内容。"),
         objectSchema(readMonthlyProps));
     tools += tool(
@@ -118,11 +140,23 @@ QJsonArray mcpToolDescriptors()
                        "用户要求「看看我的屏幕」或结合 OCR 读取屏幕文字时用。"),
         objectSchema(QJsonObject{}));
     tools += tool(
-        QStringLiteral("goodybox_ocr_image"),
+        QStringLiteral("goodybox_capture_ocr_image"),
         QStringLiteral("对本地图片做离线 OCR（RapidOCR），返回识别文本。"
                        "常与 goodybox_capture_screenshot 组合使用：先截图取路径，"
                        "再用本工具读屏幕文字。"),
         objectSchema(ocrImageProps));
+
+    // T-120 拆分：moduleId 非空时只保留该模块的核心工具（id 空 = 全量，单测沿用）
+    if (!moduleId.isEmpty()) {
+        QJsonArray scoped;
+        for (const QJsonValue &t : tools) {
+            const QJsonObject o = t.toObject();
+            const char *mod = coreToolModule(o.value(QStringLiteral("name")).toString());
+            if (mod && moduleId == QLatin1String(mod))
+                scoped.append(o);
+        }
+        return scoped;
+    }
     return tools;
 }
 
@@ -312,7 +346,7 @@ bool mcpHandleFrame(const QString &line, const QJsonArray &tools,
                     const std::function<QJsonObject(const QString &name,
                                                     const QJsonObject &args,
                                                     bool *isError)> &onCall,
-                    QByteArray *lineOut)
+                    QByteArray *lineOut, const QString &serverName)
 {
     // 应答封包（原 main.cpp sendResult/sendError 移入）：jsonrpc 包装 +
     // Compact 序列化。Compact 不带换行，补换行由调用方 writeLine 统一做
@@ -349,7 +383,7 @@ bool mcpHandleFrame(const QString &line, const QJsonArray &tools,
             params.value(QStringLiteral("protocolVersion")).toString();
         // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
         QJsonObject serverInfo;
-        serverInfo.insert(QStringLiteral("name"), QStringLiteral("goodybox"));
+        serverInfo.insert(QStringLiteral("name"), serverName);
         serverInfo.insert(QStringLiteral("version"), QStringLiteral("1.0.0"));
         QJsonObject capabilities;
         capabilities.insert(QStringLiteral("tools"), QJsonObject{});
