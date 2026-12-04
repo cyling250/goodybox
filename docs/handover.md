@@ -1,7 +1,9 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-05 00:2x（**C 机（E:\goodybox）依赖补齐与 511602f 重建**：zxing 漏装收口（P-116）、MCP 九模块 windeployqt 与 D3D 剔除相互干扰（P-117）、Qt 多参 arg 名次错位致设置页配色失真（P-118，候修）；ctest 119 无跳过 / vitest 154；生产实例已拉起） · Agent_20261204234500
+> 最后更新：2026-12-05 00:4x（**T-125 根修 P-117/P-118**：MCP 模块 windeployqt 跳过 D3D 编译器部署、设置页与代办面板多参 arg 占位符对齐；踩坑区 P-101~P-104 归档；ctest 119 无跳过 / vitest 154；C 机生产实例重链拉起） · Agent_20261204234500
+
+> 前次：2026-12-05 00:2x（C 机（E:\goodybox）依赖补齐与 511602f 重建：zxing 漏装收口（P-116）、MCP 九模块 windeployqt 与 D3D 剔除相互干扰（P-117）、Qt 多参 arg 名次错位致设置页配色失真（P-118，候修）；ctest 119 无跳过 / vitest 154；生产实例已拉起 · Agent_20261204234500）
 
 > 前次：2026-12-04 22:3x（T-123 /optimize 运行 #4：GAH 子系统与 T-109~T-122 增量全审，十批+补丁批全验收；vitest 154 / ctest 119；已单笔提交 d4ba4ca 并推送 · Agent_20261204200000）
 > 前次：2026-12-04 21:0x（T-122 AI 待办标记与提案裁决 · Agent_20261203163000）
@@ -59,7 +61,7 @@
 - **常用命令**：
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（**代理端口实测已变：现监听 127.0.0.1:17890**（2026-11-16 实测，GitHub API 200；AGENTS.md 记的 7897 已失效，开机后先测端口再走代理））
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
-  - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**；**勿加 `--parallel`**（九模块 windeployqt 并发部署同一目录会争抢 D3D 三件，见 P-117）；**串行全量重链后三件 D3D 会被模块的 windeployqt 放回**，打安装包前先按 P-117 清除；**补装 `tools/` 依赖后必须显式重跑配置**（新目录出现不触发自动重配，见 P-116））
+  - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**；**勿加 `--parallel`**（多个 windeployqt 并发部署同一目录会争抢文件，见 P-117）；**补装 `tools/` 依赖后必须显式重跑配置**（新目录出现不触发自动重配，见 P-116））
   - 测试：`ctest -C Release --test-dir build --output-on-failure`（119 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管三件套注入与开关同步**/托管任务升级/**全盘秒搜四用例（T-093：查询解析/索引快照往返/纯匹配/MCP 工具）**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
   - 运行：`build/Release/GoodyBox.exe`
   - 调试退出（T-108，优雅、与托盘「退出」同链）：`build/Release/GoodyBox.exe --quit`（/quit 同认；taskkill 强杀仍是红线 P-080）
@@ -67,9 +69,14 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点一并推送，82d88b7..d4ba4ca；v0.6.1 正式 Release 已上线（update 链恢复，12-03 经 API 发布）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）；本机生产 = 0.6.1 exe（12-04 18:59 链，PID 6764）+侧车跑 repo gah——**运行 #4 的 gah/ TS 改动待侧车重启生效、C++ 改动（批 4/8/补丁批）待下次托盘退出重链编入**；验证基线 vitest 154 绿 / ctest 119 槽绿（build-check 旁路）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机（E:\goodybox）**：12-05 拉取至 511602f 并重链（exe 12-05 00:07 晚于最后提交 12-04 23:33，P-103 口径），zxing 12-05 补装（此前缺失见 P-116），验证 tsc 干净 / ctest 119 无跳过 / vitest 154，生产实例 12-05 00:09 拉起（PID 33648 + 侧车 29120 + 九模块 MCP），首启迁移已落地（INI 的 API 键迁入 GAH config.json）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点一并推送，82d88b7..d4ba4ca；v0.6.1 正式 Release 已上线（update 链恢复，12-03 经 API 发布）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）；本机生产 = 0.6.1 exe（12-04 18:59 链，PID 6764）+侧车跑 repo gah——**运行 #4 的 gah/ TS 改动待侧车重启生效、C++ 改动（批 4/8/补丁批）待下次托盘退出重链编入**；验证基线 vitest 154 绿 / ctest 119 槽绿（build-check 旁路）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机（E:\goodybox）**：12-05 拉取至 511602f 并重链，zxing 12-05 补装（此前缺失见 P-116）；T-125 根修后重链（exe 12-05 00:32，含 P-117/P-118 修复），验证 tsc 干净 / ctest 119 无跳过 / vitest 154，生产实例 12-05 00:34 拉起（PID 31836 + 侧车 34824 + 九模块 MCP），首启迁移已落地（INI 的 API 键迁入 GAH config.json）
 
 ## 历史任务
+
+### T-125 P-117/P-118 根修（MCP 模块 windeployqt 跳过 D3D 部署 + 多参 arg 占位符对齐）
+- **执行智能体**：Agent_20261204234500
+- **结果**：✅ CMake 给 9 个 `goodybox_mcp_<模块>` 的 windeployqt 加 `--no-system-d3d-compiler --no-system-dxc-compiler`（串行全量重链后 D3D 三件残留为零，构建日志实证）；`SettingsDialog::applyTheme` 占位符改回 `%1`~`%8` 连续并对齐 8 个实参（设置页配色恢复 12-04 批二之前的映射）、`CalendarTodoPanel`「全天」按钮模板改 `%1`/`%2`（选中色＝暖强调色，原始意图）；全库多参 arg 扫描仅此两处真命中；验证 0 代码警告 / ctest 119 无跳过 / vitest 154；重链拉起 PID 31836 + 侧车 34824
+- **相关坑**：P-117/P-118 ｜ 细档：无（两条坑条目的根修行 + git 提交自足）
 
 ### T-124 C 机依赖补齐与 511602f 重建（zxing 漏装收口 + 三坑入档）
 - **执行智能体**：Agent_20261204234500
@@ -185,9 +192,9 @@
 
 ## 当前任务
 
-**C 机（E:\goodybox）511602f 首次运行（2026-12-05，T-124；本机此前停在 0fcdb0d＝12-03 的 v0.6.1 树）**
-- 本机首次吃到 T-109~T-123 全部改动：首启迁移已落地（INI 的 API 键迁入 GAH config.json，商＝deepseek；内置 MCP 改九模块）；生产实例 PID 33648 + 侧车 29120 + 九模块 MCP，网关 127.0.0.1:51543
-- 待用户：①上面各 T 块的「待用户」验证项此前只在另一台机器验过，本机可一并过一遍；②打开设置页看卡片说明文字是否近乎不可见（P-118，候修）；③下个版本发版前确认打包机 `tools/` 三件齐全并清掉 D3D 三件（P-116/P-117）
+**C 机（E:\goodybox）511602f + T-125 运行（2026-12-05，T-124/T-125；本机此前停在 0fcdb0d＝12-03 的 v0.6.1 树）**
+- 本机首次吃到 T-109~T-123 全部改动与 T-125 根修：首启迁移已落地（INI 的 API 键迁入 GAH config.json，商＝deepseek；内置 MCP 改九模块）；生产实例 PID 31836 + 侧车 34824 + 九模块 MCP，网关 127.0.0.1:55409
+- 待用户：①上面各 T 块的「待用户」验证项此前只在另一台机器验过，本机可一并过一遍；②目验 P-118 修后效果——设置页卡片说明文字应为次级文字色 `#CBCBCB`、卡片组背景不再是强调色，代办面板「全天」按钮选中态为暖强调色；③另一台机器拉取 T-125 重链之前，设置页配色错位与 D3D 三件残留在那边仍然存在；④下个版本发版前确认打包机 `tools/` 三件齐全（P-116）
 - 本机自启注册表项未开（11-30 卸载安装版后沿用），需要时在设置页开启
 
 **T-123 /optimize 运行 #4（✅ 十批+补丁批全验收；已单笔提交 d4ba4ca 并推送 2026-12-04）**
@@ -222,7 +229,7 @@
 
 **/optimize 遗留（T-082+T-123）**：运行 #1~#4 台账、待用户决策 16 项（#1/#2 的 11 项+#3 的 2 项+#4 新 3 项）与后置批（覆盖率工具 OpenCppCoverage 待授权安装、domain_tests 拆分、F1 主链线程池化、UI 纯逻辑抽测等）见 [docs/optimization/ledger.md](../optimization/ledger.md)；运行 #4 真机验证清单见当前任务 T-123 块
 
-**候修**：T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+孤儿自卸载，见 P-080）；T-079 运行中换屏回归待用户下次换屏验证；**Qt 多参 arg 名次错位**（设置页 `#settingCardDesc` 说明文字配色 + 代办「全天」按钮选中色，见 P-118，T-120 批二引入）；**MCP 模块 windeployqt 放回 D3D 三件**（见 P-117，T-120 引入，根治待裁决）。
+**候修**：T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+孤儿自卸载，见 P-080）；T-079 运行中换屏回归待用户下次换屏验证。
 
 > 已提交待验收（验收清单原文 → [handover/archive/current-pending-acceptance-1118-1121.md](handover/archive/current-pending-acceptance-1118-1121.md)）：T-072 日程编辑器双修
 >（f4f0f4f）｜ T-071 UI 收编+效率批（5887ee9..78abd32）｜ T-070 Goody 按 dsh 形式重构（4e153c6）｜ T-069b 托盘精简+F1 打桩（8ebd1cd）｜ T-069 Win11 Fluent 改版（2cbd47d）｜
@@ -314,29 +321,6 @@
 - **原因**：未定。候选：①日历钩子 DLL 与外壳互为因果（P-080 家族：宿主先死→钩子孤儿→数分钟后 explorer 崩）；②外壳先崩→GoodyBox 表面宿主/托盘链失效退出。当晚 21:5x-22:1x 曾删 tools/dsh+tools/node（M3 直接退清尾），时序相邻但 M3 二进制无 tools 依赖，因果存疑。
 - **解决**：退出路径可观测化（main 事件循环退出 rc 留痕+MainWindow 反装配开始留痕→qt 日志）——下次再发生即可辨「有序退出 vs 崩溃/强杀」；教训：宿主进程自身退出无痕迹是长驻应用的观测盲区，退出路径要有行车记录仪。
 
-### P-104 GAH 源根解析层级误写三级——静默失败用户侧零可见
-- **关联任务**：T-108 ｜ 记录智能体：Agent_20261202122000
-- **现象**：真机拉起后 GAH 未起——GAH_HOME 无新 pidfile、进程表无 node main.ts，GoodyBox 本体一切正常。
-- **原因**：gahSourceRoot() 从 build/Release 上溯误写三级（../../.. 解析到 F:/gah），解析落空只 qWarning 一次 + 看门狗静默空转，无任何用户可见面。
-- **解决**：改两级（exe→仓库根段数现算）；教训——「静默告警+周期重试」等于对用户隐身，解析类失败要么首启显式上报（气泡），要么告警进可观测面；路径上溯层级数一数再写。
-### P-103 台账误记「重链已编入」未验产物——例行拉起误判并抢锁反噬重链
-- **关联任务**：T-104 追加 ｜ 记录智能体：Agent_20261202122000
-- **现象**：11:39 台账宣称「4c47d13 含清隐已编入」，实际清隐代码 12:18 才首次被编译且 12:21 LNK1104 失败（t104b 终止无回写）；后续会话据此误判「exe 无需重建」，12:20 例行拉起旧 exe 恰好锁死文件。
-- **原因**：验证只看 ctest 通过与提交号，未核 exe mtime 是否晚于最后代码提交；LNK1104 后 relay 终止且无人改账。
-- **解决**：13:0x t104c 真重链（12:59:04）+ 二进制特征扫描复验。教训：**「已编入」以 exe mtime 晚于最后代码提交或特征扫描为准；拉起前先确认无接力重链在等（temp_scripts/relay_*），防抢锁。**
-
-### P-101 Git Bash 环境二连：裸调 build-check exe 报 127；后台代理 cwd 重置误落文件
-- **关联任务**：T-105 ｜ 记录智能体：Agent_20261202002700
-- **现象**：①`build-check/Release/goodybox_domain_tests.exe` 在 Git Bash 裸调 exit 127（Qt6Core.dll 在同目录仍拒载），ctest -V 同 exe 正常；②子代理构建命令因 cwd 重置+引号转义故障把日志/Testing/ 误写项目根
-- **原因**：①msys 加载器对 PATH/工作目录组合的 DLL 解析怪癖；②子代理长会话 shell cwd 不保（cd 不跨调用持久），相对路径重定向落错位置
-- **解决**：统计一律走 `ctest --test-dir build-check -C Release -V`；子代理工单强制日志绝对路径；误落文件由主审清理。教训：**验证命令给绝对路径模板，禁止相对重定向**
-
-### P-102 Edit 工具大文件多段编辑混入 LF 行尾
-- **关联任务**：T-106 ｜ 记录智能体：Agent_20261202002700
-- **现象**：R3-4 对 100% CRLF 的 SettingsDialog.cpp 多段 Edit 后，新增行成 LF 且既有孤立 CR 被归一化
-- **原因**：Edit 写入按 LF 生成新行，与既有 CRLF 混合（P-095 同族新变体，工具侧而非手术脚本侧）
-- **解决**：修改代理 Python 字节扫描（bareLF 计数）自检出并按快照还原字节形态，验收实证 100% CRLF。教训：**CRLF 文件大改后跑行尾扫描，混入即按快照还原**
-
 > 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 ### P-113 提案 JSON 定位键与自身 id 同键覆盖
 - **关联任务**：T-122 ｜ 记录智能体：Agent_20261203163000（T-122 会话发现，运行 #4 补编号）
@@ -367,19 +351,21 @@
 - **现象**：①`cmake --build --parallel` 下偶发 MSB3073（`Cannot copy dxcompiler.dll ... Cannot create`），九个模块的 POST_BUILD windeployqt 同时往同一输出目录部署；②按文档命令串行全量重链后，`dxcompiler.dll`/`dxil.dll`/`D3Dcompiler_47.dll`（约 20MB）留在 build/Release，打安装包会被带进去。
 - **原因**：T-120 起每个 `goodybox_mcp_<模块>` 各带一次 windeployqt，与 GoodyBox 的「部署后删 D3D 三件」共享目录：并发时争抢创建同一文件；串行时模块步骤排在剔除之后，发现缺失又放回。
 - **解决**：①按文档命令串行重跑即可（后台构建的退出码取显式回传的 BUILD_EXIT，任务通知里的 exit code 是末尾 echo 的）；②残留用 `cmake -E rm -f` 三件清除（C 机 12-05 已清）；**根治待用户裁决**：模块的 windeployqt 跳过 D3D 编译器部署，或把剔除挪到统一收尾步骤。教训：同一输出目录上的多个部署型 POST_BUILD 不能并发；「先部署后剔除」在后面还有部署步骤时不成立。
+- **T-125 根修（12-05）**：模块的 windeployqt 加 `--no-system-d3d-compiler --no-system-dxc-compiler`，不再部署 D3D 三件；串行全量重链实证残留为零。`--parallel` 勿用的口径不变（全新构建目录下 Qt 运行库仍可能并发争抢）。
 
 ### P-118 Qt 多参 arg() 按占位符名次取参——模板删占位符不删参数，设置页配色自 4cba793 起错位（候修）
 - **关联任务**：T-120 批二 / T-124 ｜ 记录智能体：Agent_20261204234500
 - **现象**：运行日志出现两条 `QString::arg: 2 argument(s) missing`；按映射推得（未目验）：设置页卡片组背景取到强调色、说明文字 `#settingCardDesc` 取到悬停底色 `#313131`（应为 `#CBCBCB`）近乎不可见；代办面板「全天」按钮选中色取到主文字色而非暖强调色（11-30 起的旧问题）。
 - **原因**：Qt 6.8 `argToQStringImpl` 把模板中出现的占位符编号排序去重后按名次取参（Qt 源码 qstring.cpp 核实）。`SettingsDialog::applyTheme` 在 T-120 批二删掉 `%5`/`%10` 用法但仍传 10 个参数，`%6` 起整体前移一位；`CalendarTodoPanel.cpp:265` 模板只有 `%1`/`%4` 却传 4 个参数。
 - **解决**：待修（见候修）。修法：前者去掉多余的 `t.accentSoft`、`t.accent` 两个实参使 8 参对 8 位；后者改 `.arg(darkQss, overlay::warmAccent().name())`。教训：**多参 `arg()` 的实参个数必须等于模板占位符个数；改模板时同步改实参，出现 `argument(s) missing` 警告即配色已错位。**
+- **T-125 根修（12-05）**：两处模板改为占位符连续编号且与实参个数相等；重链后运行日志不再出现 `QToolButton` 那条警告（启动路径实证），设置页那条须打开设置对话框才触发，静态核对为 `%1`~`%8` 对 8 个实参，目验待用户。
 
 > 更早热坑：P-083/P-084/P-088 → [handover/archive/pits-083-088.md](handover/archive/pits-083-088.md)
 > 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
 
 > 更早热坑：P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md)
 
-> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md) ｜ P-062~P-071 → [handover/archive/pits-062-071.md](handover/archive/pits-062-071.md)
+> 冷坑索引：P-001~P-020、P-024、P-026~P-027 → [handover/archive/pits-001-028.md](handover/archive/pits-001-028.md) ｜ P-008、P-021~P-023、P-025、P-029、P-031~P-035、P-038、P-039、P-046 → [handover/archive/pits-008-046.md](handover/archive/pits-008-046.md) ｜ P-054~P-061 → [handover/archive/pits-054-061.md](handover/archive/pits-054-061.md) ｜ P-062~P-071 → [handover/archive/pits-062-071.md](handover/archive/pits-062-071.md) ｜ P-101~P-104 → [handover/archive/pits-101-104.md](handover/archive/pits-101-104.md)
 
 ## 修改台账
 
@@ -390,6 +376,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-05 00:4x | Agent_20261204234500 | 头部 / 快照(当前状态·构建命令) / 历史(T-125) / 当前任务(C 机块) / 踩坑(P-117·P-118 追加根修行；P-101~P-104 原文剪切归档 pits-101-104.md，冷坑索引补指向) / 台账 / CMake(mcp 模块 windeployqt 跳过 D3D 部署) / ui(SettingsDialog·CalendarTodoPanel 占位符对齐) / 本机(重链+重启 31836) | 用户令「修」：P-117 根修（`--no-system-d3d-compiler --no-system-dxc-compiler`）+ P-118 根修（占位符连续且与实参相等）；全库多参 arg 扫描仅此两处真命中 | 0 代码警告 / ctest 119 无跳过 / vitest 154；`QToolButton` 警告在启动路径实证消失，设置页条目静态核对、目验待用户 |
 | 2026-12-05 00:2x | Agent_20261204234500 | 头部 / 快照(当前状态·dist·构建命令) / 历史(T-124) / 当前任务(C 机首次运行块) / 踩坑(P-116~P-118) / 台账 / 本机(zxing 补装+重链+拉起 33648) / requirements(需求单) | C 机依赖补齐与 511602f 重建：zxing 漏装根因收口（P-116）；并行构建撞 windeployqt 争抢，串行重跑通过，D3D 三件残留已清（P-117）；Qt 多参 arg 名次错位发现并入候修（P-118） | ctest 119 无跳过 / vitest 154；v0.6.1 重出包经用户裁决暂不处理 |
 | 2026-12-04 22:30 | Agent_20261204200000 | 头部 / 快照(十三处刷新) / 历史(T-123) / 当前任务(T-123 块+四验证块归档) / 踩坑(P-113~P-115 补编+P-089~099 归档) / 台账(34 旧行剪 ledger-arch) / T-082 遗留行刷新 | /optimize 运行 #4 收官入档：十批+补丁批全验收（vitest 154 / ctest 119），归档三册+两验证块册原文剪切，主档预算复测见下 | 工作树待用户确认提交；生产重链与侧车重启待办见 T-123 块 |
 | 2026-12-04 22:4x | Agent_20261204200000 | 头部 / 快照(当前状态) / 当前任务(T-123 块) / 台账 / ledger(运行后记) | 用户令「推送」：单笔 d4ba4ca 提交运行 #4 全部改动（57 文件）+基线 4cba793 推上 origin/master（82d88b7..d4ba4ca）；文档口径随改 | 工作区干净；生产重链与侧车重启待办不变 |

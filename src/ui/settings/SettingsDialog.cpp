@@ -1033,7 +1033,8 @@ void SettingsDialog::updateAutoStartButton()
 void SettingsDialog::applyTheme()
 {
     const FluentTokens t = fluentTheme(systemSchemeDark());
-    // 多参 .arg 单趟替换（10 占位符，variadic arg 单趟多数字匹配）
+    // 多参 .arg 单趟替换：占位符须从 %1 连续编号且与实参个数相等（Qt 按占位符
+    // 名次取参，删占位符不同步删实参会让后面的配色整体错位，见 P-118）
     setStyleSheet(QStringLiteral(
                       "#settingsDialog { background: %1; }"
                       "#settingsNav { background: %1; border-right: 1px solid %2; }"
@@ -1057,17 +1058,16 @@ void SettingsDialog::applyTheme()
                       "#settingsPageTitle { color: %3; font-size: 24px; font-weight: 600; }"
                       "#settingGroupTitle { color: %3; font-size: 14px; font-weight: 600;"
                       "  padding-left: 2px; }"
-                      "QFrame#settingCardGroup { background: %6; border: 1px solid %7;"
+                      "QFrame#settingCardGroup { background: %5; border: 1px solid %6;"
                       "  border-radius: 8px; }"
                       "QWidget#settingCard { background: transparent; }"
-                      "QWidget#settingCard:hover { background: %8; }"
+                      "QWidget#settingCard:hover { background: %7; }"
                       "#settingCardTitle { color: %3; font-size: 14px; font-weight: 600;"
                       "  background: transparent; }"
-                      "#settingCardDesc { color: %9; font-size: 12px;"
+                      "#settingCardDesc { color: %8; font-size: 12px;"
                       "  background: transparent; }")
-                      .arg(t.bgBase, t.divider, t.textPrimary, t.bgSubtle, t.accentSoft,
-                           t.bgCard, t.cardStroke, t.bgCardHover, t.textSecondary,
-                           t.accent) +
+                      .arg(t.bgBase, t.divider, t.textPrimary, t.bgSubtle,
+                           t.bgCard, t.cardStroke, t.bgCardHover, t.textSecondary) +
                   QStringLiteral("QWidget#settingCardSeparator { background: %1; }"
                                  "#settingsHint { color: %2; font-size: 12px; }"
                                  "QToolButton { background: %3; border: 1px solid %4;"
