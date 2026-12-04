@@ -222,6 +222,7 @@ private:
     // 面板宽固定 kPanelSize 且无 resizeEvent（宽度不变缓存恒有效），唯一失效
     // 点 = mutateItems（数据变更唯一写路径）末尾清空
     mutable QHash<QString, QPair<int, int>> m_descMeasure;
+    QHash<QString, int> m_descScroll; // 展开简介区块内滚动偏移（T-117：按条目键）
     int m_scrollY = 0;
     bool m_scrollDrag = false; // 滚动条滑块拖拽中（T-091）
     int m_scrollDragOff = 0;   // 按点相对滑块顶的偏移

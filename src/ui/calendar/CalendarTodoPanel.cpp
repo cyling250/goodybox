@@ -409,6 +409,7 @@ void CalendarTodoPanel::mutateItems(const std::function<void(QVector<CalendarTas
     m_xRects.clear();
     m_editRects.clear();
     m_descMeasure.clear(); // 简介排版缓存随数据变更失效（失效口径唯一入口，R3-1 X3）
+    m_descScroll.clear();  // 块内滚动偏移随数据变更重置（编辑/删除后回到顶部）
     update();              // 只重绘本窗（无边框小窗自绘，不涉桌面画布）
     if (m_onChanged)
         m_onChanged(); // 宿主重绘桌面格子（done 划线态）
@@ -1382,7 +1383,8 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                    elided);
 
         // 简介区（展开态只读展示；T-100 起编辑统一下沉输入区——点卡片右上
-        // ✏ 回填修改，不再原地写）
+        // ✏ 回填修改，不再原地写）。超 4 行块内滚动（T-117）：绘制整体上移
+        // m_descScroll 偏移，卡体圆角裁剪即视口（wheelEvent 里同口径钳位）
         if (isExpanded(row)) {
             const QRect descArea(card.left() + kTitleXOff, card.top() + kCardH,
                                  card.width() - kTitleXOff - 12,
@@ -1396,7 +1398,13 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                            QStringLiteral("简介为空——点右上 ✏ 填写标题与简介"));
             } else {
                 g.setPen(QColor(236, 236, 236, 205));
-                g.drawText(descArea.adjusted(0, 4, 0, -4),
+                int lh = 0;
+                const int lines = descLines(row, &lh);
+                const int visible = qMax(0, descArea.height() - kDescPad);
+                const int maxOff = qMax(0, lines * lh - visible);
+                const int off = qBound(0, m_descScroll.value(itemKey(row), 0), maxOff);
+                g.drawText(QRect(descArea.left(), descArea.top() + 4 - off,
+                                 descArea.width(), 10000),
                            Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
                            it.description);
             }
@@ -1576,6 +1584,29 @@ void CalendarTodoPanel::wheelEvent(QWheelEvent *event)
 {
     if (m_drag.active)
         return; // 拖拽中容器滚动不处理（效果站约束：先 destroy/结束拖拽）
+    // 展开简介区块内滚动优先（T-117）：光标落在展开卡简介视口且内容超高时，
+    // 滚轮驱动块内偏移（钳位口径与 paintCard 的绘制平移一致），吃掉本次滚轮
+    const QPoint p = event->position().toPoint();
+    const int hoverRow = rowAt(p);
+    if (hoverRow >= 0 && isExpanded(hoverRow)) {
+        const QRect card = cardRect(hoverRow);
+        const QRect descArea(card.left() + kTitleXOff, card.top() + kCardH,
+                             card.width() - kTitleXOff - 12,
+                             card.height() - kCardH);
+        if (descArea.contains(p)) {
+            int lh = 0;
+            const int lines = descLines(hoverRow, &lh);
+            const int visible = qMax(0, descArea.height() - kDescPad);
+            const int maxOff = qMax(0, lines * lh - visible);
+            if (maxOff > 0) {
+                const QString key = itemKey(hoverRow);
+                const int step = (event->angleDelta().y() < 0 ? 1 : -1) * kRowStep * 2;
+                m_descScroll.insert(key, qBound(0, m_descScroll.value(key, 0) + step, maxOff));
+                update();
+                return;
+            }
+        }
+    }
     const int maxScroll = qMax(0, contentH() - m_listHeight);
     if (maxScroll == 0)
         return; // 不满一屏不滚动

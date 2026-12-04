@@ -1,7 +1,9 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-03 18:4x（**T-116 用户验收反馈批**：对话溢出 bug 根修/提示词双层（人格锁定+AGENTS.md）/三件套 CRON 化（C++ 五段解析器+分钟桶防重）/AI 回复全宽 markdown 文档流+工作秒数/思考强度逐商适配（热切换）/开关对齐/打开文件夹/上下文撤消息删除；vitest 106 绿+ctest 绿+生产重链；T-110~T-115 同日均已落地） · Agent_20261203163000
+> 最后更新：2026-12-04 11:2x（**T-118 代办卡片简介块内滚动补全**：展开简介超 4 行可滚轮块内滚动至完整；T-116 九条反馈批/T-115 七栏目重构/T-114 时间线 DB 化均已生产生效） · Agent_20261203163000
+
+> 前次：2026-12-03 18:4x（**T-116 用户验收反馈批**：对话溢出 bug 根修/提示词双层（人格锁定+AGENTS.md）/三件套 CRON 化（C++ 五段解析器+分钟桶防重）/AI 回复全宽 markdown 文档流+工作秒数/思考强度逐商适配（热切换）/开关对齐/打开文件夹/上下文撤消息删除；vitest 106 绿+ctest 绿+生产重链；T-110~T-115 同日均已落地） · Agent_20261203163000
 
 ## 项目快照
 
@@ -66,6 +68,11 @@
 - **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:59:11 relay_t104c 真重链拉起 PID 25824——exe 12:59:04 二进制特征扫描证实会话清隐编入，生产树 ctest Passed；清隐实测生效：每拍 4 个，13:0x 旧投递轮次全部出清、workspace 仅剩本轮 3 个受保护会话；sidecar 孤儿接管 3080 已监听，mcp_server 按需拉起；**12:20 曾误拉 02:29 旧 exe 并抢锁致 t104b LNK1104，见 P-103**）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
+
+### T-118 代办卡片展开简介块内滚动补全（超 4 行文字滚不到底的 bug）
+- **执行智能体**：Agent_20261203163000
+- **结果**：✅ 用户报简介文字过多鼠标滚轮滚不全——根因=展开简介区只是 drawText 进固定 4 行卡体（圆角裁剪裁掉超出部分），块内滚动在 T-100 编辑下沉重构时丢失且 wheelEvent 只滚列表；补 m_descScroll 按条目键的块内偏移（wheel 落在简介视口且内容超高时驱动偏移吃掉滚轮，绘制整体上移+卡体裁剪即视口，mutateItems 时重置）；build-check 0 警 ctest 绿+生产重链（exe 11:19>源码 11:18，实例 34592）
+- **相关坑**：无 ｜ 细档：无
 
 ### T-116 用户验收反馈批（溢出 bug+提示词双层+CRON 化三件套+AI 回复文档化+思考强度+对齐/开目录/撤删）
 - **执行智能体**：Agent_20261203163000
@@ -428,6 +435,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-04 11:2x | Agent_20261203163000 | 历史任务(T-118) / 头部 / 台账 / ui(CalendarTodoPanel m_descScroll+wheel 分流+绘制平移) / git(一笔) / 本机(重链重启 34592) | 用户报代办卡片简介超 4 行滚不到底：展开简介块内滚动在 T-100 编辑下沉重构时丢失（wheelEvent 只滚列表+圆角裁剪裁掉超出）——补按条目键的块内偏移（wheel 落简介视口且超高即驱动偏移，mutateItems 重置） | build-check 0 警 ctest 绿；生产重链；待用户双击格子实测滚轮 |
 | 2026-12-03 18:4x | Agent_20261203163000 | 历史任务(T-116) / 头部 / 台账 / core(agentharness CRON 五段解析器+dueScheduledTasks CRON 口径) / app(AgentInboxModule overrides Cron 键+旧数字键兼容) / gah(cron cronValid+overrides 迁移+builtinSet 校验 / web 溢出修复+双层提示词+文档流+思考强度+对齐+open-dir+撤删) / tests(domain_tests CRON 组+gateway 用例) / git(一笔) / 本机(重链重启 35624+侧车 30980) | 用户九条验收反馈逐条落地：溢出 bug 根修（[hidden] 被 display:flex 压过）/三件套 CRON 化（权威仍在 GoodyBox，协议扩 Cron 键）/AI 回复全宽 markdown 文档+工作秒数/思考强度逐商映射热切换/提示词双层人格锁定/开关对齐/打开文件夹/撤消息删除 | build-check 0 警 ctest 绿+vitest 106 绿+scratch E2E；生产重链（exe 18:39>源码 18:33） |
 | 2026-12-03 18:1x | Agent_20261203163000 | 历史任务(T-115) / 头部 / 当前任务(批次合并块) / 台账 / requirements(gah-web-v2 需求单) / gah(loop toolEnabled+main web-state/七提供方+server 十端点 / web 整页重构七栏目) / tests(gateway 管理面用例) / git(一笔) / 本机(重启 36644+侧车 33912——gah 改动无需重链 exe) | 用户口述七栏目全面需求（选择题跳过→四条推荐项代决，需求单记明可推翻）：对话 DSH 风格/删任务页（提问迁收件箱卡）/上下文管理（删注入）/技能/MCP 逐项开关/提示词编辑；scratch 浏览器 E2E 七栏全过 | vitest 106 绿；web-state.json 重启保持；AI 建任务暂由 schedule_wake+待办承担 |
 | 2026-12-03 17:2x | Agent_20261203163000 | 历史任务(T-114) / 头部 / 台账 / requirements(需求单落盘) / gah(main runEvents 读 DB+删内存环+runtimeSnapshot+压缩回信补抓 / server GET /runtime / web 模型输出渲染+运行时面板) / tests(gateway runtime 用例) / git(一笔) / 本机(重链重启 6808+侧车 35916) | 用户批注「看不到对话过程/要展示 skills·MCP·提示词·上下文」：时间线改读 gah.db（内存环重启清零=根因）、assistant-message 按「模型输出」文本渲染、GET /runtime+运行时面板四块信息；scratch 浏览器 E2E 全过（9 行对话过程） | vitest 106 绿；AGENTS.md 每次现读 32KB 同口径；usage 只记最近一轮；runtime 面板已随 T-115 撤除分拆 |
