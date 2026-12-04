@@ -1,7 +1,9 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-04 11:2x（**T-118 代办卡片简介块内滚动补全**：展开简介超 4 行可滚轮块内滚动至完整；T-116 九条反馈批/T-115 七栏目重构/T-114 时间线 DB 化均已生产生效） · Agent_20261203163000
+> 最后更新：2026-12-04 15:3x（**T-119 验收反馈批二**：GLM 401 根修——智能体页设置联动 GAH config.json 重写+侧车热重启（生产已收敛 glm）；设置对话框非模态化（修截图卡顿与应用级窗口互挡）；监控卡顿红线检查合规+探针取证方案；T-118 简介块内滚动/视口裁剪/反装配闸均生效） · Agent_20261203163000
+
+> 前次：2026-12-04 11:2x（**T-118 代办卡片简介块内滚动补全**：展开简介超 4 行可滚轮块内滚动至完整；T-116 九条反馈批/T-115 七栏目重构/T-114 时间线 DB 化均已生产生效）
 
 > 前次：2026-12-03 18:4x（**T-116 用户验收反馈批**：对话溢出 bug 根修/提示词双层（人格锁定+AGENTS.md）/三件套 CRON 化（C++ 五段解析器+分钟桶防重）/AI 回复全宽 markdown 文档流+工作秒数/思考强度逐商适配（热切换）/开关对齐/打开文件夹/上下文撤消息删除；vitest 106 绿+ctest 绿+生产重链；T-110~T-115 同日均已落地） · Agent_20261203163000
 
@@ -68,6 +70,12 @@
 - **当前状态**：远程 = `cyling250/goodybox`（2026-11-30 改名收尾接线，master+8 tags 已推；旧仓 cyling250/goodybox 已删，**v0.6.0 Release 随之消失、新仓暂无 Release**——UpdateChecker 指向新仓，0.5.1 装机用户收不到更新提示，重出包待用户决策）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）**；本机 build/Release = 4c47d13 合并产物（网页版 DSH + 会话清隐 + T-106 运行 #3 全部编入）运行中（12:59:11 relay_t104c 真重链拉起 PID 25824——exe 12:59:04 二进制特征扫描证实会话清隐编入，生产树 ctest Passed；清隐实测生效：每拍 4 个，13:0x 旧投递轮次全部出清、workspace 仅剩本轮 3 个受保护会话；sidecar 孤儿接管 3080 已监听，mcp_server 按需拉起；**12:20 曾误拉 02:29 旧 exe 并抢锁致 t104b LNK1104，见 P-103**）**；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
+
+### T-119 用户验收反馈批二（GLM 401 根修+设置非模态+监控卡顿取证）
+- **执行智能体**：Agent_20261203163000
+- **结果**：✅ 用户四条反馈：①**GLM 401 根修**——换 GLM key 后侧车仍持旧 env 打 deepseek 端点（智能体页从没写过 GAH config.json；测试连接走 ini 直测 GLM 成功掩盖了发散）→ GahModule 挂 settingsChanged 联动：translate 组（key/baseURL/model）→ config.json provider 节重写（id 按 baseURL 逐商映射、thinking/contextTokens 保留、仅 OpenAI 兼容格式联动）+侧车热重启 hotRestartSidecar（不撤设置页双槽）；生产 config.json 已收敛为 glm/bigmodel（16:00 整点验证）②④**设置对话框非模态化**——exec() 应用级模态挡全部应用级窗口（收纳盒等不可点）+截图 overlay（Esc 前卡顿）两案同根因；MainWindow 改常驻单例（QPointer+WA_DeleteOnClose，重复打开只前置，防抖冲刷仍走 done）③**监控卡顿取证**——代码红线检查全合规（LL 钩子回调只入队/OCR 截图在线程池/UIA 在 STA worker）；探针历史数据（12-02）证实主线程泵停摆最高 909ms 但彼时监控关闭，归因需一次监控开启的 GOODYBOX_PROBE=1 复现；最可能机理=RapidOCR 推理 CPU 尖峰叠加 LL 钩子必经主线程的固有路径，数据到位后再定修法（候选：共享钩子专职线程化/引擎线程上限）
+- **相关坑**：无 ｜ 细档：无
+- **验证**：build-check 0 警 ctest 绿；生产重链（exe 15:24>源码 15:20，实例 12056+侧车 28656）；config.json 生产收敛实证
 
 ### T-118 代办卡片展开简介块内滚动补全（超 4 行文字滚不到底的 bug）+反装配补拉竞态
 - **执行智能体**：Agent_20261203163000
@@ -436,6 +444,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-04 15:3x | Agent_20261203163000 | 历史任务(T-119) / 头部 / 台账 / app(GahModule settingsChanged 联动 syncProviderConfig+hotRestartSidecar / MainWindow 设置非模态单例) / git(一笔) / 本机(重链重启 12056+侧车 28656) | 用户四条验收反馈：GLM 401 根修（智能体页从没写过 GAH config.json，ini 与 GAH 档发散——联动重写+热重启，生产已收敛 glm）/设置非模态（exec 挡应用级窗口+截图 overlay 两案同根）/监控卡顿红线检查合规+探针取证方案（909ms 泵停摆实证但需监控开启复现归因） | 16:00 整点任务为 GLM 修复验证点；测试连接成功≠GAH 侧生效（ini 直测 vs env+config） |
 | 2026-12-04 11:2x | Agent_20261203163000 | 历史任务(T-118) / 头部 / 台账 / ui(CalendarTodoPanel m_descScroll+wheel 分流+绘制平移) / git(一笔) / 本机(重链重启 34592) | 用户报代办卡片简介超 4 行滚不到底：展开简介块内滚动在 T-100 编辑下沉重构时丢失（wheelEvent 只滚列表+圆角裁剪裁掉超出）——补按条目键的块内偏移（wheel 落简介视口且超高即驱动偏移，mutateItems 重置） | build-check 0 警 ctest 绿；生产重链；待用户双击格子实测滚轮 |
 | 2026-12-04 11:3x | Agent_20261203163000 | 历史(T-118 追加) / ui(简介视口 IntersectClip) / app(GahModule m_shuttingDown 闸+main 双实例弹窗后置) / 本机(重链重启 19136——--quit 一次净退=闸生效实证) / git(一笔) | 用户截图报简介与标题文字重叠——偏移上移需视口相交裁剪；重链时 --quit 卡死取证=反装配中补拉竞态（waitForFinished 派发点复活侧车）+双实例弹窗 qFatal，两处小修 | 生产重链（exe 11:30>源码 11:29）；卡死实例未强杀自解，强杀路径未动用 |
 | 2026-12-03 18:4x | Agent_20261203163000 | 历史任务(T-116) / 头部 / 台账 / core(agentharness CRON 五段解析器+dueScheduledTasks CRON 口径) / app(AgentInboxModule overrides Cron 键+旧数字键兼容) / gah(cron cronValid+overrides 迁移+builtinSet 校验 / web 溢出修复+双层提示词+文档流+思考强度+对齐+open-dir+撤删) / tests(domain_tests CRON 组+gateway 用例) / git(一笔) / 本机(重链重启 35624+侧车 30980) | 用户九条验收反馈逐条落地：溢出 bug 根修（[hidden] 被 display:flex 压过）/三件套 CRON 化（权威仍在 GoodyBox，协议扩 Cron 键）/AI 回复全宽 markdown 文档+工作秒数/思考强度逐商映射热切换/提示词双层人格锁定/开关对齐/打开文件夹/撤消息删除 | build-check 0 警 ctest 绿+vitest 106 绿+scratch E2E；生产重链（exe 18:39>源码 18:33） |

@@ -1,11 +1,13 @@
 #pragma once
 
 #include <QMenu>
+#include <QPointer>
 #include <QObject>
 #include <QSystemTrayIcon>
 #include <QTimer>
 
 #include "FeatureRegistry.h"
+#include "ui/settings/SettingsDialog.h"
 #include "core/hotkey/GlobalHotKey.h"
 
 namespace goodybox {
@@ -35,7 +37,9 @@ public:
 private slots:
     void onShowSettings(bool openCalendarPage = false);
 
+
 private:
+    QPointer<SettingsDialog> m_settingsDlg; // T-119：非模态设置（应用级窗口互不遮挡）
     // 更新自查：interactive=false 为启动静默检查（仅发现新版时提示），
     // true 为关于对话框手动检查（无更新/失败也反馈）
     void doUpdateCheck(bool interactive);

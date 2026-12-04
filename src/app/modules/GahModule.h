@@ -38,6 +38,8 @@ private:
     void ensureGah();          // sidecar 在跑则无事，孤儿收口，否则静默拉起
     void keepAlive();          // 60s 看门狗一拍 = ensureGah（开关守卫在首行）
     void shutdownSidecar();    // 收口侧车（设置开关关停与模块退出共用）
+    void syncProviderConfig(); // T-119：智能体页设置→GAH config.json 同步+侧车热重启
+    void hotRestartSidecar();  // T-119：保留设置页双槽的热重启（env/config.json 重载）
     void ensureDigestWatcher(); // 工作摘要落盘监听（自 DshModule 移植，M3 接管）
     QString queueSummary();     // 收件队列/排定/待确认摘要（读 GAH home 小文件，30s 缓存）
     void sendProbeWake();      // 探针：网关就绪后塞一条事件（M0 验收演示）
@@ -50,6 +52,7 @@ private:
     QProcess *m_gah = nullptr;           // GAH sidecar（parent=this）
     QString m_gatewayUrl;                // 带 token 的网关地址（stdout 捕获）
     bool m_openWhenReady = false;        // 唤起请求先于 URL 就绪（捕获后补开）
+    QString m_appliedKey, m_appliedUrl, m_appliedModel; // T-119：已应用的 provider 三元组（差量重启）
     bool m_probeWakePending = false;     // 探针模式：URL 就绪后补发 wake
     QNetworkAccessManager *m_nam = nullptr;
     QString m_probeRunId;                // 探针 wake 对应的 run（feed 轮询匹配用）

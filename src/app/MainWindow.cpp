@@ -309,17 +309,33 @@ MainWindow::~MainWindow()
 // SettingsDialog::done 负责）
 void MainWindow::onShowSettings(bool openCalendarPage)
 {
-    SettingsDialog dlg(m_services);
+    // T-119 非模态化：exec() 的应用级模态会挡住全部应用级窗口（收纳盒管理等
+    // 无法点击）与截图 overlay（F1 打开即卡顿直到 Esc），用户实报两案。改
+    // 常驻单例：已开则只前置/激活（openCalendarPage 仍生效定位日历页）；
+    // WA_DeleteOnClose 随关随删，防抖冲刷仍走 SettingsDialog::done（关闭/
+    // Esc 路径同样已生效）
+    if (m_settingsDlg) {
+        m_settingsDlg->raise();
+        m_settingsDlg->activateWindow();
+        if (openCalendarPage)
+            m_settingsDlg->openCalendarPage();
+        return;
+    }
+    m_settingsDlg = new SettingsDialog(m_services);
+    m_settingsDlg->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_settingsDlg, &QObject::destroyed, this, [this] { m_settingsDlg = nullptr; });
     if (openCalendarPage)
-        dlg.openCalendarPage();
+        m_settingsDlg->openCalendarPage();
     // T-062 修复: 无 parent 模态对话框落屏由系统默认决定，多屏不可控
     //（P-059 家族：无主 QDialog 曾落副屏）——按主屏可用区居中（对齐
     // GoodyWindow 几何先例）。adjustSize 先定尺寸（与 show 时未显式 resize
     // 的 adjustedSize 同源），再按该尺寸居中
-    dlg.adjustSize();
+    m_settingsDlg->adjustSize();
     const QRect avail = QGuiApplication::primaryScreen()->availableGeometry();
-    dlg.move(avail.center() - dlg.rect().center());
-    dlg.exec();
+    m_settingsDlg->move(avail.center() - m_settingsDlg->rect().center());
+    m_settingsDlg->show();
+    m_settingsDlg->raise();
+    m_settingsDlg->activateWindow();
 }
 
 } // namespace goodybox
