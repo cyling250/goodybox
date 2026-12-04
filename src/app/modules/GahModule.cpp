@@ -30,6 +30,7 @@
 #include <QUrlQuery>
 
 #include "../AppServices.h"
+#include "core/agentharness/AgentHarness.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 
@@ -50,6 +51,31 @@ bool pidAlive(qint64 pid)
         !::GetExitCodeProcess(h, &code) || code == STILL_ACTIVE;
     ::CloseHandle(h);
     return alive;
+#else
+    Q_UNUSED(pid);
+    return false;
+#endif
+}
+
+// pid 对应进程映像名是否 node.exe（孤儿收口第二道核验，批4）：pidfile 只含
+// 数字，pid 重用窗口内可能指向无关进程——taskkill /T /F 是整树强杀，误杀
+// 代价大，杀前必须验名。OpenProcess 失败（核验窗口内已退出）返回 false，
+// 由调用方按「进程已死」处理，不杀
+bool pidIsNode(qint64 pid)
+{
+#ifdef Q_OS_WIN
+    const HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                   static_cast<DWORD>(pid));
+    if (!h)
+        return false;
+    WCHAR path[1024] = {};
+    DWORD size = 1024;
+    const bool isNode =
+        ::QueryFullProcessImageNameW(h, 0, path, &size)
+        && QString::fromWCharArray(path, int(size))
+               .endsWith(QStringLiteral("node.exe"), Qt::CaseInsensitive);
+    ::CloseHandle(h);
+    return isNode;
 #else
     Q_UNUSED(pid);
     return false;
@@ -118,7 +144,7 @@ void GahModule::init(AppServices &services)
                             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")});
     });
 
-    // Ctrl+G 唤起三视图（T-087 热键保留，T-108 M3 语义切 GAH；键位沿用 dsh
+    // Ctrl+G 唤起智能体网页（T-087 热键保留，T-108 M3 语义切 GAH；键位沿用 dsh
     // 配置键与注册名，快捷键设置卡 rebind 兼容不变）
     services.registerHotKey(
         Settings::instance().dshHotKeyVk(),
@@ -193,7 +219,7 @@ void GahModule::init(AppServices &services)
     };
     // 网关地址槽（收件表模块投递 /wake 用；空串=侧车不在或未握手）
     services.gahGatewayUrl = [this]() -> QString { return m_gatewayUrl; };
-    // 三视图唤起（设置页对话入口卡）：URL 已知直接开浏览器；未知先拉起、
+    // 网页唤起（设置页对话入口卡）：URL 已知直接开浏览器；未知先拉起、
     // 捕获行就绪后补开（DshModule openChat 同型）
     services.gahOpenChat = [this] {
         m_openWhenReady = true;
@@ -368,11 +394,19 @@ void GahModule::ensureGah()
             f.close();
             if (ok && pid > 0 && pid != QCoreApplication::applicationPid()
                 && pidAlive(pid)) {
-                qInfo("GahModule: 收掉孤儿 GAH（pid %lld），下拍重建", pid);
-                QProcess::execute(QStringLiteral("taskkill"),
-                                  {QStringLiteral("/PID"), QString::number(pid),
-                                   QStringLiteral("/T"), QStringLiteral("/F")});
-                return;
+                // 杀前验映像名（批4）：pid 重用窗口内 pidfile 可能指向无关
+                // 进程，taskkill /T /F 是整树强杀，宁可不收不可误杀
+                if (!pidIsNode(pid)) {
+                    qWarning("GahModule: pidfile pid %lld 已退出或映像名非 "
+                             "node.exe（疑 pid 重用），跳过孤儿收口",
+                             pid);
+                } else {
+                    qInfo("GahModule: 收掉孤儿 GAH（pid %lld），下拍重建", pid);
+                    QProcess::execute(QStringLiteral("taskkill"),
+                                      {QStringLiteral("/PID"), QString::number(pid),
+                                       QStringLiteral("/T"), QStringLiteral("/F")});
+                    return;
+                }
             }
         }
     }
@@ -558,7 +592,9 @@ void GahModule::pollFeed()
 }
 
 
-// 收件队列摘要（设置页状态行「接下来要干什么」）：读 GAH 家 inbox.json/
+// 收件队列摘要（设置页状态行「接下来要干什么」）：读桌面收件表
+// agentDataDir/inbox.json（O-1 修正：原读 GAH 家 inbox.json 不存在——该处由
+// TS 侧 WakeInbox 落 wake.jsonl；桌面档的写入方是 AgentInboxModule）与 GAH 家
 // tasks.json 小文件（KB 级）算 pending/排定/待确认——状态行 1s 轮询，此读
 // 30s 缓存一次（红线 6：回调均值毫秒级）
 QString GahModule::queueSummary()
@@ -570,25 +606,16 @@ QString GahModule::queueSummary()
     int pending = 0;
     int scheduled = 0;
     int review = 0;
-    const QString home = Paths::gahHome();
-    QFile inboxFile(home + QStringLiteral("/inbox.json"));
+    // 解析容错与计数委托 agentharness 单一实现（queueCounts 纯函数，可单测；
+    // 排定 = nextAttemptMs>now 的未到期条目）
+    QFile inboxFile(Paths::agentDataDir() + QStringLiteral("/inbox.json"));
     if (inboxFile.open(QIODevice::ReadOnly)) {
-        const QJsonArray events = QJsonDocument::fromJson(inboxFile.readAll())
-                                      .object()[QStringLiteral("events")]
-                                      .toArray();
-        for (const auto &v : events) {
-            const QJsonObject o = v.toObject();
-            if (o[QStringLiteral("status")].toString() != QStringLiteral("pending"))
-                continue;
-            const qint64 deliverAt =
-                static_cast<qint64>(o[QStringLiteral("deliverAtMs")].toDouble(0));
-            if (deliverAt > now)
-                scheduled++;
-            else
-                pending++;
-        }
+        const agentharness::AgentQueueCounts counts = agentharness::queueCounts(
+            agentharness::InboxDocument::fromJson(inboxFile.readAll()), now);
+        pending = counts.queued;
+        scheduled = counts.scheduled;
     }
-    QFile tasksFile(home + QStringLiteral("/tasks.json"));
+    QFile tasksFile(Paths::gahHome() + QStringLiteral("/tasks.json"));
     if (tasksFile.open(QIODevice::ReadOnly)) {
         const QJsonArray tasks = QJsonDocument::fromJson(tasksFile.readAll())
                                      .object()[QStringLiteral("tasks")]

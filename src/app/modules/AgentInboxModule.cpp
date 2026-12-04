@@ -199,10 +199,7 @@ void AgentInboxModule::drain()
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     int dispatched = 0;
-    int deadCount = 0;
     for (auto &event : m_inbox.events) {
-        if (event.status == QStringLiteral("dead"))
-            deadCount++;
         if (event.status != QStringLiteral("pending") || event.nextAttemptMs > now)
             continue;
         if (m_inFlight.contains(event.id))

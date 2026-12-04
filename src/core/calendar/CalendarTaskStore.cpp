@@ -75,6 +75,36 @@ QString CalendarTaskItem::makeId()
     return QUuid::createUuid().toString(QUuid::Id128).left(8);
 }
 
+bool isVisibleItem(const CalendarTaskItem &t)
+{
+    return !t.ai; // T-122：ai 条目用户不可见（唯一出口，见 .h 注释）
+}
+
+QVector<CalendarTaskItem> visibleItems(QVector<CalendarTaskItem> tasks)
+{
+    tasks.erase(std::remove_if(tasks.begin(), tasks.end(),
+                               [](const CalendarTaskItem &t) { return t.ai; }),
+                tasks.end());
+    return tasks;
+}
+
+int locateTodo(const QVector<CalendarTaskItem> &items, const QString &id,
+               const QString &match)
+{
+    if (!id.isEmpty()) {
+        for (int i = 0; i < items.size(); ++i)
+            if (items.at(i).id == id)
+                return i;
+        return -1;
+    }
+    if (!match.isEmpty()) {
+        for (int i = 0; i < items.size(); ++i)
+            if (items.at(i).text.contains(match))
+                return i;
+    }
+    return -1;
+}
+
 bool CalendarTaskStore::isDateKey(const QString &key)
 {
     if (key.size() != 10)
@@ -115,6 +145,19 @@ bool CalendarTaskStore::fromJson(const QString &json)
     return true;
 }
 
+// 导入档解析（importTasks 专用，批4 ai 口径闭合）：与 fromJson 的唯一差别
+// 是对 Ai=true 条目剥离标记——用户导入的条目=用户可见，防外部 JSON 注入
+// 幽灵 AI 待办。load() 走 fromJson 不受影响：盘上条目的 ai 标记只在导入时降级
+bool CalendarTaskStore::importJson(const QString &json)
+{
+    if (!fromJson(json))
+        return false;
+    for (auto it = m_days.begin(); it != m_days.end(); ++it)
+        for (CalendarTaskItem &t : it.value())
+            t.ai = false;
+    return true;
+}
+
 // 读 tasks.json：文件缺失 = 首次使用，空载（不留证）；解析失败 = 原档改名 .bad
 // 留证后空载（与 BoxCatalog 同法，防坏档反复出现且绝不覆盖式修复）
 CalendarTaskStore CalendarTaskStore::load()
@@ -134,7 +177,8 @@ CalendarTaskStore CalendarTaskStore::load()
     return store;
 }
 
-// 全库序列化（save/exportJson 共用）：同一遍历顺序、同一序列化器，输出字节一致
+// 全库序列化（仅 save 用）：全量含 ai 条目。exportJson 不再走此处（批4 O-1
+// 注释修正：导出经 visibleItems 过滤 ai，两者输出不再字节一致）
 QJsonObject CalendarTaskStore::toJsonObject() const
 {
     QJsonObject root;
@@ -160,7 +204,12 @@ void CalendarTaskStore::save() const
 
 QString CalendarTaskStore::exportJson() const
 {
-    return QString::fromUtf8(QJsonDocument(toJsonObject()).toJson(QJsonDocument::Indented));
+    // 导出 = 用户文件口径（批4 ai 口径闭合）：ai 条目（用户不可见的 agent
+    // 自管条目）不落进用户导出档；盘上 tasks.json 走 save() 不受影响
+    QJsonObject root;
+    for (auto it = m_days.constBegin(); it != m_days.constEnd(); ++it)
+        root.insert(it.key(), tasksToArray(visibleItems(it.value())));
+    return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
 }
 
 void CalendarTaskStore::mergeFrom(const CalendarTaskStore &other)

@@ -5,7 +5,7 @@
 // 每行 = 该条目的全量快照，后行覆盖前行（last-wins 折叠）。
 // ============================================================
 
-import { promises as fs } from "node:fs";
+import { appendFileSync, promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 
 export type WakeStatus = "pending" | "running" | "done" | "failed";
@@ -80,7 +80,7 @@ export class WakeInbox {
         recovered.push(item);
       }
     }
-    for (const item of recovered) await this.appendSnapshot(item);
+    for (const item of recovered) this.appendSnapshot(item);
   }
 
   async enqueue(
@@ -111,7 +111,7 @@ export class WakeInbox {
     };
     this.byId.set(item.id, item);
     this.ordered.push(item);
-    await this.appendSnapshot(item);
+    this.appendSnapshot(item);
     this.onEnqueued?.();
     return item;
   }
@@ -135,7 +135,7 @@ export class WakeInbox {
       const item = this.byId.get(id);
       if (!item || item.deleted) continue;
       item.deleted = true;
-      await this.appendSnapshot(item);
+      this.appendSnapshot(item);
       n++;
     }
     if (n > 0) this.onEnqueued?.();
@@ -151,7 +151,7 @@ export class WakeInbox {
     const item = this.byId.get(id);
     if (!item) return;
     Object.assign(item, patch);
-    await this.appendSnapshot(item);
+    this.appendSnapshot(item);
   }
 
   /** 取最老的到期 pending（不改状态——调用方置 running；延迟条目到期才可选） */
@@ -173,7 +173,11 @@ export class WakeInbox {
     return this.ordered;
   }
 
-  private async appendSnapshot(item: WakeItem): Promise<void> {
-    await fs.appendFile(this.filePath, JSON.stringify(item) + "\n", "utf8");
+  /** 快照落盘：同步追加（store.ts/obs.ts 同款论证）——libuv 线程池下并发
+   *  appendFile 落盘顺序不保证等于调用序，而折叠按行序 last-wins，乱序即
+   *  旧状态覆写新状态（重启后 done 回退 pending 被重复执行）；事件低频、
+   *  单条小，同步微秒级阻塞对单线程侧车无红线顾虑 */
+  private appendSnapshot(item: WakeItem): void {
+    appendFileSync(this.filePath, JSON.stringify(item) + "\n", "utf8");
   }
 }

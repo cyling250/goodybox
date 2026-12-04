@@ -1,5 +1,6 @@
-// session 用例：JSONL 冷恢复/坏行容忍；收件箱折叠/状态机/崩溃回退 pending
-import { appendFile, mkdtemp } from "node:fs/promises";
+// session 用例：JSONL 冷恢复/坏行容忍；收件箱折叠/状态机/崩溃回退 pending；
+// 并发追加落盘序=调用序（数据完整性批2）
+import { appendFile, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -58,6 +59,27 @@ describe("JsonlSession", () => {
     expect(b.messages()[0].role).toBe("system");
     expect(b.messages()[1].content).toContain("上下文压缩点");
     expect(b.messages()[3].content).toBe("压缩后新消息"); // 折叠后可继续追加
+  });
+
+  it("百次并发追加：落盘序=调用序，冷恢复不丢行不错序（锁行为防回退）", async () => {
+    const file = await tmpFile("session-race.jsonl");
+    const a = new JsonlSession(file);
+    await Promise.all(
+      Array.from({ length: 100 }, (_, i) => a.appendMessage({ role: "user", content: `消息 ${i}` })),
+    );
+
+    const raw = await readFile(file, "utf8");
+    const lines = raw.trim().split("\n");
+    expect(lines).toHaveLength(100);
+    // 行序即调用序：第 i 行必是第 i 次调用的内容
+    expect(JSON.parse(lines[0])).toMatchObject({ message: { content: "消息 0" } });
+    expect(JSON.parse(lines[99])).toMatchObject({ message: { content: "消息 99" } });
+
+    const b = new JsonlSession(file);
+    await b.load();
+    expect(b.messages()).toHaveLength(100);
+    expect(b.messages()[99].content).toBe("消息 99");
+    expect(b.skippedLines).toBe(0);
   });
 });
 
@@ -118,5 +140,34 @@ describe("WakeInbox", () => {
     inbox.onEnqueued = () => kicked++;
     await inbox.enqueue("manual", "x");
     expect(kicked).toBe(1);
+  });
+
+  it("百次并发 enqueue+setStatus 交错：落盘序=调用序，折叠终态=最后一次调用", async () => {
+    const file = await tmpFile("wake-race.jsonl");
+    const inbox = new WakeInbox(file);
+    const item = await inbox.enqueue("manual", "并发写");
+    // 同一条目交错双态写百次：第 k 次（1 基）奇数→pending、偶数→done，
+    // 末次（#100）应为 done；若落盘乱序（线程池竞争），last-wins 折叠
+    // 可能读到旧状态（重启后 done 回退 pending 被重复执行的根因）
+    await Promise.all(
+      Array.from({ length: 100 }, (_, i) =>
+        inbox.setStatus(item.id, { status: i % 2 === 0 ? "pending" : "done" }),
+      ),
+    );
+
+    const raw = await readFile(file, "utf8");
+    const lines = raw.trim().split("\n");
+    expect(lines).toHaveLength(101); // 1 入队 + 100 次状态写，一行不丢
+    const statuses = lines
+      .slice(1)
+      .map((l) => (JSON.parse(l) as { status: string }).status);
+    expect(statuses).toEqual(
+      Array.from({ length: 100 }, (_, i) => (i % 2 === 0 ? "pending" : "done")),
+    );
+
+    const reloaded = new WakeInbox(file);
+    await reloaded.load();
+    expect(reloaded.all()).toHaveLength(1);
+    expect(reloaded.all()[0].status).toBe("done"); // 最后一次调用的状态
   });
 });

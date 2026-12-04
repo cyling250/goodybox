@@ -263,7 +263,8 @@ void TodoProposalDialog::rebuild()
 
 void TodoProposalDialog::closeEvent(QCloseEvent *event)
 {
-    // 提案不随窗口关闭丢失：留在目录里，下轮 todo-proposal.dirty/手动重开再现
+    // 提案不随窗口关闭丢失：留在目录里，下轮 todo-proposal.dirty 再现；
+    // 冷却到期（10min）后 MainWindow 查仍有未裁决提案会补弹一次（批4）
     event->accept();
 }
 

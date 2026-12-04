@@ -6,7 +6,7 @@
 // §7.3 如实标注非 OS 级强制）。
 // ============================================================
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import path from "node:path";
 import type { Tool } from "../loop/loop.ts";
 import type { ToolSpec } from "../provider/types.ts";
@@ -14,6 +14,17 @@ import type { ToolSpec } from "../provider/types.ts";
 const OUTPUT_CAP = 32 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
+
+/**
+ * win32 超时杀进程树（工单批3-5）：child.kill("SIGKILL") 只杀直接子进程，
+ * cmd /c 拉起的孙进程（如 node 长睡）泄漏占管道——taskkill /T /F 整树收口
+ *（GahModule.cpp shutdownSidecar 先例同款）；失败仅记日志，超时消息照常返回。
+ */
+function killTreeWin32(pid: number): void {
+  execFile("taskkill", ["/PID", String(pid), "/T", "/F"], (err) => {
+    if (err) console.error(`gah shell: taskkill 收尾失败（pid ${pid}）：${String(err)}`);
+  });
+}
 
 /** 解码子进程输出：UTF-8 优先，替换符占比高（GBK 控制台）回退 GBK */
 function decodeOutput(buf: Buffer): string {
@@ -69,6 +80,9 @@ export function createShellTool(rootDir: string): Tool {
     return new Promise<string>((resolve) => {
       const child = spawn(command.file, command.args, {
         cwd: path.resolve(rootDir),
+        // stdin 显式断开（工单批3-6）：默认 pipe 且从不关闭，`more` 等读
+        // stdin 的命令会干等到超时——ignore（Windows 下空设备）立即 EOF
+        stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });
       const chunks: Buffer[] = [];
@@ -84,7 +98,9 @@ export function createShellTool(rootDir: string): Tool {
       const timer = setTimeout(() => {
         if (done) return;
         done = true;
-        child.kill("SIGKILL");
+        // win32 走整树收口（孙进程不泄漏），其余平台保持 SIGKILL 原口径
+        if (isWin && child.pid) killTreeWin32(child.pid);
+        else child.kill("SIGKILL");
         resolve(`错误：命令超时（${timeoutMs}ms）已终止\n${decodeOutput(Buffer.concat(chunks)).slice(0, OUTPUT_CAP)}`);
       }, timeoutMs);
 

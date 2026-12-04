@@ -131,3 +131,44 @@
 - **待用户决策**：#1/#2 清单 11 项 + #3 新增 2 项（CaptureHistoryJob 小写盘口径、BoxLayout 预留接口）= 13 项
 - **降级项余量**：保存截图提示/草稿拖动全屏 update/玻璃圆角归档（3 条维持）；domain_tests 拆分、F1 主链线程池化等后置批沿用
 - **运行 #4 续接入口**：core 与 UI 两域余量已全部精读完毕；下轮探查建议转向 ①app 装配层与模块接线（C′ 已读但可再深挖）②7e6fc52+本笔新代码的增量复审 ③或待用户决策 13 项批复后定向施工；继续 `/optimize` 空参可跑，收益预期递减
+
+## 运行 #4（2026-12-04）
+
+- **运行参数**：空（续接；开工时工作区含 T-120~T-122 未提交成果 → 用户授权代提交检查点为基线）
+- **基线 commit**：`4cba793`（chore(checkpoint) T-120~T-122 成果入册，54 文件 +3540/−704；GoodyBox.exe 生产实例全程在跑 → C++ 验证一律走 build-check 旁路，P-080/P-101 纪律全程生效）
+- **增量界定**：1555546（运行 #3 收尾）..4cba793 ≈ 90 提交、143 文件 +18340/−4493——**GAH 子系统（gah/ TS 全量）与 T-109~T-122 全部为未审新代码**；探查 A（功能+代码 36 条，gah/src 4130 行 32 文件整读）＋探查 B（测试+文档+UI 24 条；vitest 实测 108 绿、ctest 116 绿、build-check 过期增量重建后绿、handover 三板块超预算、README 八处失真、双端 UI 八项体检）并行
+- **阶段 2 主审**：36+24 条过滤为 9 修改批+补丁批+主档批；批 4、批 7 各一次返工后复验通过；0 批回滚
+
+| 批 | 内容 | 结果 |
+|---|---|---|
+| 1 | 测试保护网（TS）：provider 思考强度矩阵+400/422 剥离降级、gateway T-120 管理面 CRUD+上限 20 真触发、loop toolEnabled、config 旧形迁移、别名/契约+**跨语言镜像防漂移**（正则提取 McpModules.cpp 对照 modules.ts） | ✅ 108→131 绿，零实现改动，无 skip/bug |
+| 2 | GAH 数据完整性：冷回填覆写 reply→insertIfAbsent 仅缺才插（终态不下沉）；runChat 补 failed 收口（对称 wake 链）；JSONL 追加并发乱序→appendFileSync（obs 先例） | ✅ 136 绿；+5 用例含真子进程集成（chat-finalize） |
+| 3 | GAH 稳健+安全十修：config 坏档兜底；events 4000 截断+pruneEvents 30 天保留（主审代决）；MCP 子进程死亡感知（onclose 先于 connect+身份短路+单飞补拉）；**自定义 server 环境白名单**（buildCustomServerEnv 七键，内置九模块不受影响）；shell 超时 taskkill 杀树+stdin ignore；压缩轮 AbortSignal.timeout；重试退避可中断；**grep worker 化**（Node24 直载 .ts 实测可行，10s 预算 terminate）；webstate 500ms 缓存+写失效 | ✅ 151 绿；+15 用例（含杀树 CIM 查证、真 sidecar 集成） |
+| 4 | C++ 修复八项+返工：队列摘要字段错读（deliverAtMs→nextAttemptMs）+O-1 返工补读路径（gahHome→agentDataDir 与写入方同源，计数抽 AgentHarness::queueCounts 纯函数）；孤儿收口杀前验映像名（pidIsNode）；TodoProposal QSaveFile+.bad 留证；locateTodo 去重单一出口；ai 可见过滤五处收口 visibleItems；导出滤 ai+导入剥标记（主审代决）；deadCount 死变量；提案冷却到期补弹（单飞+走既有防抖） | ✅ ctest 116→119 槽；返工一次（O-1）复验通过 |
+| 5 | gateway 注册表化：620 行 if-链→43 条路由表+通用分发器（bodyLimit 逐条显式化）；token 比较改 timingSafeEqual；safeName 加固（`:`/保留名）；既有测试零改动作等价基准 | ✅ 154 绿；+3 用例；既有裸奔端点错误路径收敛为 400（缺陷收敛非回归） |
+| 6 | main.ts 按域拆分：1022→647 行，admin/ 五模块（webstate/overrides/contextAdmin/mcpAdmin/providerAdmin），依赖单向；safeName 收敛到加固版；drainPromise_PENDING 死代码删 | ✅ 154 绿零测试改动；32 字段 handlers 逐名比对一致 |
+| 7 | 网页 UI 八项：开关 160ms 过渡+translateX+reduced-motion；hex 保值收编 17→5 行（返工一次：3 处收编即变色→--err-strong/--code-bg 保值 token 复验通过）；主按钮对比度 2.97→4.63:1（--accent-strong 精算达标）；850ms 弹簧豁免留痕；retireView reduced-motion 早退；自定义任务失败 ctStatus 反馈；tablist 方向键导航；saveProvider 去重 | ✅ 154 绿；node --check 过；冒烟 200+进程收净 |
+| 8 | 原生 UI：ManualCommandCard 六处 hex 收编 Fluent token（新增 accentAmber=#E8A33D 保值）；ElasticNavIndicator m_accent/m_barLeft 每帧缓存+滚动预防接线；视觉参数零改动 | ✅ ctest 119 绿；--clean-full 重编 0 代码警告 |
+| 9 | README 失真修正 11 处：MCP 九模块口径×3、目录树补 gah//agentharness、GAH 七栏目+CRON、Ctrl+G、设置导航 8 项、智能体两行（提案制+模型 API 网页唯一真源）、日历行直读+提案、架构图 10 模块、翻译页四行合一、1+9 进程拓扑、使用指南两行 | ✅ 独立验收逐条对照代码吻合 |
+| 补丁 | 代码侧 6 处「三视图/四视图」旧文案（含 2 处 UI 可见：热键卡 desc、对话入口卡描述） | ✅ src/ 全树零命中；119 绿 |
+| 10 | handover 压实+快照刷新（主档亲自）：四验证块归档两册、P-089~099 归档、台账 34 旧行剪 ledger-arch、快照十三处、P-113~115 补编、T-123 入档 | ✅ 本册即产物 |
+
+- **测试基线**：vitest 108→154（批1 +23 / 批2 +5 / 批3 +15 / 批5 +3）；ctest 116→119 槽（批 4 +3；QtTest Totals 含 2 自动槽，槽函数 117）
+
+## 主审过滤记录 #4（登记不做/待用户决策）
+
+- [需人工确认→待用户决策·新 3 项] ①shell 工具默认放行无审批卡片（蓝图 §7.3 明示取舍+AGENTS.md 双禁令兜底；候选：桌面审批卡片/网页公示）②DSH 清场 PowerShell 全盘扫 @deepseek-ai 标记即杀（候选：父链/家目录过滤或一次性化）③自定义 CRON 错过分钟不补跑的网页口径注明（与 C++ 三件套明示口径一致，补文案即可）
+- [反过度设计降级] 核心五件工具 if-链注册表化（5 条在「两行 if」边界）；模块目录/别名跨语言镜像改单一资源（以批 1 跨语言一致性测试替代）
+- [沿用登记] 待用户决策累计 16 项（#1/#2 的 11 项+#3 的 2 项+本轮 3 项）；旧坑 P-093/P-099 体例超行（旧条目不改写）；UI 纯逻辑抽测（ElasticNavIndicator 弹簧/TodoProposalDialog badge）后置
+
+## 覆盖率进度 #4
+
+- 结构化：154 vitest 用例新增覆盖——provider thinking 逐商矩阵与剥离降级、gateway 43 路由完整性+T-120 管理面、loop toolEnabled、config 迁移、跨语言镜像、冷回填/终态保持、chat failed 收口（真子进程）、JSONL 并发序（百次交错）、events 截断/保留期、MCP 环境白名单矩阵+死亡感知（真 stdio）、shell 杀树（CIM 查证）/stdin、grep 病态正则限时（真指数模式）、压缩轮超时（真 abort 口径）、可中断退避（计时）、webstate 写后读（真 sidecar）、queueCounts、可见过滤与导出导入 ai 口径。ctest +3：queueCounts、visibleFilter、exportImportAi
+- 工具化：OpenCppCoverage 仍未安装（禁自装），行覆盖不可量化
+
+## 剩余待办 / 下次续接入口（#4 后）
+
+- **待用户**：①工作树提交确认（运行 #4 全部改动，可单笔或按批拆）②真机验证清单见 handover 当前任务 T-123 块（网页八项观感/设置页弹性条与新文案/导出无 ai/队列摘要计数恢复/提案补弹）③生产重链（下次托盘退出）与侧车重启后观察
+- **待用户决策**：16 项（清单见上与 #1/#2/#3 沿用项）
+- **批间遗留**：无阻塞（O-1 读路径、O-3 注释、三视图旧文案均已在批内闭环；O-2 计数口径随本档压实统一）
+- **运行 #5 续接入口**：gah/ 与 core/UI 增量本轮已全量精读+整改，收益预期显著递减；下轮建议 ①本轮改动的增量复审 ②16 项待决策批复后定向施工 ③覆盖率工具授权后补基线；或待新功能批次后再跑

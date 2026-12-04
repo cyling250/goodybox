@@ -4,10 +4,13 @@
 //   M2: chat（SSE 流式）/task（create·list·confirm）/question（list·answer）
 // 仅绑 127.0.0.1，单 token 鉴权（/health 豁免——看门狗探活与孤儿探测
 // 不需要 token）。
+// 批 5 重构（行为等价，基准 = test/gateway.test.ts 全部用例）：路由注册
+// 表化——43 条端点集中登记于 buildRoutes，通用分发器统一处理 token 鉴权
+// （timingSafeEqual 常量时间比较）、POST 读体＋JSON.parse、错误响应形态。
 // ============================================================
 
 import http from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,6 +128,601 @@ async function readBody(req: http.IncomingMessage, capBytes: number): Promise<st
   });
 }
 
+// ---- token 鉴权（批 5：常量时间比较）。长度不等先短路——timingSafeEqual
+// 对不等长输入会抛；长度本身泄漏可接受。token 仍经 Bearer 头/URL query 传
+// 递，传递方式不动（网页捕获流程依赖）。----
+function tokenMatches(given: string, expected: string): boolean {
+  const a = Buffer.from(given, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// ---- 文件名白名单（批 5 加固）：单段纯名字，既有放行行为不变。在既有
+// 「拒 / \ ..」之上补：①含冒号一律拒（盘符 C:name / NTFS ADS file:stream
+// 形态）；②Windows 保留设备名拒（按扩展名前的主干判断，大小写不敏感）。
+// 注：main.ts 装配侧同名校验批 6 拆分时收敛到此实现，本批不动 main.ts。----
+const WINDOWS_RESERVED_STEMS = new Set([
+  "CON", "PRN", "AUX", "NUL",
+  "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+  "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+]);
+
+export function safeName(name: string): string | null {
+  if (!name || name.includes("/") || name.includes("\\") || name.includes("..")) return null;
+  if (name.includes(":")) return null; // 盘符（C:name）/ NTFS ADS（file:stream）
+  if (WINDOWS_RESERVED_STEMS.has(name.split(".")[0].toUpperCase())) return null;
+  return name;
+}
+
+// ---- 路由注册表（批 5）。匹配语义与旧 if-链逐点一致：`METHOD pathname`
+// 精确匹配（URL 构造已剥 query string），无前缀匹配端点；鉴权豁免仅
+// / 与 /health（auth:false），未匹配路径同样先鉴权（坏 token 打未知路径
+// 回 401 而非 404，旧口径如此）。bodyLimit：POST 读体字节上限，null=该
+// 端点不读体（显式标注，仅 /skills/refresh）；GET 一律不读体。----
+
+export interface RouteContext {
+  req: http.IncomingMessage;
+  res: http.ServerResponse;
+  /** 已剥 query 的 URL（匹配按 pathname；参数取 searchParams） */
+  url: URL;
+  /** POST 且 bodyLimit 非 null 时为 JSON.parse 后的请求体；否则 undefined */
+  body?: unknown;
+}
+
+export interface GatewayRoute {
+  method: "GET" | "POST";
+  path: string;
+  /** token 鉴权；豁免仅 / 与 /health */
+  auth: boolean;
+  /** POST 读体上限（字节）；null=不读体（显式标注）；GET 恒 null */
+  bodyLimit: number | null;
+  handler: (ctx: RouteContext) => void | Promise<void>;
+}
+
+export interface RouteDeps {
+  feed: Feed;
+  inbox: WakeInbox;
+  tasks: TaskStore;
+  questions: QuestionStore;
+  /** 可观测性快照源（工具统计/调度统计/持久化事件回放）；缺省回空快照 */
+  obs?: ObsLog;
+  handlers: GatewayHandlers;
+}
+
+export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
+  const { feed, inbox, tasks, questions, handlers } = deps;
+  const obs = deps.obs;
+  return [
+    // 三视图单页（M2 视图宿主）：页面本身零数据，API 各自带 token 鉴权
+    {
+      method: "GET", path: "/", auth: false, bodyLimit: null,
+      handler: ({ res }) => {
+        try {
+          const html = readFileSync(path.join(WEB_DIR, "index.html"));
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          res.end(html);
+        } catch {
+          json(res, 404, { error: "web ui not found" });
+        }
+      },
+    },
+    // 探活豁免鉴权（无信息量）
+    {
+      method: "GET", path: "/health", auth: false, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, { ok: true });
+      },
+    },
+
+    // 状态看板（用户知情权：队列/排定/任务/记忆）
+    {
+      method: "GET", path: "/status", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.status());
+      },
+    },
+    // ---- 七栏目管理面（T-115）：上下文管理/技能/MCP/个性化提示词 ----
+    {
+      method: "GET", path: "/context", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.contextList());
+      },
+    },
+    {
+      method: "POST", path: "/context/delete", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { kind, key } = body as { kind?: string; key?: string };
+        if (!kind || typeof key !== "string") {
+          json(res, 400, { error: "kind/key required" });
+          return;
+        }
+        json(res, 200, handlers.contextDelete(kind, key));
+      },
+    },
+    {
+      method: "POST", path: "/context/inject", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: ({ res, body }) => {
+        const { text } = body as { text?: string };
+        if (typeof text !== "string") {
+          json(res, 400, { error: "text required" });
+          return;
+        }
+        json(res, 200, handlers.contextInject(text));
+      },
+    },
+    {
+      method: "GET", path: "/skills", auth: true, bodyLimit: null,
+      handler: async ({ res }) => {
+        json(res, 200, await handlers.skillsList());
+      },
+    },
+    {
+      method: "POST", path: "/skills/refresh", auth: true,
+      bodyLimit: null, // 既有口径：本端点不读体
+      handler: async ({ res }) => {
+        json(res, 200, await handlers.skillsRefresh());
+      },
+    },
+    {
+      method: "GET", path: "/skill-content", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const name = url.searchParams.get("name") ?? "";
+        if (!name) {
+          json(res, 400, { error: "name required" });
+          return;
+        }
+        json(res, 200, handlers.skillContent(name));
+      },
+    },
+    {
+      method: "POST", path: "/skills/toggle", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { name, enabled } = body as { name?: string; enabled?: boolean };
+        if (!name || typeof enabled !== "boolean") {
+          json(res, 400, { error: "name/enabled required" });
+          return;
+        }
+        json(res, 200, handlers.toggleSkill(name, enabled));
+      },
+    },
+    {
+      method: "GET", path: "/mcp", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.mcpList());
+      },
+    },
+    {
+      method: "POST", path: "/mcp/toggle", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { name, enabled } = body as { name?: string; enabled?: boolean };
+        if (!name || typeof enabled !== "boolean") {
+          json(res, 400, { error: "name/enabled required" });
+          return;
+        }
+        json(res, 200, handlers.toggleTool(name, enabled));
+      },
+    },
+    // ---- MCP 管理面（T-120）：内置模块启停 + 用户自定义 server CRUD ----
+    {
+      method: "POST", path: "/mcp/module", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        const { id, enabled } = body as { id?: string; enabled?: boolean };
+        if (!id || typeof enabled !== "boolean") {
+          json(res, 400, { error: "id/enabled required" });
+          return;
+        }
+        json(res, 200, await handlers.mcpModuleSet(id, enabled));
+      },
+    },
+    {
+      method: "POST", path: "/mcp/servers", auth: true, bodyLimit: 16 * 1024,
+      handler: async ({ res, body }) => {
+        const p = body as { name?: string } & Record<string, unknown>;
+        if (!p.name || typeof p.name !== "string") {
+          json(res, 400, { error: "name required" });
+          return;
+        }
+        json(res, 200, await handlers.mcpServerUpsert(p.name, p));
+      },
+    },
+    {
+      method: "POST", path: "/mcp/servers/delete", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        const { name } = body as { name?: string };
+        if (!name || typeof name !== "string") {
+          json(res, 400, { error: "name required" });
+          return;
+        }
+        json(res, 200, await handlers.mcpServerDelete(name));
+      },
+    },
+    // ---- 模型 API（T-120 智能体设置页唯一编辑口）----
+    {
+      method: "GET", path: "/provider", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.providerGet());
+      },
+    },
+    {
+      method: "POST", path: "/provider", auth: true, bodyLimit: 16 * 1024,
+      handler: ({ res, body }) => {
+        json(res, 200, handlers.providerSet(body as Record<string, unknown>));
+      },
+    },
+    {
+      method: "POST", path: "/provider/test", auth: true, bodyLimit: 16 * 1024,
+      handler: async ({ res, body }) => {
+        json(res, 200, await handlers.providerTest(body as Record<string, unknown>));
+      },
+    },
+    {
+      method: "GET", path: "/prompt", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.promptGet());
+      },
+    },
+    {
+      method: "GET", path: "/model-config", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.modelConfigGet());
+      },
+    },
+    {
+      method: "POST", path: "/model-config", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { thinking } = body as { thinking?: string };
+        if (typeof thinking !== "string") {
+          json(res, 400, { error: "thinking required" });
+          return;
+        }
+        json(res, 200, handlers.modelConfigSet(thinking));
+      },
+    },
+    {
+      method: "POST", path: "/open-dir", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { kind, name } = body as { kind?: string; name?: string };
+        if (typeof kind !== "string") {
+          json(res, 400, { error: "kind required" });
+          return;
+        }
+        json(res, 200, handlers.openDir(kind, typeof name === "string" ? name : undefined));
+      },
+    },
+    {
+      method: "POST", path: "/prompt", auth: true, bodyLimit: 128 * 1024,
+      handler: ({ res, body }) => {
+        const { text } = body as { text?: string };
+        if (typeof text !== "string") {
+          json(res, 400, { error: "text required" });
+          return;
+        }
+        json(res, 200, handlers.promptSave(text));
+      },
+    },
+
+    // 收件条目工作流（T-109 增删查的「查」：per-item 事件时间线）
+    {
+      method: "GET", path: "/run-events", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const runId = url.searchParams.get("runId") ?? "";
+        if (!runId) {
+          json(res, 400, { error: "runId required" });
+          return;
+        }
+        json(res, 200, { runId, events: handlers.runEvents(runId) });
+      },
+    },
+
+    // 类 SQL 查询（本地数据库：结构化过滤 + SELECT 白名单，只读）
+    {
+      method: "GET", path: "/query", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const num = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+        json(res, 200, {
+          runs: handlers.queryRuns({
+            source: url.searchParams.get("source") ?? undefined,
+            status: url.searchParams.get("status") ?? undefined,
+            fromMs: num("fromMs"),
+            toMs: num("toMs"),
+            q: url.searchParams.get("q") ?? undefined,
+            limit: num("limit"),
+          }),
+        });
+      },
+    },
+    {
+      method: "POST", path: "/query/select", auth: true, bodyLimit: 64 * 1024,
+      handler: ({ res, body }) => {
+        const { sql } = body as { sql?: string };
+        if (!sql) {
+          json(res, 400, { error: "sql required" });
+          return;
+        }
+        json(res, 200, handlers.select(sql));
+      },
+    },
+
+    // 自动化任务页（T-116 内置改 CRON 口径：digestCron/monthlyCron/todoCron）
+    {
+      method: "GET", path: "/schedule", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.scheduleGet());
+      },
+    },
+    {
+      method: "POST", path: "/schedule/builtin", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const patch = body as Record<string, string>;
+        for (const v of Object.values(patch)) {
+          if (typeof v !== "string" || !cronValid(v)) {
+            json(res, 400, { error: "CRON 表达式须为五段（分 时 日 月 周）：" + String(v) });
+            return;
+          }
+        }
+        json(res, 200, handlers.builtinSet(patch));
+      },
+    },
+    {
+      method: "POST", path: "/schedule/custom", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: ({ res, body }) => {
+        const p = body as { name?: string; cron?: string; prompt?: string };
+        if (!p.name || !p.cron || !p.prompt) {
+          json(res, 400, { error: "name/cron/prompt required" });
+          return;
+        }
+        try {
+          const task = handlers.customAdd(p.name, p.cron, p.prompt);
+          json(res, 200, { accepted: true, task });
+        } catch (err) {
+          json(res, 400, { error: String(err) });
+        }
+      },
+    },
+    {
+      method: "POST", path: "/schedule/custom/update", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: ({ res, body }) => {
+        const p = body as { id?: string; patch?: Record<string, unknown> };
+        if (!p.id || !p.patch) {
+          json(res, 400, { error: "id/patch required" });
+          return;
+        }
+        handlers.customUpdate(p.id, p.patch);
+        json(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST", path: "/schedule/custom/delete", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { id } = body as { id?: string };
+        if (!id) {
+          json(res, 400, { error: "id required" });
+          return;
+        }
+        handlers.customDelete(id);
+        json(res, 200, { ok: true });
+      },
+    },
+
+    // 删除（谁都不许改，只许删）：tombstone 追加，单删/批量皆可
+    {
+      method: "POST", path: "/wake/delete", auth: true, bodyLimit: 64 * 1024,
+      handler: async ({ res, body }) => {
+        const parsed = body as { id?: string; ids?: string[] };
+        const ids = Array.isArray(parsed.ids)
+          ? parsed.ids.filter((x) => typeof x === "string" && x)
+          : typeof parsed.id === "string"
+            ? [parsed.id]
+            : [];
+        if (ids.length === 0) {
+          json(res, 400, { error: "id(s) required" });
+          return;
+        }
+        const deleted = await handlers.deleteWakes(ids);
+        json(res, 200, { deleted });
+      },
+    },
+
+    {
+      method: "POST", path: "/wake", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: async ({ res, body }) => {
+        const parsed = body as {
+          source?: string;
+          text?: string;
+          dedupKey?: string;
+        };
+        const text = typeof parsed.text === "string" ? parsed.text : "";
+        if (!text.trim()) {
+          json(res, 400, { error: "text required" });
+          return;
+        }
+        if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
+          json(res, 413, { error: "text too large" });
+          return;
+        }
+        const item = await inbox.enqueue(
+          parsed.source ?? "gateway",
+          text,
+          undefined,
+          typeof parsed.dedupKey === "string" ? parsed.dedupKey : undefined,
+        );
+        json(res, 200, { accepted: true, id: item.id });
+      },
+    },
+
+    // ---- chat.send（M2 视图一）：SSE 流式轮 ----
+    {
+      method: "POST", path: "/chat", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: async ({ res, body }) => {
+        const parsed = body as { text?: string };
+        const text = typeof parsed.text === "string" ? parsed.text : "";
+        if (!text.trim() || Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
+          json(res, 400, { error: "text required (1~64KB)" });
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        });
+        const onDelta = (t: string) => {
+          res.write(`data: ${JSON.stringify({ type: "delta", text: t })}\n\n`);
+        };
+        try {
+          const { reply, runId } = await handlers.chat(text, onDelta);
+          res.write(`data: ${JSON.stringify({ type: "done", reply, runId })}\n\n`);
+        } catch (err) {
+          res.write(`data: ${JSON.stringify({ type: "error", error: String(err) })}\n\n`);
+        }
+        res.end();
+      },
+    },
+
+    // ---- 任务（M2 视图三）----
+    {
+      method: "GET", path: "/tasks", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, { tasks: tasks.all() });
+      },
+    },
+    {
+      method: "POST", path: "/task/create", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: async ({ res, body }) => {
+        const parsed = body as { title?: string; detail?: string };
+        const title = (parsed.title ?? "").trim();
+        if (!title) {
+          json(res, 400, { error: "title required" });
+          return;
+        }
+        const task = await tasks.create(title, (parsed.detail ?? "").trim());
+        await handlers.enqueueWake(`task:${task.id}`, taskWakeText(task));
+        json(res, 200, { accepted: true, task });
+      },
+    },
+    {
+      method: "POST", path: "/task/confirm", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        const { id } = body as { id?: string };
+        if (!id || !tasks.get(id)) {
+          json(res, 404, { error: "task not found" });
+          return;
+        }
+        await tasks.setStatus(id, "done");
+        json(res, 200, { ok: true });
+      },
+    },
+
+    // ---- 提问/回注（M2 延迟决策）----
+    {
+      method: "GET", path: "/questions", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, { questions: questions.all() });
+      },
+    },
+    {
+      method: "POST", path: "/question/answer", auth: true, bodyLimit: MAX_TEXT_BYTES + 4096,
+      handler: async ({ res, body }) => {
+        const { id, answer } = body as { id?: string; answer?: string };
+        if (!id || typeof answer !== "string" || !answer.trim()) {
+          json(res, 400, { error: "id and answer required" });
+          return;
+        }
+        const wakeText = await questions.answer(id, answer.trim());
+        if (!wakeText) {
+          json(res, 404, { error: "question not found" });
+          return;
+        }
+        await handlers.enqueueWake("answer", wakeText);
+        json(res, 200, { accepted: true });
+      },
+    },
+
+    {
+      method: "GET", path: "/feed", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200);
+        json(res, 200, { events: feed.recent(limit) });
+      },
+    },
+
+    // ---- 可观测性（用户知情权：收件表/调用统计/持久化事件历史）----
+    // 收件表 = GAH 侧 wake 队列（桌面端 inbox.json 的投递后镜像，字段同源；
+    // 投递失败场景侧车往往不在——那时本页也开不了，托盘死信角标兜底）
+    // 分页条件查询（管理系统风格）：状态/来源/时间窗/文本包含四维过滤 +
+    // page/pageSize 切片；待执行·执行中置顶（第一操作面），其余最新在前。
+    {
+      method: "GET", path: "/inbox", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const num = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+        const source = url.searchParams.get("source") ?? undefined;
+        const status = url.searchParams.get("status") ?? undefined;
+        const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+        const fromMs = num("fromMs");
+        const toMs = num("toMs");
+        const page = Math.max(num("page") ?? 1, 1);
+        const pageSize = Math.min(Math.max(num("pageSize") ?? 50, 1), 200);
+        const capText = (t: string) =>
+          t.length > INBOX_TEXT_CAP ? t.slice(0, INBOX_TEXT_CAP) + "…[截断]" : t;
+        // 来源过滤：精确匹配 + 前缀匹配（task:<id> 归入 task 一档）
+        const rows = inbox.all().filter(
+          (i) =>
+            !i.deleted &&
+            (!source || i.source === source || i.source.startsWith(source + ":")) &&
+            (!status || i.status === status) &&
+            (!fromMs || i.createdAtMs >= fromMs) &&
+            (!toMs || i.createdAtMs <= toMs) &&
+            (!q || i.text.toLowerCase().includes(q)),
+        );
+        const activeRank = (i: WakeItem) =>
+          i.status === "pending" || i.status === "running" ? 0 : 1;
+        rows.sort((a, b) => activeRank(a) - activeRank(b) || b.createdAtMs - a.createdAtMs);
+        json(res, 200, {
+          total: rows.length,
+          page,
+          pageSize,
+          items: rows.slice((page - 1) * pageSize, page * pageSize).map((i) => ({
+            ...i,
+            text: capText(i.text),
+          })),
+        });
+      },
+    },
+    {
+      method: "GET", path: "/obs", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, obs ? obs.snapshot() : EMPTY_SNAPSHOT);
+      },
+    },
+
+    {
+      method: "GET", path: "/events", auth: true, bodyLimit: null,
+      handler: ({ req, res, url }) => {
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        });
+        res.write("retry: 3000\n\n");
+        // replay=0：页面已从 /obs 拉过持久化历史，SSE 只推新事件（断线重连
+        // 同 URL 也不会重放——EventSource 重连走同一 query）
+        if (url.searchParams.get("replay") !== "0") {
+          for (const evt of feed.recent(SSE_REPLAY)) {
+            res.write(`data: ${JSON.stringify(evt)}\n\n`);
+          }
+        }
+        const unsubscribe = feed.subscribe((e) => {
+          res.write(`data: ${JSON.stringify(e)}\n\n`);
+        });
+        const heartbeat = setInterval(() => res.write(": ping\n\n"), SSE_HEARTBEAT_MS);
+        req.on("close", () => {
+          clearInterval(heartbeat);
+          unsubscribe();
+        });
+      },
+    },
+  ];
+}
+
 export async function startGateway(opts: {
   port?: number;
   feed: Feed;
@@ -136,632 +734,42 @@ export async function startGateway(opts: {
   handlers: GatewayHandlers;
 }): Promise<Gateway> {
   const token = randomBytes(24).toString("hex");
-  const { feed, inbox, tasks, questions, handlers } = opts;
-  const obs = opts.obs;
+  const routes = buildRoutes(opts);
+  const routeIndex = new Map(routes.map((r) => [`${r.method} ${r.path}`, r] as [string, GatewayRoute]));
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const route = `${req.method} ${url.pathname}`;
+    const route = routeIndex.get(`${req.method} ${url.pathname}`);
 
-    // 三视图单页（M2 视图宿主）：页面本身零数据，API 各自带 token 鉴权
-    if (route === "GET /") {
+    // 单 token：Authorization: Bearer 或 ?token=（stdout 捕获 URL 直开用）；
+    // 未匹配路径同样先鉴权（旧口径：坏 token 打未知路径回 401 而非 404）
+    if (!route || route.auth) {
+      const given =
+        (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim() ||
+        url.searchParams.get("token") ||
+        "";
+      if (!tokenMatches(given, token)) {
+        json(res, 401, { error: "unauthorized" });
+        return;
+      }
+    }
+    if (!route) {
+      json(res, 404, { error: "not found" });
+      return;
+    }
+
+    // 通用分发：POST 按注册上限读体＋JSON.parse（坏体→既有 400 形态），
+    // handler 抛错/拒绝统一回既有 400 形态；SSE 端点自行写流头与长连接
+    //（回放/订阅/心跳/close 清理原样在 handler 内），语义不变
+    void (async () => {
       try {
-        const html = readFileSync(path.join(WEB_DIR, "index.html"));
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(html);
-      } catch {
-        json(res, 404, { error: "web ui not found" });
+        const body =
+          route.bodyLimit == null ? undefined : JSON.parse(await readBody(req, route.bodyLimit));
+        await route.handler({ req, res, url, body });
+      } catch (err) {
+        json(res, 400, { error: String(err) });
       }
-      return;
-    }
-
-    // 探活豁免鉴权（无信息量）
-    if (route === "GET /health") {
-      json(res, 200, { ok: true });
-      return;
-    }
-
-    // 单 token：Authorization: Bearer 或 ?token=（stdout 捕获 URL 直开用）
-    const given =
-      (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim() ||
-      url.searchParams.get("token") ||
-      "";
-    if (given !== token) {
-      json(res, 401, { error: "unauthorized" });
-      return;
-    }
-
-    // 状态看板（用户知情权：队列/排定/任务/记忆）
-    if (route === "GET /status") {
-      json(res, 200, handlers.status());
-      return;
-    }
-
-    // ---- 七栏目管理面（T-115）：上下文管理/技能/MCP/个性化提示词 ----
-    if (route === "GET /context") {
-      json(res, 200, handlers.contextList());
-      return;
-    }
-    if (route === "POST /context/delete") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { kind, key } = JSON.parse(body) as { kind?: string; key?: string };
-          if (!kind || typeof key !== "string") {
-            json(res, 400, { error: "kind/key required" });
-            return;
-          }
-          json(res, 200, handlers.contextDelete(kind, key));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /context/inject") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const { text } = JSON.parse(body) as { text?: string };
-          if (typeof text !== "string") {
-            json(res, 400, { error: "text required" });
-            return;
-          }
-          json(res, 200, handlers.contextInject(text));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "GET /skills") {
-      void (async () => {
-        json(res, 200, await handlers.skillsList());
-      })();
-      return;
-    }
-    if (route === "POST /skills/refresh") {
-      void (async () => {
-        json(res, 200, await handlers.skillsRefresh());
-      })();
-      return;
-    }
-    if (route === "GET /skill-content") {
-      const name = url.searchParams.get("name") ?? "";
-      if (!name) {
-        json(res, 400, { error: "name required" });
-        return;
-      }
-      json(res, 200, handlers.skillContent(name));
-      return;
-    }
-    if (route === "POST /skills/toggle") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { name, enabled } = JSON.parse(body) as { name?: string; enabled?: boolean };
-          if (!name || typeof enabled !== "boolean") {
-            json(res, 400, { error: "name/enabled required" });
-            return;
-          }
-          json(res, 200, handlers.toggleSkill(name, enabled));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "GET /mcp") {
-      json(res, 200, handlers.mcpList());
-      return;
-    }
-    if (route === "POST /mcp/toggle") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { name, enabled } = JSON.parse(body) as { name?: string; enabled?: boolean };
-          if (!name || typeof enabled !== "boolean") {
-            json(res, 400, { error: "name/enabled required" });
-            return;
-          }
-          json(res, 200, handlers.toggleTool(name, enabled));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    // ---- MCP 管理面（T-120）：内置模块启停 + 用户自定义 server CRUD ----
-    if (route === "POST /mcp/module") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { id, enabled } = JSON.parse(body) as { id?: string; enabled?: boolean };
-          if (!id || typeof enabled !== "boolean") {
-            json(res, 400, { error: "id/enabled required" });
-            return;
-          }
-          json(res, 200, await handlers.mcpModuleSet(id, enabled));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /mcp/servers") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 16 * 1024);
-          const p = JSON.parse(body) as { name?: string } & Record<string, unknown>;
-          if (!p.name || typeof p.name !== "string") {
-            json(res, 400, { error: "name required" });
-            return;
-          }
-          json(res, 200, await handlers.mcpServerUpsert(p.name, p));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /mcp/servers/delete") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { name } = JSON.parse(body) as { name?: string };
-          if (!name || typeof name !== "string") {
-            json(res, 400, { error: "name required" });
-            return;
-          }
-          json(res, 200, await handlers.mcpServerDelete(name));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    // ---- 模型 API（T-120 智能体设置页唯一编辑口）----
-    if (route === "GET /provider") {
-      json(res, 200, handlers.providerGet());
-      return;
-    }
-    if (route === "POST /provider") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 16 * 1024);
-          json(res, 200, handlers.providerSet(JSON.parse(body) as Record<string, unknown>));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /provider/test") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 16 * 1024);
-          json(res, 200, await handlers.providerTest(JSON.parse(body) as Record<string, unknown>));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "GET /prompt") {
-      json(res, 200, handlers.promptGet());
-      return;
-    }
-    if (route === "GET /model-config") {
-      json(res, 200, handlers.modelConfigGet());
-      return;
-    }
-    if (route === "POST /model-config") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { thinking } = JSON.parse(body) as { thinking?: string };
-          if (typeof thinking !== "string") {
-            json(res, 400, { error: "thinking required" });
-            return;
-          }
-          json(res, 200, handlers.modelConfigSet(thinking));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /open-dir") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { kind, name } = JSON.parse(body) as { kind?: string; name?: string };
-          if (typeof kind !== "string") {
-            json(res, 400, { error: "kind required" });
-            return;
-          }
-          json(res, 200, handlers.openDir(kind, typeof name === "string" ? name : undefined));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /prompt") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 128 * 1024);
-          const { text } = JSON.parse(body) as { text?: string };
-          if (typeof text !== "string") {
-            json(res, 400, { error: "text required" });
-            return;
-          }
-          json(res, 200, handlers.promptSave(text));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    // 收件条目工作流（T-109 增删查的「查」：per-item 事件时间线）
-    if (route === "GET /run-events") {
-      const runId = url.searchParams.get("runId") ?? "";
-      if (!runId) {
-        json(res, 400, { error: "runId required" });
-        return;
-      }
-      json(res, 200, { runId, events: handlers.runEvents(runId) });
-      return;
-    }
-
-    // 类 SQL 查询（本地数据库：结构化过滤 + SELECT 白名单，只读）
-    if (route === "GET /query") {
-      const num = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
-      json(res, 200, {
-        runs: handlers.queryRuns({
-          source: url.searchParams.get("source") ?? undefined,
-          status: url.searchParams.get("status") ?? undefined,
-          fromMs: num("fromMs"),
-          toMs: num("toMs"),
-          q: url.searchParams.get("q") ?? undefined,
-          limit: num("limit"),
-        }),
-      });
-      return;
-    }
-    if (route === "POST /query/select") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 64 * 1024);
-          const { sql } = JSON.parse(body) as { sql?: string };
-          if (!sql) {
-            json(res, 400, { error: "sql required" });
-            return;
-          }
-          json(res, 200, handlers.select(sql));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    // 自动化任务页（T-116 内置改 CRON 口径：digestCron/monthlyCron/todoCron）
-    if (route === "GET /schedule") {
-      json(res, 200, handlers.scheduleGet());
-      return;
-    }
-    if (route === "POST /schedule/builtin") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const patch = JSON.parse(body) as Record<string, string>;
-          for (const v of Object.values(patch)) {
-            if (typeof v !== "string" || !cronValid(v)) {
-              json(res, 400, { error: "CRON 表达式须为五段（分 时 日 月 周）：" + String(v) });
-              return;
-            }
-          }
-          json(res, 200, handlers.builtinSet(patch));
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /schedule/custom") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const p = JSON.parse(body) as { name?: string; cron?: string; prompt?: string };
-          if (!p.name || !p.cron || !p.prompt) {
-            json(res, 400, { error: "name/cron/prompt required" });
-            return;
-          }
-          try {
-            const task = handlers.customAdd(p.name, p.cron, p.prompt);
-            json(res, 200, { accepted: true, task });
-          } catch (err) {
-            json(res, 400, { error: String(err) });
-          }
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /schedule/custom/update") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const p = JSON.parse(body) as { id?: string; patch?: Record<string, unknown> };
-          if (!p.id || !p.patch) {
-            json(res, 400, { error: "id/patch required" });
-            return;
-          }
-          handlers.customUpdate(p.id, p.patch);
-          json(res, 200, { ok: true });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /schedule/custom/delete") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { id } = JSON.parse(body) as { id?: string };
-          if (!id) {
-            json(res, 400, { error: "id required" });
-            return;
-          }
-          handlers.customDelete(id);
-          json(res, 200, { ok: true });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    // 删除（谁都不许改，只许删）：tombstone 追加，单删/批量皆可
-    if (route === "POST /wake/delete") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 64 * 1024);
-          const parsed = JSON.parse(body) as { id?: string; ids?: string[] };
-          const ids = Array.isArray(parsed.ids)
-            ? parsed.ids.filter((x) => typeof x === "string" && x)
-            : typeof parsed.id === "string"
-              ? [parsed.id]
-              : [];
-          if (ids.length === 0) {
-            json(res, 400, { error: "id(s) required" });
-            return;
-          }
-          const deleted = await handlers.deleteWakes(ids);
-          json(res, 200, { deleted });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    if (route === "POST /wake") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const parsed = JSON.parse(body) as {
-            source?: string;
-            text?: string;
-            dedupKey?: string;
-          };
-          const text = typeof parsed.text === "string" ? parsed.text : "";
-          if (!text.trim()) {
-            json(res, 400, { error: "text required" });
-            return;
-          }
-          if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
-            json(res, 413, { error: "text too large" });
-            return;
-          }
-          const item = await inbox.enqueue(
-            parsed.source ?? "gateway",
-            text,
-            undefined,
-            typeof parsed.dedupKey === "string" ? parsed.dedupKey : undefined,
-          );
-          json(res, 200, { accepted: true, id: item.id });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    // ---- chat.send（M2 视图一）：SSE 流式轮 ----
-    if (route === "POST /chat") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const parsed = JSON.parse(body) as { text?: string };
-          const text = typeof parsed.text === "string" ? parsed.text : "";
-          if (!text.trim() || Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
-            json(res, 400, { error: "text required (1~64KB)" });
-            return;
-          }
-          res.writeHead(200, {
-            "content-type": "text/event-stream",
-            "cache-control": "no-cache",
-            connection: "keep-alive",
-          });
-          const onDelta = (t: string) => {
-            res.write(`data: ${JSON.stringify({ type: "delta", text: t })}\n\n`);
-          };
-          try {
-            const { reply, runId } = await handlers.chat(text, onDelta);
-            res.write(`data: ${JSON.stringify({ type: "done", reply, runId })}\n\n`);
-          } catch (err) {
-            res.write(`data: ${JSON.stringify({ type: "error", error: String(err) })}\n\n`);
-          }
-          res.end();
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    // ---- 任务（M2 视图三）----
-    if (route === "GET /tasks") {
-      json(res, 200, { tasks: tasks.all() });
-      return;
-    }
-    if (route === "POST /task/create") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const parsed = JSON.parse(body) as { title?: string; detail?: string };
-          const title = (parsed.title ?? "").trim();
-          if (!title) {
-            json(res, 400, { error: "title required" });
-            return;
-          }
-          const task = await tasks.create(title, (parsed.detail ?? "").trim());
-          await handlers.enqueueWake(`task:${task.id}`, taskWakeText(task));
-          json(res, 200, { accepted: true, task });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-    if (route === "POST /task/confirm") {
-      void (async () => {
-        try {
-          const body = await readBody(req, 4096);
-          const { id } = JSON.parse(body) as { id?: string };
-          if (!id || !tasks.get(id)) {
-            json(res, 404, { error: "task not found" });
-            return;
-          }
-          await tasks.setStatus(id, "done");
-          json(res, 200, { ok: true });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    // ---- 提问/回注（M2 延迟决策）----
-    if (route === "GET /questions") {
-      json(res, 200, { questions: questions.all() });
-      return;
-    }
-    if (route === "POST /question/answer") {
-      void (async () => {
-        try {
-          const body = await readBody(req, MAX_TEXT_BYTES + 4096);
-          const { id, answer } = JSON.parse(body) as { id?: string; answer?: string };
-          if (!id || typeof answer !== "string" || !answer.trim()) {
-            json(res, 400, { error: "id and answer required" });
-            return;
-          }
-          const wakeText = await questions.answer(id, answer.trim());
-          if (!wakeText) {
-            json(res, 404, { error: "question not found" });
-            return;
-          }
-          await handlers.enqueueWake("answer", wakeText);
-          json(res, 200, { accepted: true });
-        } catch (err) {
-          json(res, 400, { error: String(err) });
-        }
-      })();
-      return;
-    }
-
-    if (route === "GET /feed") {
-      const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200);
-      json(res, 200, { events: feed.recent(limit) });
-      return;
-    }
-
-    // ---- 可观测性（用户知情权：收件表/调用统计/持久化事件历史）----
-    // 收件表 = GAH 侧 wake 队列（桌面端 inbox.json 的投递后镜像，字段同源；
-    // 投递失败场景侧车往往不在——那时本页也开不了，托盘死信角标兜底）
-    // 分页条件查询（管理系统风格）：状态/来源/时间窗/文本包含四维过滤 +
-    // page/pageSize 切片；待执行·执行中置顶（第一操作面），其余最新在前。
-    if (route === "GET /inbox") {
-      const num = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
-      const source = url.searchParams.get("source") ?? undefined;
-      const status = url.searchParams.get("status") ?? undefined;
-      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const fromMs = num("fromMs");
-      const toMs = num("toMs");
-      const page = Math.max(num("page") ?? 1, 1);
-      const pageSize = Math.min(Math.max(num("pageSize") ?? 50, 1), 200);
-      const capText = (t: string) =>
-        t.length > INBOX_TEXT_CAP ? t.slice(0, INBOX_TEXT_CAP) + "…[截断]" : t;
-      // 来源过滤：精确匹配 + 前缀匹配（task:<id> 归入 task 一档）
-      const rows = inbox.all().filter(
-        (i) =>
-          !i.deleted &&
-          (!source || i.source === source || i.source.startsWith(source + ":")) &&
-          (!status || i.status === status) &&
-          (!fromMs || i.createdAtMs >= fromMs) &&
-          (!toMs || i.createdAtMs <= toMs) &&
-          (!q || i.text.toLowerCase().includes(q)),
-      );
-      const activeRank = (i: WakeItem) =>
-        i.status === "pending" || i.status === "running" ? 0 : 1;
-      rows.sort((a, b) => activeRank(a) - activeRank(b) || b.createdAtMs - a.createdAtMs);
-      json(res, 200, {
-        total: rows.length,
-        page,
-        pageSize,
-        items: rows.slice((page - 1) * pageSize, page * pageSize).map((i) => ({
-          ...i,
-          text: capText(i.text),
-        })),
-      });
-      return;
-    }
-    if (route === "GET /obs") {
-      json(res, 200, obs ? obs.snapshot() : EMPTY_SNAPSHOT);
-      return;
-    }
-
-    if (route === "GET /events") {
-      res.writeHead(200, {
-        "content-type": "text/event-stream",
-        "cache-control": "no-cache",
-        connection: "keep-alive",
-      });
-      res.write("retry: 3000\n\n");
-      // replay=0：页面已从 /obs 拉过持久化历史，SSE 只推新事件（断线重连
-      // 同 URL 也不会重放——EventSource 重连走同一 query）
-      if (url.searchParams.get("replay") !== "0") {
-        for (const evt of feed.recent(SSE_REPLAY)) {
-          res.write(`data: ${JSON.stringify(evt)}\n\n`);
-        }
-      }
-      const unsubscribe = feed.subscribe((e) => {
-        res.write(`data: ${JSON.stringify(e)}\n\n`);
-      });
-      const heartbeat = setInterval(() => res.write(": ping\n\n"), SSE_HEARTBEAT_MS);
-      req.on("close", () => {
-        clearInterval(heartbeat);
-        unsubscribe();
-      });
-      return;
-    }
-
-    json(res, 404, { error: "not found" });
+    })();
   });
 
   await new Promise<void>((resolve, reject) => {

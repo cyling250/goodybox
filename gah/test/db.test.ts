@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { RunDb } from "../src/db/db.ts";
+import { EVENT_DATA_CAP, RunDb } from "../src/db/db.ts";
 
 async function tmpDb(): Promise<{ db: RunDb; file: string }> {
   const dir = await mkdtemp(path.join(tmpdir(), "gah-db-"));
@@ -42,6 +42,33 @@ describe("RunDb", () => {
     expect(db.queryEvents("r404")).toEqual([]);
   });
 
+  // 工单批3-2：assistant 全文/大读结果直写入库会把 events 表撑成磁盘无界——
+  // 入库统一截断（对齐 obs.ts PAYLOAD_CAP 口径），全文以会话 JSONL 为准
+  it("appendEvent 超 4000 字符截断并带尾标，短数据原样", async () => {
+    const { db } = await tmpDb();
+    db.appendEvent({ runId: "big", tsMs: 1, type: "assistant-message", data: "x".repeat(5000) });
+    db.appendEvent({ runId: "ok", tsMs: 2, type: "tool-call", data: '{"x":1}' });
+    const big = db.queryEvents("big")[0]!;
+    expect(big.data).toBe("x".repeat(EVENT_DATA_CAP) + "…[截断]");
+    expect(db.queryEvents("ok")[0]!.data).toBe('{"x":1}');
+  });
+
+  // 工单批3-2：events 保留期（30 天）——pruneEvents 删旧留新，返回删除数
+  it("pruneEvents：删保留期之前旧行留新行，返回删除数", async () => {
+    const { db } = await tmpDb();
+    const day = 86_400_000;
+    const now = Date.now();
+    db.appendEvent({ runId: "old", tsMs: now - 31 * day, type: "run-started", data: null });
+    db.appendEvent({ runId: "edge-old", tsMs: now - 30 * day - 1, type: "run-started", data: null });
+    db.appendEvent({ runId: "fresh", tsMs: now - 29 * day, type: "run-started", data: null });
+    db.appendEvent({ runId: "fresh", tsMs: now, type: "run-finished", data: null });
+    const removed = db.pruneEvents(now - 30 * day);
+    expect(removed).toBe(2); // 31 天前 + 30 天前 1ms（严格 < beforeMs）
+    expect(db.queryEvents("old")).toEqual([]);
+    expect(db.queryEvents("edge-old")).toEqual([]);
+    expect(db.queryEvents("fresh").map((e) => e.type)).toEqual(["run-started", "run-finished"]);
+  });
+
   it("selectReadOnly：合法 SELECT 出行列；非 SELECT/多语句/错表拒绝", async () => {
     const { db } = await tmpDb();
     db.upsertRun(run("a"));
@@ -65,5 +92,35 @@ describe("RunDb", () => {
     expect(b.queryRuns({}).map((r) => r.id)).toEqual(["persist"]);
     expect(b.queryEvents("persist")).toHaveLength(1);
     b.close();
+  });
+});
+
+// 冷回填保留语义（数据完整性批2）：回填走「仅缺才插」，既有行的 reply
+// 历史与 done/failed 终态不被收件表快照覆写；live 全量覆写仍走 upsertRun
+describe("RunDb.insertIfAbsent（冷回填）", () => {
+  it("同 id 已有 done+reply 行：回填整行跳过，reply 与终态不变", async () => {
+    const { db } = await tmpDb();
+    db.upsertRun(run("done1", { status: "done", finishedAtMs: 2000, reply: "历史答复" }));
+    // 模拟重启冷回填：同 id 带 reply=null 的收件表快照
+    const inserted = db.insertIfAbsent(run("done1", { status: "pending", finishedAtMs: null, reply: null }));
+    expect(inserted).toBe(false);
+    const row = db.queryRuns({}).find((r) => r.id === "done1")!;
+    expect(row.status).toBe("done");
+    expect(row.reply).toBe("历史答复");
+    expect(row.finishedAtMs).toBe(2000);
+  });
+
+  it("failed 行不被回填拉回 pending（error 保留）；全新条目正常插入", async () => {
+    const { db } = await tmpDb();
+    db.upsertRun(run("fail1", { status: "failed", error: "断网" }));
+    db.insertIfAbsent(run("fail1", { status: "pending", error: null }));
+    const kept = db.queryRuns({}).find((r) => r.id === "fail1")!;
+    expect(kept.status).toBe("failed");
+    expect(kept.error).toBe("断网");
+
+    expect(db.insertIfAbsent(run("fresh1", { status: "pending", finishedAtMs: null }))).toBe(true);
+    const fresh = db.queryRuns({}).find((r) => r.id === "fresh1")!;
+    expect(fresh.status).toBe("pending");
+    expect(db.queryRuns({}).length).toBe(2);
   });
 });

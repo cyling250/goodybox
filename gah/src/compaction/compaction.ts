@@ -17,6 +17,9 @@ export interface CompactionConfig {
   retainRatio: number;
   headroomTokens: number;
   outputReserveTokens: number;
+  /** 单轮模型调用超时 ms（工单批3-7）：对齐 loop 轮超时口径（构造方传
+   *  config.turnTimeoutMs），防压缩轮 provider 卡流挂死串行链；缺省同 loop */
+  turnTimeoutMs?: number;
 }
 
 export const DEFAULT_COMPACTION: CompactionConfig = {
@@ -25,6 +28,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   retainRatio: 0.16,
   headroomTokens: 65536,
   outputReserveTokens: 8192,
+  turnTimeoutMs: 120_000,
 };
 
 const SAVE_TURNS_MAX = 4;
@@ -113,7 +117,14 @@ export class Compactor {
       // ①落盘轮：agent 先把状态写进文件记忆（工具全走 fs 围栏）
       const conversation: ChatMessage[] = [...messages, { role: "user", content: SAVE_PROMPT }];
       for (let turn = 0; turn < SAVE_TURNS_MAX; turn++) {
-        const result = await provider.turn(conversation, this.tools.map((t) => t.spec));
+        // 每轮独立限时（同 loop 轮超时口径）：卡流 provider 由 AbortSignal
+        // 掐断，串行链不再被压缩轮无限挂住
+        const result = await provider.turn(
+          conversation,
+          this.tools.map((t) => t.spec),
+          undefined,
+          AbortSignal.timeout(this.cfg.turnTimeoutMs ?? 120_000),
+        );
         conversation.push(result.message);
         const calls = result.message.tool_calls ?? [];
         if (calls.length === 0) break;
@@ -128,10 +139,12 @@ export class Compactor {
         }
       }
 
-      // ②浓缩轮：老段 → 单条摘要 checkpoint
+      // ②浓缩轮：老段 → 单条摘要 checkpoint（限时同①，卡流不挂串行链）
       const summary = await provider.turn(
         [{ role: "user", content: SUMMARIZE_PROMPT + serializeMessages(old) }],
         [],
+        undefined,
+        AbortSignal.timeout(this.cfg.turnTimeoutMs ?? 120_000),
       );
       const checkpoint =
         summary.message.content?.trim() || "（摘要生成失败；持久状态以 memory/ 文件为准）";

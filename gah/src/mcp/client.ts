@@ -17,6 +17,40 @@ const LIST_TIMEOUT_MS = 15_000;
 export type McpServerKind = "builtin" | "user";
 export type McpServerState = "connected" | "failed" | "disabled";
 
+/**
+ * 自定义 server 环境白名单（工单批3-4）：此前自定义 server 以
+ * {...process.env, ...spec.env} 整体继承父环境，DEEPSEEK_API_KEY/GLM_API_KEY
+ * 等机密会泄漏给任意第三方子进程——改为只放行子进程启动所需的最小集
+ *（node/cmd 类子进程常见仅需 SystemRoot+PATH，存在才带），spec.env 覆盖合并。
+ * parentEnv 可注入（测试矩阵用）；内置九模块不走此路（自家 exe，保持 SDK
+ * 缺省安全继承不变）。
+ */
+const CUSTOM_ENV_WHITELIST = [
+  "SystemRoot",
+  "SystemDrive",
+  "TEMP",
+  "TMP",
+  "PATH",
+  "PATHEXT",
+  "COMSPEC",
+];
+
+export function buildCustomServerEnv(
+  spec: { env?: Record<string, string> },
+  parentEnv: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  // Windows 环境键习惯大小写混用（SystemRoot/PATH/Tmp…），按不区分大小写匹配
+  const byUpper = new Map(
+    Object.entries(parentEnv).map(([k, v]) => [k.toUpperCase(), [k, v] as const]),
+  );
+  for (const wanted of CUSTOM_ENV_WHITELIST) {
+    const hit = byUpper.get(wanted.toUpperCase());
+    if (hit && typeof hit[1] === "string") out[hit[0]] = hit[1];
+  }
+  return { ...out, ...(spec.env ?? {}) };
+}
+
 /** 一个 MCP server 的期望形态（reconcile 的输入；内置与用户自定义同构） */
 export interface McpServerSpec {
   /** 唯一键：内置 = 模块 id；用户自定义 = 配置键名 */
@@ -56,6 +90,10 @@ export class McpHub {
   private readonly conns = new Map<string, McpConnection>();
   /** 非连接态记录（disabled / failed），快照与重试 reconcile 用 */
   private readonly idle = new Map<string, { spec: McpServerSpec; state: McpServerState; error?: string }>();
+  /** 死连接补拉去重（工单批3-3）：同一 server 并发失败只补拉一次，防递归风暴 */
+  private readonly reviving = new Set<string>();
+  /** stop 后禁补拉：关停路径里 revive 不得再拉起新子进程 */
+  private stopped = false;
   private readonly clientName: string;
 
   constructor(opts: { clientName?: string } = {}) {
@@ -69,6 +107,7 @@ export class McpHub {
    * 永不抛（单 server 失败只记状态，不拖累其余 server 与调用方）。
    */
   async reconcile(specs: McpServerSpec[]): Promise<void> {
+    this.stopped = false; // 对账即恢复拉起资格（stop 后再 reconcile 合法）
     const wanted = new Map(specs.map((s) => [s.key, s]));
     // 停收：不再期望的、或期望但被停用的
     for (const [key, conn] of [...this.conns]) {
@@ -132,6 +171,7 @@ export class McpHub {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true; // 此后 revive 不再补拉（防关停竞态漏出子进程）
     for (const key of [...this.conns.keys()]) await this.closeConn(key);
     this.idle.clear();
   }
@@ -166,30 +206,74 @@ export class McpHub {
     await conn.client.close().catch(() => {});
   }
 
+  /**
+   * 死连接补拉（工单批3-3，防永久失联）：工具调用因连接已死抛错时触发——
+   * 每次「调用」至多补拉一次：reviving 按 key 去重防并发风暴；conns 已有活
+   * 连接（onclose 先行收口后他路已重连）则跳过；stop 后不再拉起。重启失败
+   * 仍落 idle.failed（startOne 口径），不抛不递归，本次调用照旧回错误文本。
+   */
+  private async revive(key: string): Promise<void> {
+    if (this.stopped || this.reviving.has(key) || this.conns.has(key)) return;
+    const spec = this.idle.get(key)?.spec;
+    if (!spec || !spec.enabled) return;
+    this.reviving.add(key);
+    try {
+      await this.startOne(spec);
+    } finally {
+      this.reviving.delete(key);
+    }
+  }
+
   /** 拉起单 server：失败只记 idle.failed + 错误摘要，不抛 */
   private async startOne(spec: McpServerSpec): Promise<void> {
     try {
       const transport = new StdioClientTransport({
         command: spec.command,
         args: spec.args ?? [],
-        // 自定义 env 存在时 SDK 会整体替换默认继承环境——显式并上
-        // process.env 保 PATH/SystemRoot 等在 Windows 可用
-        env: spec.env ? { ...process.env, ...spec.env } as Record<string, string> : undefined,
+        // 内置九模块（spec.env 缺省）保持 SDK 缺省安全继承不变；自定义 server
+        // 走 buildCustomServerEnv 白名单——不再整体继承父环境，防机密泄漏
+        env: spec.kind === "user" ? buildCustomServerEnv(spec) : spec.env,
         stderr: "ignore", // server 的诊断走 stderr，混入会污染我们的日志面
       });
+      // 子进程死亡感知（工单批3-3）：stdio server 崩溃后 SDK 触发 transport
+      // onclose——收口 conns + 落 idle.failed，snapshot 不再假报 connected、
+      // 工具面即时清空（不必等工具调用 120s 超时才败）。必须在 client.connect
+      // 之前挂：SDK 会把既有 onclose 链进 Protocol 内务（在飞请求即刻拒绝）；
+      // 身份核对用 transport 本体——closeConn 先删 conns 再 client.close()，
+      // 主动收口/重启后旧连接触发的 onclose 在此自然短路，不误报为死亡
+      transport.onclose = () => {
+        if (this.conns.get(spec.key)?.transport !== transport) return;
+        this.conns.delete(spec.key);
+        this.idle.set(spec.key, {
+          spec,
+          state: "failed",
+          error: `MCP server 进程已退出（${spec.title}）`,
+        });
+      };
       const client = new Client({ name: this.clientName, version: "0.1.0" });
       await client.connect(transport, { timeout: LIST_TIMEOUT_MS });
       const listed = await client.listTools({}, { timeout: LIST_TIMEOUT_MS });
-      const tools = listed.tools.map((t) => this.adapt(client, t.name, t.description ?? "", t.inputSchema));
+      const conn: McpConnection = {
+        spec,
+        client,
+        transport,
+        tools: listed.tools.map((t) => this.adapt(spec.key, client, t.name, t.description ?? "", t.inputSchema)),
+      };
       this.idle.delete(spec.key);
-      this.conns.set(spec.key, { spec, client, transport, tools });
+      this.conns.set(spec.key, conn);
     } catch (err) {
       this.conns.delete(spec.key);
       this.idle.set(spec.key, { spec, state: "failed", error: String(err) });
     }
   }
 
-  private adapt(client: Client, name: string, description: string, inputSchema: unknown): GahTool {
+  private adapt(
+    key: string,
+    client: Client,
+    name: string,
+    description: string,
+    inputSchema: unknown,
+  ): GahTool {
     const spec: ToolSpec = {
       name,
       description,
@@ -218,6 +302,9 @@ export class McpHub {
             { timeout: CALL_TIMEOUT_MS },
           )) as typeof result;
         } catch (err) {
+          // 连接已死兜底补拉（每次调用至多一次，见 revive 注释）：本次调用
+          // 如实回错误文本给模型自纠，补拉成功后下一轮调用即恢复
+          void this.revive(key);
           return `错误：${String(err)}`;
         }
         const text = (result.content ?? [])

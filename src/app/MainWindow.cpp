@@ -132,7 +132,8 @@ MainWindow::MainWindow(QObject *parent)
         m_services->notifySettingsChanged();
     });
     // ---- T-122 AI 待办提案裁决：dirty → 5s 防抖聚合（agent 一轮可连发多提案）
-    // → 裁决对话框常驻单例热刷新；关闭后 10 分钟冷却不再自动弹（提案保留） ----
+    // → 裁决对话框常驻单例热刷新；关闭后 10 分钟冷却，到期仍有未裁决提案则
+    // 补弹一次（批4：原实现冷却结束后无任何再现触发） ----
     if (!m_todoProposalDebounce) {
         m_todoProposalDebounce = new QTimer(this);
         m_todoProposalDebounce->setSingleShot(true);
@@ -158,8 +159,26 @@ MainWindow::MainWindow(QObject *parent)
                     [this] {
                         m_todoProposalDialog = nullptr;
                         m_todoProposalCooldown.restart(); // 关闭即冷却
+                        m_todoProposalCooldownTimer->start(); // 到期查一轮补弹（批4）
                     });
             m_todoProposalDialog->show();
+        });
+    }
+    if (!m_todoProposalCooldownTimer) {
+        m_todoProposalCooldownTimer = new QTimer(this);
+        m_todoProposalCooldownTimer->setSingleShot(true);
+        m_todoProposalCooldownTimer->setInterval(10 * 60 * 1000);
+        connect(m_todoProposalCooldownTimer, &QTimer::timeout, this, [this] {
+            // 冷却到期补弹（批4，兑现 TodoProposalDialog::closeEvent「再现」
+            // 注释承诺）：仍有未裁决提案 → 经既有 debounce 路径补弹一次（其
+            // 回调自带冷却过期/提案非空判定，单飞不重复弹）；无则安静
+            if (m_todoProposalDialog)
+                return; // 单飞护栏：弹窗已在则不打扰
+            if (readTodoProposals(Paths::dataRoot()
+                                  + QStringLiteral("/todo-proposals"))
+                    .isEmpty())
+                return; // 全部已裁决/过期：安静
+            m_todoProposalDebounce->start();
         });
     }
     connect(syncWatcher, &ExternalSyncWatcher::todoProposalsDirty, this, [this] {

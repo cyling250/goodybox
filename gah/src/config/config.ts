@@ -82,7 +82,18 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   } catch {
     return config; // 无配置文件 = 全默认
   }
-  const overrides = JSON.parse(raw) as Partial<GahConfig>;
+  let overrides: Partial<GahConfig>;
+  try {
+    overrides = JSON.parse(raw) as Partial<GahConfig>;
+  } catch (err) {
+    // 坏档兜底（与 session/inbox/tasks「坏档跳过」口径一致）：config.json 写半截
+    // 或手改坏掉时回全默认继续起服，不再让 main fatal——日志带路径与简讯供排查
+    console.error(
+      `gah config: config.json 解析失败，已回默认配置：` +
+        `${path.join(home, "config.json")}（${String(err).slice(0, 200)}）`,
+    );
+    return config;
+  }
   if (typeof overrides.gatewayPort === "number") config.gatewayPort = overrides.gatewayPort;
   if (typeof overrides.maxTurns === "number") config.maxTurns = overrides.maxTurns;
   if (typeof overrides.turnTimeoutMs === "number") config.turnTimeoutMs = overrides.turnTimeoutMs;

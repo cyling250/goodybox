@@ -122,3 +122,49 @@ describe("AgentLoop", () => {
     await expect(loop.run([], "x", "run-4")).rejects.toThrow(LoopError);
   });
 });
+
+// ---- toolEnabled 钩子（工单批1-4）：禁用工具不进模型工具面；模型点名
+// 调用已禁用工具以文本回告（不执行，模型可自纠改道）----
+
+function fakeTool(name: string, onExecute?: () => void): Tool {
+  return {
+    spec: { name, description: "fake", parameters: { type: "object" } },
+    execute: async () => {
+      onExecute?.();
+      return "ok";
+    },
+  };
+}
+
+describe("toolEnabled 钩子（T-115 工具开关）", () => {
+  it("specs() 不含已禁用工具（启用时含）", () => {
+    const provider = new FakeProvider([]);
+    const filtered = new AgentLoop(provider, [fakeTool("fs"), fakeTool("grep")], {
+      toolEnabled: (name) => name !== "fs",
+    });
+    expect(filtered.specs().map((s) => s.name)).toEqual(["grep"]);
+    const open = new AgentLoop(provider, [fakeTool("fs")], { toolEnabled: () => true });
+    expect(open.specs().map((s) => s.name)).toEqual(["fs"]);
+  });
+
+  it("模型点名已禁用工具：不执行，回「已被用户禁用」文本供自纠", async () => {
+    let executed = 0;
+    const spy = fakeTool("fs", () => executed++);
+    const provider = new FakeProvider([
+      assistant(null, [{ id: "c1", type: "function", function: { name: "fs", arguments: "{}" } }]),
+      assistant("改道完成"),
+    ]);
+    const events: RunEvent[] = [];
+    const loop = new AgentLoop(provider, [spy], {
+      toolEnabled: (name) => name !== "fs",
+      onEvent: (e) => events.push(e),
+    });
+    const outcome = await loop.run([], "用 fs 干活", "run-5");
+    expect(executed).toBe(0); // 未执行
+    const toolMsg = outcome.newMessages.find((m) => m.role === "tool");
+    expect(toolMsg?.content).toBe("错误：工具 fs 已被用户禁用，请改用其它方式完成");
+    expect(outcome.reply).toBe("改道完成"); // 模型看到回告后下一轮收尾
+    const resultEvt = events.find((e) => e.type === "tool-result");
+    expect((resultEvt?.data as { result: string }).result).toContain("已被用户禁用");
+  });
+});

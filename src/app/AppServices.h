@@ -75,7 +75,7 @@ public:
     // 带 token 的网关地址（http://127.0.0.1:<port>/?token=…；空串=侧车不在
     // 或 URL 未就绪——收件表模块排空前判空）。消费方自行解析 origin+token
     std::function<QString()> gahGatewayUrl;
-    // 打开 GAH 三视图（设置页对话入口卡；URL 未就绪时先拉起、就绪后补开）
+    // 打开 GAH 网页（设置页对话入口卡；URL 未就绪时先拉起、就绪后补开）
     std::function<void()> gahOpenChat;
     // 网页栏目直达（T-120：原生设置「智能体设置」跳转卡 → ?view=agent）；
     // URL 未就绪时同 gahOpenChat 先拉起后补开

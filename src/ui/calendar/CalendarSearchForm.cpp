@@ -103,10 +103,8 @@ void CalendarSearchForm::rebuild()
         if (!date.isValid())
             continue;
         const QVector<CalendarTaskItem> all = m_store.all().value(key);
-        QVector<CalendarTaskItem> tasks;
-        for (const CalendarTaskItem &t : all)
-            if (!t.ai) // T-122：AI 待办用户不可见（搜索同样滤除）
-                tasks.append(t);
+        // T-122：AI 待办用户不可见（搜索同样滤除；visibleItems 单一出口，批4）
+        const QVector<CalendarTaskItem> tasks = visibleItems(all);
         for (const auto &t : tasks) {
             if (q.isEmpty() || t.text.contains(q, Qt::CaseInsensitive)) {
                 m_list->addItem(

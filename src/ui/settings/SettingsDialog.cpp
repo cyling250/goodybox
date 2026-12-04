@@ -306,7 +306,7 @@ const HotkeySpec kHotkeySpecs[] = {
      [](quint32 vk, quint32 mods) {
          Settings::instance().setSelectionTranslateHotKey(vk, mods);
      }},
-    {"dsh", "打开 GAH 管家", "打开 GAH 管家四视图（对话/动态/收件箱/任务）", 0x47, 0x0002, // Ctrl+G
+    {"dsh", "打开 GAH 管家", "唤起智能体网页（七栏目）", 0x47, 0x0002, // Ctrl+G
      [] { return Settings::instance().dshHotKeyVk(); },
      [] { return Settings::instance().dshHotKeyModifiers(); },
      [](quint32 vk, quint32 mods) { Settings::instance().setDshHotKey(vk, mods); }},
@@ -759,10 +759,10 @@ QWidget *SettingsDialog::buildGoodyPage()
     gahStatusCard->setTrailingWidget(gahStatusLabel);
     gahGroup->addCard(gahStatusCard);
 
-    // 对话入口（四视图已开放）：默认浏览器打开带 token 的本机页面
+    // 对话入口（七栏目已开放）：默认浏览器打开带 token 的本机页面
     auto *gahEntryCard = new SettingCard(
         QStringLiteral("对话入口"),
-        QStringLiteral("打开 GAH 管家四视图（对话 / 动态 / 收件箱 / 任务）——默认"
+        QStringLiteral("打开 GAH 管家网页（对话/收件箱/自动化任务等七栏目）——默认"
                        "浏览器打开带令牌的本机页面；侧车不在则自动拉起"), page);
     auto *gahOpenBtn = new QPushButton(QStringLiteral("打开"), gahEntryCard);
     connect(gahOpenBtn, &QPushButton::clicked, this, [this] {

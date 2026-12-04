@@ -97,6 +97,10 @@ struct FluentTokens
     const char *accentSoft = nullptr; // #AARRGGBB 低透明主色（导航选中底/选区底）
     const char *onAccent = nullptr;   // accent 实底上的文字
 
+    // 琥珀强调色（暖强调语义，深浅同值）：供常暗浮层的徽章/警示类暖强调
+    // 使用；取值沿用 ManualCommandCard 管家徽章既有琥珀，深玻璃底对比达标
+    const char *accentAmber = nullptr;
+
     // 语义色
     const char *errText = nullptr;
     const char *errBg = nullptr;

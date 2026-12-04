@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QSaveFile>
 #include <QUuid>
 #include <algorithm>
 
@@ -19,24 +20,6 @@ namespace goodybox {
 namespace {
 
 constexpr int kOverdueExpireDays = 2; // 提案过期天数（48h，见 readTodoProposals）
-
-// findTodoIndex 的提案版（McpToolsDomain 同口径：id 精确 → match 子串首条）
-int locateTodo(const QVector<CalendarTaskItem> &items, const QString &id,
-               const QString &match)
-{
-    if (!id.isEmpty()) {
-        for (int i = 0; i < items.size(); ++i)
-            if (items.at(i).id == id)
-                return i;
-        return -1;
-    }
-    if (!match.isEmpty()) {
-        for (int i = 0; i < items.size(); ++i)
-            if (items.at(i).text.contains(match))
-                return i;
-    }
-    return -1;
-}
 
 } // namespace
 
@@ -134,11 +117,13 @@ TodoProposal TodoProposal::fromJson(const QJsonObject &o)
 bool writeTodoProposal(const QString &dir, const TodoProposal &p)
 {
     QDir().mkpath(dir);
-    QFile f(dir + QStringLiteral("/%1.json").arg(p.id));
+    // QSaveFile 原子替换（CalendarTaskStore::save 同款，批4）：QFile
+    // WriteOnly|Truncate 直写在崩溃/并发读窗口会留半截件，读取侧只能删证
+    QSaveFile f(dir + QStringLiteral("/%1.json").arg(p.id));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
     f.write(QJsonDocument(p.toJson()).toJson(QJsonDocument::Indented));
-    return true;
+    return f.commit();
 }
 
 QVector<TodoProposal> readTodoProposals(const QString &dir, qint64 expireMs)
@@ -155,7 +140,12 @@ QVector<TodoProposal> readTodoProposals(const QString &dir, qint64 expireMs)
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
         TodoProposal p = TodoProposal::fromJson(o);
         if (p.id.isEmpty() || !p.date.isValid()) {
-            f.remove(); // 坏件清场（半截写入等；同 .bad 自愈口径但不留证——提案可再生）
+            // 坏件删前先改名 .bad 留证（批3 确立纪律，批4 同步到本处）：
+            // 半截写入/损坏档不再静默销毁现场；.bad 不匹配 *.json 扫描掩码
+            const QString bad = fi.absoluteFilePath() + QStringLiteral(".bad");
+            f.close();
+            QFile::remove(bad);
+            QFile::rename(fi.absoluteFilePath(), bad);
             continue;
         }
         if (expireMs > 0 && now - p.tsMs > expireMs) {
@@ -199,6 +189,8 @@ bool applyTodoProposal(CalendarTaskStore &store, const TodoProposal &p,
         return true;
     }
 
+    // 定位走 CalendarTaskStore.h 的 locateTodo 单一实现（批4：与 McpToolsDomain
+    // 的 findTodoIndex 同构收口，防两处口径漂移）
     const int at = locateTodo(items, p.targetId, p.targetMatch);
     if (at < 0) {
         if (note)

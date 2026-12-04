@@ -1,5 +1,7 @@
 #include "ManualCommandCard.h"
 
+#include "ui/theming/FluentTheme.h"
+
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -13,14 +15,18 @@ ManualCommandCard::ManualCommandCard()
     : QWidget(nullptr, Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint)
 {
     setObjectName("manualCommandCard");
+    // 深色玻璃小卡固定深色档（常暗浮层，不随系统明暗切换；先例：capture
+    // ToolBar 常暗玻璃面板）。配色一律 Fluent token（项目纪律：不写 hex）
+    const FluentTokens t = fluentTheme(true);
     auto *lay = new QHBoxLayout(this);
     lay->setContentsMargins(14, 12, 14, 12);
     lay->setSpacing(10);
 
     auto *badge = new QLabel(QStringLiteral("管家"), this);
     badge->setStyleSheet(
-        QStringLiteral("color:#e8a33d; font-weight:600; border:1px solid #e8a33d;"
-                       " border-radius:6px; padding:2px 8px;"));
+        QStringLiteral("color:%1; font-weight:600; border:1px solid %1;"
+                       " border-radius:6px; padding:2px 8px;")
+            .arg(t.accentAmber));
     lay->addWidget(badge);
 
     m_edit = new QLineEdit(this);
@@ -29,12 +35,14 @@ ManualCommandCard::ManualCommandCard()
     m_edit->installEventFilter(this);
     lay->addWidget(m_edit, 1);
 
-    // 深色玻璃小卡观感（对齐 Fluent 底座；失焦即收，避免常驻）
+    // 卡底=窗口基底 token、输入框=次级表面（focus 态底同款）；描边分走
+    // 卡片描边/控件描边两档，文字走主文本档（失焦即收，避免常驻）
     setStyleSheet(QStringLiteral(
-        "#manualCommandCard { background:#1a1e24; border:1px solid #2a2f37;"
+        "#manualCommandCard { background:%1; border:1px solid %2;"
         " border-radius:10px; }"
-        "QLineEdit { background:#12161b; color:#d7dce3; border:1px solid #2a2f37;"
-        " border-radius:8px; padding:6px 10px; font-size:13px; }"));
+        "QLineEdit { background:%3; color:%4; border:1px solid %5;"
+        " border-radius:8px; padding:6px 10px; font-size:13px; }")
+        .arg(t.bgBase, t.cardStroke, t.bgSubtle, t.textPrimary, t.ctrlBorder));
 }
 
 void ManualCommandCard::popup()

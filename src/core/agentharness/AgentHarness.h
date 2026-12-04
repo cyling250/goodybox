@@ -45,6 +45,16 @@ struct InboxDocument
     QByteArray toJson() const;                            // 缩进紧凑单行
 };
 
+// ---- 队列摘要计数（批4 O-1：设置页状态行「队列 N · 排定 N」口径）----
+// 只计 inbox 文档能承载的两元：「待确认」来自 TS 侧 gahHome/tasks.json 的
+// review 条目，不属本库文档类型，由调用方（GahModule）另行计数
+struct AgentQueueCounts
+{
+    int queued = 0;    // 在队：status=pending
+    int scheduled = 0; // 排定：pending 且 nextAttemptMs > nowMs（退避未到期）
+};
+AgentQueueCounts queueCounts(const InboxDocument &inbox, qint64 nowMs);
+
 // ---- 退避（决议 D3：1m/5m/15m，3 次进死信）----
 // tries = 本次失败后累计失败次数；返回下次可尝试时刻的偏移（毫秒）
 qint64 nextBackoffMs(int tries);

@@ -124,6 +124,44 @@ export class OpenAiCompatProvider implements ChatProvider {
     return true;
   }
 
+  /**
+   * 可中断退避（工单批3-8）：轮次 abort 立即以 signal.reason 抛出（同
+   * turnOnce 对 fetch abort 的原样上抛口径），不再空等最长 5s 退避；
+   * 无 signal 时保持注入/默认 sleep 原口径（测试注入 sleepMs 仍生效）。
+   */
+  private async backoffSleep(ms: number, signal?: AbortSignal): Promise<void> {
+    if (!signal) {
+      await this.sleepMs(ms);
+      return;
+    }
+    if (signal.aborted) signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => signal.removeEventListener("abort", onAbort);
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.sleepMs(ms).then(
+        () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve();
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        },
+      );
+    });
+  }
+
   async turn(
     messages: ChatMessage[],
     tools: ToolSpec[],
@@ -132,8 +170,11 @@ export class OpenAiCompatProvider implements ChatProvider {
   ): Promise<TurnResult> {
     let lastErr: ProviderError | null = null;
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      // 轮次已 abort → 立即上抛（signal.reason 同 fetch abort 口径），不进
+      // 重试也不空等（与 backoffSleep 双保险：abort 落在重试边界也能即刻退出）
+      if (signal?.aborted) signal.throwIfAborted();
       if (attempt > 0) {
-        await this.sleepMs(RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)]);
+        await this.backoffSleep(RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)], signal);
       }
       try {
         return await this.turnOnce(messages, tools, onDelta, signal);

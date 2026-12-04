@@ -37,6 +37,18 @@ struct CalendarTaskItem
     QString displayTitle() const { return title.isEmpty() ? text : title; }
 };
 
+// 用户可见判定（T-122 ai 口径唯一出口，批4 收口）：ai=true 条目用户不可见
+//（日历渲染/代办面板/内容搜索/提醒扫描一律滤除；MCP todo_list 照常输出，
+// agent 自管）。谓词版供循环 continue 形态，容器版供拷贝后滤除形态
+bool isVisibleItem(const CalendarTaskItem &t);
+QVector<CalendarTaskItem> visibleItems(QVector<CalendarTaskItem> tasks);
+
+// date 条目定位（T-122 批4 收口单一实现，McpToolsDomain::findTodoIndex 与
+// TodoProposal 两处同构逻辑合并）：id 非空时精确匹配（未命中即 -1，不回退）；
+// 否则 match 非空时取 text 子串首条；都未命中返回 -1
+int locateTodo(const QVector<CalendarTaskItem> &items, const QString &id,
+               const QString &match);
+
 // ============================================================
 // 日程存储（照搬 rlqd CalendarClone/AppSettings.cs 的 TaskStore）：
 // { "yyyy-MM-dd": [ {Text, Done, Time} ] }，兼容旧格式
@@ -47,8 +59,11 @@ class CalendarTaskStore
 public:
     // 文件缺失 / 解析失败 → 空库
     static CalendarTaskStore load();
-    // 解析任意 JSON（导入/加载共用）；失败返回 false
+    // 解析任意 JSON（加载用）；失败返回 false
     bool fromJson(const QString &json);
+    // 解析导入档（importTasks 用，批4）：同 fromJson 但剥离 Ai 标记——
+    // 用户导入的条目=用户可见（防外部 JSON 注入幽灵 AI 待办）；失败返回 false
+    bool importJson(const QString &json);
     // 整文件覆写（Truncate）。新格式无 "All" 包装（旧格式仅读兼容）
     void save() const;
     // 导出字符串：同 save 的新格式，无 "All" 包装

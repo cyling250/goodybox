@@ -57,4 +57,19 @@ describe("grep 工具", () => {
       "越界",
     );
   });
+
+  // 工单批3-9：病态回溯正则防冻结——匹配在 worker 线程执行，10s 总预算
+  // 到点 terminate 并报错；主进程（长驻）不被冻结（计时 <15s 即为证）
+  it("病态正则 (a+)+b 对 30 个 a → 限时返回错误而非挂死", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "gah-grep-"));
+    // 真·指数爆炸：(a+)+b 对 "a"*30 无匹配且回溯 2^30 量级
+    await writeFile(path.join(root, "evil.txt"), `${"a".repeat(30)}\n`, "utf8");
+    const tool = createGrepTool(root);
+    const t0 = Date.now();
+    const out = await tool.execute(JSON.stringify({ pattern: "(a+)+b" }));
+    const elapsed = Date.now() - t0;
+    expect(out).toContain("错误：");
+    expect(out).toMatch(/复杂|超时/);
+    expect(elapsed, "worker 超时兜底应远小于测试上限").toBeLessThan(15000);
+  }, 20000);
 });

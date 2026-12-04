@@ -39,6 +39,7 @@ FluentTokens fluentTheme(bool dark)
         t.accent = "#5B93FF";       t.accentHover = "#79A6FF";
         t.accentPressed = "#4A80F5"; t.accentSoft = "#2E5B93FF";
         t.onAccent = "#FFFFFF";
+        t.accentAmber = "#E8A33D";
         t.errText = "#FF6B6B";      t.errBg = "#2A1414";
         t.successText = "#4CC38A";
         t.scrollThumb = "#4D4D4D";  t.scrollThumbHover = "#666666";
@@ -53,6 +54,7 @@ FluentTokens fluentTheme(bool dark)
         t.accent = "#2B6FF2";       t.accentHover = "#3F7DF3";
         t.accentPressed = "#1A5CDB"; t.accentSoft = "#1F2B6FF2";
         t.onAccent = "#FFFFFF";
+        t.accentAmber = "#E8A33D";
         t.errText = "#C0392B";      t.errBg = "#FDF0EF";
         t.successText = "#1E8E3E";
         t.scrollThumb = "#C8C8C8";  t.scrollThumbHover = "#ABABAB";

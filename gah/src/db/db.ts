@@ -34,9 +34,18 @@ export interface RunsFilter {
   limit?: number; // 默认 200，上限 1000
 }
 
+/** events.data 入库截断上限（对齐 obs.ts PAYLOAD_CAP=4000 口径）：assistant
+ *  全文/256KB fs 读结果直写入库会把 events 表撑成磁盘无界——全文以会话 JSONL
+ *  为准，DB 流水只留工作流视图所需摘要 */
+export const EVENT_DATA_CAP = 4000;
+
+/** events 保留期（工单批3 主审代决 30 天）：流水过保留期即清，防长期驻留膨胀 */
+export const EVENT_RETENTION_MS = 30 * 86_400_000;
+
 export class RunDb {
   private readonly db: DatabaseSync;
   private readonly upsertStmt;
+  private readonly insertIfAbsentStmt;
   private readonly eventStmt;
 
   constructor(dbPath: string) {
@@ -65,6 +74,10 @@ export class RunDb {
          status=excluded.status, finishedAtMs=excluded.finishedAtMs,
          reply=excluded.reply, error=excluded.error`,
     );
+    this.insertIfAbsentStmt = this.db.prepare(
+      `INSERT OR IGNORE INTO runs (id, source, text, status, createdAtMs, finishedAtMs, reply, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
     this.eventStmt = this.db.prepare(
       `INSERT INTO events (runId, tsMs, type, data) VALUES (?, ?, ?, ?)`,
     );
@@ -83,8 +96,39 @@ export class RunDb {
     );
   }
 
+  /**
+   * 仅缺才插（冷回填专用，T-109 批2 数据完整性）：行已存在即整行跳过。
+   * 不走 upsertRun 的原因——live 行总是比收件表快照新（reply 只在完成时落账、
+   * done/failed 终态不可逆），整行让位可同时保住 reply 历史与终态不被回填覆写，
+   * 且完全不影响 live 路径的 upsert 语义（running→done/failed 需要完整覆写）。
+   * 返回是否真的插入了新行。
+   */
+  insertIfAbsent(run: RunRow): boolean {
+    const res = this.insertIfAbsentStmt.run(
+      run.id,
+      run.source,
+      run.text,
+      run.status,
+      run.createdAtMs,
+      run.finishedAtMs ?? null,
+      run.reply ?? null,
+      run.error ?? null,
+    );
+    return Number(res.changes) > 0;
+  }
+
   appendEvent(e: EventRow): void {
-    this.eventStmt.run(e.runId, e.tsMs, e.type, e.data ?? null);
+    // 入库前统一截断（收口在 DB 层而非调用方各自记忆，超限尾标同 obs 口径）
+    const data =
+      e.data !== null && e.data.length > EVENT_DATA_CAP
+        ? e.data.slice(0, EVENT_DATA_CAP) + "…[截断]"
+        : e.data;
+    this.eventStmt.run(e.runId, e.tsMs, e.type, data ?? null);
+  }
+
+  /** events 保留期清理：删 beforeMs 之前的流水行，返回删除数（调用方按日志口径告警） */
+  pruneEvents(beforeMs: number): number {
+    return Number(this.db.prepare(`DELETE FROM events WHERE tsMs < ?`).run(beforeMs).changes);
   }
 
   queryRuns(filter: RunsFilter = {}): RunRow[] {

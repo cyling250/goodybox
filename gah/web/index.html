@@ -8,7 +8,9 @@
      只增（派活）、删（tombstone，文件审计保留）、查（列表+工作流）。
      单文件零依赖；token 从 URL query 取（stdout 捕获链接直开）；?view= 直达
      指定栏目（原生设置「智能体设置」跳转卡用）。导航带弹性侧划线（竖直双弹簧，
-     参考 elastic-tab-indicator v2 参数：前沿 300/20、后沿 90/17）。功能冻结
+     参考 elastic-tab-indicator v2 参数：前沿 300/20、后沿 90/17）。弹性侧划线
+     全程 SETTLE_MS=850ms 系与原生 ElasticNavIndicator 同源的有意物理签名交互，
+     属八项原则②「过渡 ≤300ms」预算的显式豁免——后续审阅勿改。功能冻结
      清单：不做 markdown 编辑器/主题/插件（蓝图 §7.4），先能用再好看。 -->
 <html lang="zh-CN">
 <head>
@@ -17,11 +19,14 @@
 <title>GAH 管家</title>
 <style>
   /* T-120 批二：配色对齐原生软件设置的 FluentTheme 暗色 token（两处同步改：
-     src/ui/theming/FluentTheme.cpp dark 段——改色先改那边） */
+     src/ui/theming/FluentTheme.cpp dark 段——改色先改那边）。--accent-strong
+     系（主按钮 AA 深档）、--accent-soft、--err-strong、--err-soft、--code-bg、
+     --dot-off 为页内语义衍生 token，不对应 Fluent 键，全站色值单一出处即此块 */
   :root { --bg:#202020; --panel:#2a2a2a; --line:#383838; --divider:#333333;
     --fg:#ffffff; --dim:#969696; --dim2:#cbcbcb; --accent:#5b93ff; --accent-hover:#79a6ff;
-    --hover:#313131; --ctrl:#323232; --ctrl-border:#454545; --subtle:#1c1c1c;
-    --err:#ff6b6b; --ok:#4cc38a; }
+    --accent-strong:#416fdc; --accent-strong-hover:#3d6ce0; --accent-soft:rgba(91,147,255,.18);
+    --hover:#313131; --ctrl:#323232; --ctrl-border:#454545; --subtle:#1c1c1c; --code-bg:#12161b;
+    --err:#ff6b6b; --err-strong:#ff7f7f; --err-soft:#2a1414; --ok:#4cc38a; --dot-off:#5c5c5c; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; } /* 修复 T-116：display:flex 等作者样式不得压过 hidden */
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
@@ -70,7 +75,7 @@
   body.chat-active #chatLog { display:flex; flex:1; overflow-y:auto; flex-direction:column; gap:8px; padding:4px 2px 12px; }
   body.chat-active #chatComposerBottom { display:block; }
   /* 用户消息=气泡；管家回复=全宽 markdown 文档（DSH 口径，无气泡） */
-  .msg.user { background:rgba(91,147,255,.18); align-self:flex-end; max-width:82%; padding:8px 12px; border-radius:10px;
+  .msg.user { background:var(--accent-soft); align-self:flex-end; max-width:82%; padding:8px 12px; border-radius:10px;
     white-space:pre-wrap; word-break:break-word; }
   .md-doc { align-self:stretch; padding:4px 2px; }
   .md-doc .mdcode, .mdcode { background:var(--subtle); border-radius:6px; padding:8px; font:12px/1.5 Consolas,monospace;
@@ -82,28 +87,30 @@
   .chat-act .wev { padding:1px 4px; }
   .row { display:flex; gap:8px; margin-top:10px; align-items:center; }
   textarea, input { flex:1; background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:8px 10px; font:inherit; }
-  button.act { background:var(--accent); color:#ffffff; border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
-  button.act:hover { background:var(--accent-hover); }
-  button.danger { background:#2a1414; color:var(--err); border:1px solid rgba(255,107,107,.35); border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
+  /* 主按钮走 --accent-strong（白字对比 ≥4.5:1 AA）；亮 --accent 只留给侧划线/
+     选中态/指示类 */
+  button.act { background:var(--accent-strong); color:var(--fg); border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
+  button.act:hover { background:var(--accent-strong-hover); }
+  button.danger { background:var(--err-soft); color:var(--err); border:1px solid rgba(255,107,107,.35); border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
   button.danger:disabled { opacity:.4; cursor:default; }
   .task { padding:8px 0; border-bottom:1px solid var(--line); }
   .item-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .item-row .grow { flex:1; min-width:0; }
-  .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#383838; color:var(--dim2); }
-  .tag.running { color:#79a6ff; } .tag.review { color:var(--accent); } .tag.done, .tag.ok { color:var(--ok); } .tag.failed { color:var(--err); }
+  .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:var(--line); color:var(--dim2); }
+  .tag.running { color:var(--accent-hover); } .tag.review { color:var(--accent); } .tag.done, .tag.ok { color:var(--ok); } .tag.failed { color:var(--err); }
   .q { padding:8px 0; border-bottom:1px solid var(--line); }
   .inbox-item { padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .inbox-item summary { cursor:pointer; list-style:none; display:flex; gap:8px; align-items:baseline; }
   .inbox-item summary .sel { flex:none; }
-  .inbox-item pre { margin:6px 0 0; padding:8px; background:#12161b; border-radius:6px;
+  .inbox-item pre { margin:6px 0 0; padding:8px; background:var(--code-bg); border-radius:6px;
     font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-word; max-height:28vh; overflow-y:auto; }
   .wf { margin:8px 0 2px; border-left:2px solid var(--line); padding-left:10px; display:flex; flex-direction:column; gap:3px;
     max-height:36vh; overflow-y:auto; font-size:12px; }
   .wf .wev { padding:2px 6px; }
   .wf .wmsg { white-space:pre-wrap; word-break:break-word; }
   .wf .wev b { color:var(--accent); font-weight:600; }
-  .wf .wev.err b, .wf .wev.err { color:#ff7f7f; }
-  .wf .wev pre { margin:4px 0 0; padding:6px; background:#12161b; border-radius:6px;
+  .wf .wev.err b, .wf .wev.err { color:var(--err-strong); }
+  .wf .wev pre { margin:4px 0 0; padding:6px; background:var(--code-bg); border-radius:6px;
     font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; max-height:24vh; overflow-y:auto; }
   .selbar { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
   select.f { background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:7px 8px; font:inherit; }
@@ -112,17 +119,20 @@
   .ctx-row { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .ctx-row .grow { flex:1; min-width:0; }
   .ctx-row .txt { white-space:pre-wrap; word-break:break-word; }
-  .switch { appearance:none; width:34px; height:18px; border-radius:10px; background:#454545; position:relative; cursor:pointer; flex:none; }
+  .switch { appearance:none; width:34px; height:18px; border-radius:10px; background:var(--ctrl-border); position:relative; cursor:pointer; flex:none;
+    transition:background-color .16s ease; }
   .switch:checked { background:var(--accent); }
-  .switch::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#cbcbcb; }
-  .switch:checked::after { left:18px; background:#ffffff; }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:var(--dim2);
+    transition:transform .16s cubic-bezier(.2,0,0,1); }
+  .switch:checked::after { transform:translateX(16px); background:var(--fg); }
+  @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition:none; } }
   #promptText { width:100%; resize:vertical; font:13px/1.6 Consolas,"Microsoft YaHei UI",monospace; }
   /* ---- MCP 管理面（T-120）：内置模块卡片 + 用户自定义 server ---- */
   .mcp-card { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-top:8px; background:var(--subtle); }
   .mcp-head { display:flex; align-items:center; gap:8px; }
   .mcp-head .grow { flex:1; min-width:0; }
   .dot { width:8px; height:8px; border-radius:50%; flex:none; }
-  .dot.ok { background:var(--ok); } .dot.fail { background:var(--err); } .dot.off { background:#5c5c5c; }
+  .dot.ok { background:var(--ok); } .dot.fail { background:var(--err); } .dot.off { background:var(--dot-off); }
   .mcp-tools { margin-top:6px; border-top:1px dashed var(--line); padding-top:6px; }
   .mcp-tools .tool-row { display:flex; align-items:center; gap:8px; padding:5px 0; font-size:13px; }
   .mcp-tools .tool-row .grow { flex:1; min-width:0; }
@@ -251,6 +261,7 @@
       <div class="row"><input id="ctName" placeholder="名称，如：工作日早报">
         <input id="ctCron" placeholder="CRON，如：0 9 * * 1-5"></div>
       <div class="row"><input id="ctPrompt" placeholder="提示词全文（到点唤醒 agent 执行）">
+        <span class="muted" id="ctStatus"></span>
         <button class="act" id="ctAdd">新建</button></div>
       <div id="customList">加载中…</div>
     </div>
@@ -397,8 +408,8 @@ const ETI = (() => {
   const SETTLE_MS = 850;
   const SUBSTEP_SEC = 1 / 240;
   const KEYFRAME_COUNT = 102;
-  const MUTED_RGB = [150, 150, 150]; // --dim #969696（Fluent textTertiary，与 FluentTheme.cpp 同源改两处）
-  const ACTIVE_RGB = [255, 255, 255]; // --fg #ffffff（Fluent textPrimary）
+  const MUTED_RGB = [150, 150, 150]; // --dim（Fluent textTertiary，与 FluentTheme.cpp 同源改两处）
+  const ACTIVE_RGB = [255, 255, 255]; // --fg（Fluent textPrimary）
   const P = { leadStiffness: 300, leadDamping: 20, trailStiffness: 90, trailDamping: 17 };
 
   function stepSpring(x, v, target, stiffness, damping, dt) {
@@ -644,6 +655,8 @@ function retireView(el) {
     el.style.pointerEvents = "";
     el.style.opacity = "";
   };
+  // 减少动态：跳过 160ms 淡出，直达终态（done 在上方定义，故守卫放此处而非函数首行）
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
   const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-out" });
   out.finished.then(done).catch(done);
 }
@@ -681,6 +694,17 @@ function switchView(v, animate = true) {
 for (const v of views) {
   $("tab-" + v).onclick = () => { if (v !== currentView) switchView(v); };
 }
+// 键盘导航（竖直 tablist）：↑/↓ 循环移焦并切换栏目，Home/End 首尾；焦点跟随目标 tab
+$("mainNav").addEventListener("keydown", (e) => {
+  const i = views.indexOf(currentView);
+  const next = e.key === "ArrowDown" ? (i + 1) % views.length
+    : e.key === "ArrowUp" ? (i + views.length - 1) % views.length
+    : e.key === "Home" ? 0 : e.key === "End" ? views.length - 1 : -1;
+  if (next < 0) return;
+  e.preventDefault();
+  switchView(views[next]);
+  $("tab-" + views[next]).focus();
+});
 try {
   eti = ETI.init($("mainNav"));
 } catch { eti = null; } // 弹性侧划线失败 = 仅无动画，切换逻辑不受影响
@@ -1143,9 +1167,10 @@ $("ivSave").onclick = async () => {
 };
 $("ctAdd").onclick = async () => {
   const name = $("ctName").value.trim(), cron = $("ctCron").value.trim(), prompt = $("ctPrompt").value.trim();
-  if (!name || !cron || !prompt) return;
+  if (!name || !cron || !prompt) { $("ctStatus").textContent = "名称、CRON 与提示词均必填"; return; }
   const resp = await api("/schedule/custom", { method: "POST", body: JSON.stringify({ name, cron, prompt }) });
-  if (!resp.ok) { $("ctName").placeholder = "新建失败：" + ((await resp.json()).error ?? ""); return; }
+  if (!resp.ok) { $("ctStatus").textContent = "新建失败：" + ((await resp.json()).error ?? ""); return; }
+  $("ctStatus").textContent = "已创建";
   $("ctName").value = $("ctCron").value = $("ctPrompt").value = "";
   refreshSched();
 };
@@ -1440,7 +1465,9 @@ $("agentTest").onclick = async () => {
   }
   btn.disabled = false;
 };
-$("agentSave").onclick = async () => {
+// 模型 API 保存公共口：两个保存按钮（完整保存 / 参数保存）共用同一载荷与提交，
+// 仅状态回显落点不同
+async function saveProvider() {
   const resp = await api("/provider", { method: "POST", body: JSON.stringify({
     id: $("agentPreset").value,
     baseURL: $("agentURL").value.trim(),
@@ -1449,21 +1476,16 @@ $("agentSave").onclick = async () => {
     thinking: $("thinkingSel").value,
     contextTokens: Number($("ctxTokens").value) || undefined,
   }) });
-  const body = await resp.json();
+  return resp.json();
+}
+$("agentSave").onclick = async () => {
+  const body = await saveProvider();
   $("agentProviderStatus").textContent = body.ok
     ? "已保存并热生效（下一轮对话/任务用新配置）"
     : "保存失败：" + (body.error ?? "");
 };
 $("agentParamsSave").onclick = async () => {
-  const resp = await api("/provider", { method: "POST", body: JSON.stringify({
-    id: $("agentPreset").value,
-    baseURL: $("agentURL").value.trim(),
-    apiKey: $("agentKey").value,
-    model: $("agentModel").value.trim(),
-    thinking: $("thinkingSel").value,
-    contextTokens: Number($("ctxTokens").value) || undefined,
-  }) });
-  const body = await resp.json();
+  const body = await saveProvider();
   $("thinkingStatus").textContent = body.ok
     ? `已生效：思考 ${$("thinkingSel").selectedOptions[0].textContent} · 上下文 ${$("ctxTokens").value} tok`
     : "保存失败：" + (body.error ?? "");

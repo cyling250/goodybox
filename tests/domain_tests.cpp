@@ -2348,6 +2348,72 @@ private slots:
         CalendarSettings::setDataDirOverride(QString());
     }
 
+    void calendarVisibleFilter()
+    {
+        // 批4：ai 过滤单一出口——isVisibleItem 谓词版（循环形态）与
+        // visibleItems 容器版（拷贝滤除形态）：ai 条目滤除、普通条目保留、
+        // 空集安全
+        CalendarTaskItem human;
+        human.text = QStringLiteral("人工待办");
+        human.id = QStringLiteral("hum00001");
+        CalendarTaskItem ai;
+        ai.text = QStringLiteral("AI 待办");
+        ai.id = QStringLiteral("ai000001");
+        ai.ai = true;
+        // 谓词版：ai 不可见、普通可见
+        QVERIFY(!isVisibleItem(ai));
+        QVERIFY(isVisibleItem(human));
+        // 容器版：滤除 ai、保留普通
+        const QVector<CalendarTaskItem> vis = visibleItems({human, ai});
+        QCOMPARE(vis.size(), 1);
+        QCOMPARE(vis.at(0).id, QStringLiteral("hum00001"));
+        // 边界：空集与纯 ai 集 → 空集
+        QVERIFY(visibleItems({}).isEmpty());
+        QVERIFY(visibleItems({ai}).isEmpty());
+    }
+
+    void calendarExportImportAi()
+    {
+        // 批4 导出/导入 ai 口径闭合：导出档=用户文件不含 ai 条目；导入档
+        // Ai=true 导入后剥离（用户导入条目=用户可见）。盘上 tasks.json 与
+        // load() 不受影响（save 全量、fromJson 保 ai 标记——mcp_domain_todo_
+        // tools 既有断言锁定）
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        CalendarTaskStore store;
+        CalendarTaskItem human;
+        human.text = QStringLiteral("人工待办");
+        human.id = QStringLiteral("hum00001");
+        CalendarTaskItem ai;
+        ai.text = QStringLiteral("AI 待办");
+        ai.id = QStringLiteral("ai000001");
+        ai.ai = true;
+        const QDate d(2026, 12, 4);
+        store.set(d, {human, ai});
+        // 导出不含 ai 条目（正文与 Ai 键都不出现）
+        const QString exported = store.exportJson();
+        QVERIFY(!exported.contains(QStringLiteral("AI 待办")));
+        QVERIFY(!exported.contains(QStringLiteral("Ai")));
+        QVERIFY(exported.contains(QStringLiteral("人工待办")));
+        // 盘上档仍全量（save 口径不变：ai 条目在档）
+        const CalendarTaskStore disk = CalendarTaskStore::load();
+        QCOMPARE(disk.get(d).size(), 2);
+        QVERIFY(disk.get(d).at(1).ai);
+        // 导入档含 Ai=true → 导入后条目在档且 ai=false
+        CalendarTaskStore imported;
+        QVERIFY(imported.importJson(QStringLiteral(
+            "{\"2026-12-05\":[{\"Text\":\"外来待办\",\"Done\":false,\"Ai\":true}]}")));
+        QCOMPARE(imported.get(QDate(2026, 12, 5)).size(), 1);
+        QVERIFY(!imported.get(QDate(2026, 12, 5)).at(0).ai);
+        QCOMPARE(imported.get(QDate(2026, 12, 5)).at(0).text,
+                 QStringLiteral("外来待办"));
+        // 坏档导入仍返回 false（importJson 复用 fromJson 解析口径）
+        CalendarTaskStore bad;
+        QVERIFY(!bad.importJson(QStringLiteral("not-json")));
+        CalendarSettings::setDataDirOverride(QString());
+    }
+
     void mcp_domain_todo_card_fields()
     {
         // T-095：todo_add/edit 的 title/desc 增参与 todo_list 回显；旧调用方
@@ -4318,6 +4384,39 @@ private slots:
         const InboxDocument partial = InboxDocument::fromJson(
             QByteArrayLiteral("{\"version\":1,\"events\":[{\"source\":\"manual\"}]}"));
         QVERIFY(partial.events.isEmpty());
+    }
+
+    void agentHarnessQueueCounts()
+    {
+        // 批4 O-1：设置页状态行计数纯函数——在队=pending 总数，排定=
+        // nextAttemptMs>now（退避未到期，0=立即可试计入在队）；非 pending
+        // 不计；空档安全。注：「待确认」来自 TS 侧 tasks.json 的 review，
+        // 不属 InboxDocument 文档类型，由 GahModule 另行计数（见 .h 注释）
+        using namespace goodybox::agentharness;
+        const qint64 now = 1'000'000;
+        InboxDocument doc;
+        AgentEvent due; // 到期：nextAttemptMs=0（立即可试）
+        due.id = QStringLiteral("evt-due");
+        due.status = QStringLiteral("pending");
+        due.nextAttemptMs = 0;
+        AgentEvent backoff; // 未到期：退避中
+        backoff.id = QStringLiteral("evt-backoff");
+        backoff.status = QStringLiteral("pending");
+        backoff.nextAttemptMs = now + 60'000;
+        AgentEvent dead; // 非 pending：不计
+        dead.id = QStringLiteral("evt-dead");
+        dead.status = QStringLiteral("dead");
+        AgentEvent done; // 非 pending：不计
+        done.id = QStringLiteral("evt-done");
+        done.status = QStringLiteral("done");
+        doc.events = {due, backoff, dead, done};
+        const AgentQueueCounts counts = queueCounts(doc, now);
+        QCOMPARE(counts.queued, 2); // 总在队 = 全部 pending（含排定子集）
+        QCOMPARE(counts.scheduled, 1); // 排定 = 其中退避未到期者
+        // 空档安全
+        const AgentQueueCounts empty = queueCounts(InboxDocument{}, now);
+        QCOMPARE(empty.queued, 0);
+        QCOMPARE(empty.scheduled, 0);
     }
 
     void agentHarnessBackoff()

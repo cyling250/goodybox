@@ -193,11 +193,10 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             }
 
             if (settings.showEvents) {
-                QVector<CalendarTaskItem> tasks = store.get(date);
-                // T-122：AI 待办用户不可见（格内不画；MCP/面板同口径）
-                tasks.erase(std::remove_if(tasks.begin(), tasks.end(),
-                                           [](const CalendarTaskItem &t) { return t.ai; }),
-                            tasks.end());
+                // T-122：AI 待办用户不可见（格内不画；过滤收口
+                // visibleItems 单一出口，批4）
+                const QVector<CalendarTaskItem> tasks =
+                    visibleItems(store.get(date));
                 if (!tasks.isEmpty()) {
                     const qreal lineH = 17 * scale; // 17 = rlqd 日程行高节奏（100% 时），随 fontScale 折算
                     g->save();

@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QListWidget>
 #include <QPainter>
+#include <QScrollBar>
 #include <QTimer>
 
 namespace goodybox {
@@ -37,9 +38,23 @@ ElasticNavIndicator::ElasticNavIndicator(QListWidget *nav)
     m_timer = new QTimer(this);
     m_timer->setInterval(kFrameMs);
     connect(m_timer, &QTimer::timeout, this, &ElasticNavIndicator::tick);
-    // 主题明暗切换跟随（accent 色随绘制现取，这里只触发重绘）
+    // 主题明暗切换跟随：accent 缓存刷新 + 重绘（token 不再每帧重建整套）
+    refreshAccent();
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged,
-            this, qOverload<>(&QWidget::update));
+            this, [this]() {
+                refreshAccent();
+                update();
+            });
+    // 预防性接线：导航当前固定不滚（8 个固定分类「永不需滚」，见
+    // SettingsDialog），一旦加项出滚，visualItemRect 随视口平移——滚动即
+    // 重测，指示条不错位（this/nav/滚动条同树，随析构自动断连）
+    connect(m_nav->verticalScrollBar(), &QScrollBar::valueChanged,
+            this, &ElasticNavIndicator::remeasure);
+}
+
+void ElasticNavIndicator::refreshAccent()
+{
+    m_accent = QColor(QString::fromLatin1(fluentTheme(systemSchemeDark()).accent));
 }
 
 QRect ElasticNavIndicator::rowBarRect(int row) const
@@ -59,6 +74,7 @@ void ElasticNavIndicator::followRow(int row)
         return;
     m_targetTop = target.top();
     m_targetBottom = target.bottom();
+    m_barLeft = target.left(); // 恒定 x 顺路入缓存（tick 不再每帧 rowBarRect）
     if (m_row < 0 || !fluent::clientAreaAnimationEnabled()) {
         // 首定位 / 减少动态：直接落位（质量要求：跳过弹簧直接到终态）。
         // 探测收编 fluent:: 单一出处（T-120 批二，原自家 SPI 副本退役——
@@ -67,7 +83,7 @@ void ElasticNavIndicator::followRow(int row)
         m_bottom = m_targetBottom;
         m_velTop = m_velBottom = 0;
         m_row = row;
-        setGeometry(target.left(), qRound(m_top), kBarWidth, qRound(m_bottom - m_top));
+        setGeometry(m_barLeft, qRound(m_top), kBarWidth, qRound(m_bottom - m_top));
         setVisible(true);
         raise();
         update();
@@ -100,8 +116,8 @@ void ElasticNavIndicator::paintEvent(QPaintEvent *event)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    // accent 随主题明暗现取（Fluent 纪律：不写十六进制字面量）
-    p.setBrush(QColor(QString::fromLatin1(fluentTheme(systemSchemeDark()).accent)));
+    // accent 走构造/colorSchemeChanged 缓存（Fluent 纪律：不写十六进制字面量）
+    p.setBrush(m_accent);
     p.drawRoundedRect(rect(), 2, 2);
 }
 
@@ -135,8 +151,7 @@ void ElasticNavIndicator::tick()
         m_velTop = m_velBottom = 0;
         m_timer->stop();
     }
-    const QRect target = rowBarRect(m_row);
-    setGeometry(target.left(), qRound(m_top), kBarWidth,
+    setGeometry(m_barLeft, qRound(m_top), kBarWidth,
                 qMax(3, qRound(m_bottom - m_top)));
     update();
 }

@@ -130,4 +130,125 @@ describe("OpenAiCompatProvider", () => {
     });
     expect(server.seen).toHaveLength(1); // 不重试
   });
+
+  // 工单批3-8：轮次 abort 打断重试退避——500 可重试错误落在退避等待期时，
+  // abort 立即上抛（不再空等 1s/5s），计时断言亚秒级
+  it("abort 中触发重试退避 → 快速抛出（<1s 级）", async () => {
+    const server = await start([{ status: 500, body: "boom" }]); // 剧本耗尽后请求仍回 500
+    const controller = new AbortController();
+    // 默认真实退避（首档 1000ms）：等第一次 500 落定后立刻 abort
+    const provider = new OpenAiCompatProvider({
+      baseURL: server.baseURL,
+      apiKey: "test-key",
+      model: "test-model",
+      maxRetries: 3,
+    });
+    const pending = provider.turn([{ role: "user", content: "x" }], [], undefined, controller.signal);
+    await new Promise<void>((resolve) => {
+      const check = () => {
+        if (server.seen.length >= 1) resolve();
+        else setTimeout(check, 10);
+      };
+      check();
+    });
+    controller.abort();
+    const t0 = Date.now();
+    await expect(pending).rejects.toThrow();
+    const elapsed = Date.now() - t0;
+    expect(elapsed, "abort 应即刻打断退避（首档退避 1000ms 为对照线）").toBeLessThan(900);
+  });
+});
+
+// ---- 思考强度矩阵（工单批1-1：applyThinking 逐商映射 × 开关）----
+
+/** 一轮最小成功响应的 SSE 帧 */
+function stopFrames(content: string): string[] {
+  return [
+    sseFrame({ choices: [{ delta: { content }, finish_reason: "stop" }] }),
+    "data: [DONE]\n\n",
+  ];
+}
+
+describe("思考强度矩阵（applyThinking 逐商映射）", () => {
+  /** 跑一轮并返回端点收到的首个请求体 */
+  async function firstBody(presetId: string, thinking: string): Promise<Record<string, unknown>> {
+    const server = await start([{ sse: stopFrames("好") }]);
+    await makeProvider(server, { presetId, thinking }).turn([{ role: "user", content: "x" }], []);
+    expect(server.seen).toHaveLength(1);
+    return JSON.parse(server.seen[0].body) as Record<string, unknown>;
+  }
+
+  it("glm thinking 开 → thinking.type=enabled（不走 reasoning_effort）", async () => {
+    const body = await firstBody("glm", "high");
+    expect(body.thinking).toEqual({ type: "enabled" });
+    expect("reasoning_effort" in body).toBe(false);
+  });
+
+  it("glm thinking 关 → thinking.type=disabled（API 现只收两态）", async () => {
+    const body = await firstBody("glm", "off");
+    expect(body.thinking).toEqual({ type: "disabled" });
+  });
+
+  it("deepseek thinking 开 → 模型切 deepseek-reasoner 口径（无 thinking/reasoning_effort 字段）", async () => {
+    const body = await firstBody("deepseek", "medium");
+    expect(body.model).toBe("deepseek-reasoner");
+    expect("thinking" in body).toBe(false);
+    expect("reasoning_effort" in body).toBe(false);
+  });
+
+  it("deepseek thinking 关 → 模型保持原值、不附加任何思考字段", async () => {
+    const body = await firstBody("deepseek", "off");
+    expect(body.model).toBe("test-model");
+    expect("thinking" in body).toBe(false);
+    expect("reasoning_effort" in body).toBe(false);
+  });
+
+  it("openai thinking 开 → reasoning_effort 透传强度值", async () => {
+    expect((await firstBody("openai", "high")).reasoning_effort).toBe("high");
+    expect((await firstBody("openai", "low")).reasoning_effort).toBe("low");
+  });
+
+  it("openai thinking 关 → 不附加 reasoning_effort/thinking", async () => {
+    const body = await firstBody("openai", "off");
+    expect("reasoning_effort" in body).toBe(false);
+    expect("thinking" in body).toBe(false);
+  });
+});
+
+// ---- 400/422 剥离降级重试（工单批1-2：一次性重发，不入重试环）----
+
+describe("400/422 思考参数剥离降级重试", () => {
+  it("glm 首响 400 → 第二次请求剥离 thinking 字段并成功，恰好 2 次尝试", async () => {
+    const server = await start([
+      { status: 400, body: "unknown field: thinking" },
+      { sse: stopFrames("ok") },
+    ]);
+    const result = await makeProvider(server, { presetId: "glm", thinking: "high" }).turn(
+      [{ role: "user", content: "x" }],
+      [],
+    );
+    expect(result.message.content).toBe("ok");
+    expect(server.seen).toHaveLength(2); // 剥离重发一次即止，不循环
+    expect(JSON.parse(server.seen[0].body).thinking).toEqual({ type: "enabled" });
+    expect("thinking" in (JSON.parse(server.seen[1].body) as Record<string, unknown>)).toBe(false);
+  });
+
+  it("deepseek 首响 422 → 第二次请求模型回退原值且无思考字段", async () => {
+    const server = await start([
+      { status: 422, body: "unprocessable entity" },
+      { sse: stopFrames("ok") },
+    ]);
+    const result = await makeProvider(server, { presetId: "deepseek", thinking: "low" }).turn(
+      [{ role: "user", content: "x" }],
+      [],
+    );
+    expect(result.message.content).toBe("ok");
+    expect(server.seen).toHaveLength(2);
+    const first = JSON.parse(server.seen[0].body) as Record<string, unknown>;
+    const second = JSON.parse(server.seen[1].body) as Record<string, unknown>;
+    expect(first.model).toBe("deepseek-reasoner");
+    expect(second.model).toBe("test-model"); // 模型切回原口径
+    expect("thinking" in second).toBe(false);
+    expect("reasoning_effort" in second).toBe(false);
+  });
 });

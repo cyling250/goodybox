@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QWidget>
 
 class QListWidget;
@@ -36,10 +37,13 @@ protected:
 
 private:
     void tick(); // 一帧：子步积分 + 几何落位 + 收敛停表
+    void refreshAccent(); // accent token 缓存（构造/colorSchemeChanged 时刷新）
     QRect rowBarRect(int row) const; // 行 → 指示条目标几何（视口坐标）
 
     QListWidget *m_nav = nullptr;
     QTimer *m_timer = nullptr;
+    QColor m_accent;   // accent token 缓存（paintEvent 不再每帧重建整套 token）
+    int m_barLeft = 0; // 指示条 x（行左缘恒定；followRow/remeasure 时更新）
     double m_top = 0.0;      // 当前上沿 y（视口坐标，物理量 px）
     double m_bottom = 0.0;   // 当前下沿 y
     double m_velTop = 0.0;   // 上沿速度 px/s

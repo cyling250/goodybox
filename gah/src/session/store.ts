@@ -4,7 +4,7 @@
 // 在 load 时跳过——taskkill 强杀安全（对齐 DSH 存储口径）。
 // ============================================================
 
-import { promises as fs } from "node:fs";
+import { appendFileSync, promises as fs } from "node:fs";
 import type { ChatMessage } from "../provider/types.ts";
 
 export type SessionLine =
@@ -43,11 +43,11 @@ export class JsonlSession {
   }
 
   async appendMessage(message: ChatMessage): Promise<void> {
-    await this.append({ type: "message", tsMs: Date.now(), message });
+    this.append({ type: "message", tsMs: Date.now(), message });
   }
 
   async appendMeta(meta: Record<string, unknown>): Promise<void> {
-    await this.append({ type: "meta", tsMs: Date.now(), meta });
+    this.append({ type: "meta", tsMs: Date.now(), meta });
   }
 
   /**
@@ -73,15 +73,19 @@ export class JsonlSession {
 
   /** 压缩落账：以 meta 行携带压缩后基线（折叠时重置消息流） */
   async appendCompacted(messages: ChatMessage[]): Promise<void> {
-    await this.append({
+    this.append({
       type: "meta",
       tsMs: Date.now(),
       meta: { event: "session-compacted", messages },
     });
   }
 
-  private async append(line: SessionLine): Promise<void> {
+  private append(line: SessionLine): void {
     this.lines.push(line);
-    await fs.appendFile(this.filePath, JSON.stringify(line) + "\n", "utf8");
+    // 同步追加（obs.ts 同款论证）：libuv 线程池下并发 appendFile 落盘顺序
+    // 不保证等于调用序，而消费方按行序折叠（last-wins），乱序即旧状态覆写
+    // 新状态（重启后 done 回退 pending 被重复执行）；事件低频、单条小，
+    // 同步微秒级阻塞对单线程侧车无红线顾虑
+    appendFileSync(this.filePath, JSON.stringify(line) + "\n", "utf8");
   }
 }

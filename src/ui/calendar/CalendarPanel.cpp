@@ -813,7 +813,9 @@ void CalendarPanel::importTasks()
         return;
     }
     CalendarTaskStore imported;
-    if (imported.fromJson(QString::fromUtf8(f.readAll()))) {
+    // importJson（批4 ai 口径闭合）：导入档 Ai=true 剥离——用户导入的
+    // 条目=用户可见；导出侧已在 exportJson 过滤 ai，口径两端闭合
+    if (imported.importJson(QString::fromUtf8(f.readAll()))) {
         m_store.mergeFrom(imported);
         render();
         showInfo(QStringLiteral("导入"), QStringLiteral("导入完成。"));

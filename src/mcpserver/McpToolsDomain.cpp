@@ -105,21 +105,11 @@ bool submitTodoProposal(const QString &dataRoot, TodoProposal p,
     return true;
 }
 
-// date 条目定位：id 非空时精确匹配（旧档无 id 条目回退 match 子串首条）
+// date 条目定位：转调 CalendarTaskStore.h 的 locateTodo 单一实现（批4 收口，
+// 与 TodoProposal 提案裁决同源防漂移）——id 非空精确匹配，否则 match 子串首条
 int findTodoIndex(const QVector<CalendarTaskItem> &items, const QString &id, const QString &match)
 {
-    if (!id.isEmpty()) {
-        for (int i = 0; i < items.size(); ++i)
-            if (items.at(i).id == id)
-                return i;
-        return -1;
-    }
-    if (!match.isEmpty()) {
-        for (int i = 0; i < items.size(); ++i)
-            if (items.at(i).text.contains(match))
-                return i;
-    }
-    return -1;
+    return locateTodo(items, id, match);
 }
 
 // HH:mm 校验（空串 = 全天代办合法；非空必须可解析）

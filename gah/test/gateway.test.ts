@@ -8,6 +8,7 @@ import { Feed } from "../src/feed/feed.ts";
 import { startGateway, type Gateway } from "../src/gateway/server.ts";
 import { ObsLog } from "../src/obs/obs.ts";
 import { QuestionStore } from "../src/questions/questions.ts";
+import { UserTaskStore } from "../src/schedule/usertasks.ts";
 import { WakeInbox } from "../src/session/inbox.ts";
 import { TaskStore } from "../src/tasks/tasks.ts";
 
@@ -502,5 +503,368 @@ describe("gateway", () => {
 
     const missing = await post(gw, "/question/answer", { id: "nope", answer: "x" }, gw.token);
     expect(missing.status).toBe(404);
+  });
+});
+
+// ---- T-120 新端点（工单批1-3）：自定义 server CRUD / 模块启停 / provider
+// 读写 / provider/test 参数校验 / 自定义任务 CRUD+上限。
+// 有状态桩逐条对齐 main.ts 装配口径（main.ts 不在可导入面，端点契约以
+// 「网关 plumbing + 同口径桩」锁定）；自定义任务直连真 UserTaskStore
+//（CRON 校验与 20 条上限走真实现）。----
+describe("gateway T-120 管理面", () => {
+  async function startT120(): Promise<Gateway> {
+    // 用户自定义 server 表（校验口径对齐 main.ts upsertUserServer）
+    const servers = new Map<string, Record<string, unknown>>([
+      ["init", { command: "C:\\x\\init.exe", enabled: true }],
+    ]);
+    // 内置模块启停状态（对齐 main.ts mcpModuleSet + mcpList 装饰）
+    const modules = new Map<string, { enabled: boolean; tools: string[] }>([
+      ["calendar", { enabled: true, tools: ["goodybox_calendar_tasks_get"] }],
+      ["digest", { enabled: true, tools: ["goodybox_digest_list"] }],
+    ]);
+    const providerState: Record<string, unknown> = {
+      id: "deepseek",
+      baseURL: "https://api.deepseek.com/v1",
+      apiKey: "sk-old",
+      model: "deepseek-chat",
+      thinking: "off",
+      contextTokens: 131072,
+    };
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-t120-"));
+    const userTasks = new UserTaskStore(path.join(dir, "user-tasks.json"));
+    userTasks.load();
+    const gw = await startGateway({
+      port: 0,
+      feed: new Feed(),
+      inbox: await testInbox(),
+      tasks: new TaskStore(path.join(dir, "tasks.json")),
+      questions: new QuestionStore(path.join(dir, "questions.json")),
+      handlers: {
+        chat: async () => ({ reply: "", runId: "r" }),
+        enqueueWake: async () => ({ id: "w" }),
+        status: () => ({}),
+        contextList: () => ({}),
+        contextDelete: () => ({ deleted: false }),
+        contextInject: () => ({ injected: false }),
+        skillsList: () => ({}),
+        skillsRefresh: async () => ({}),
+        skillContent: () => ({ content: "" }),
+        toggleSkill: () => ({ ok: false }),
+        mcpList: () => ({
+          modules: [...modules.entries()].map(([key, m]) => ({
+            key,
+            kind: "builtin",
+            enabled: m.enabled,
+            tools: m.tools.map((name) => ({ name, enabled: m.enabled })),
+          })),
+          servers: [...servers.entries()].map(([key, s]) => ({ key, kind: "user", ...s })),
+          builtinTools: [],
+        }),
+        toggleTool: () => ({ ok: false }),
+        mcpModuleSet: async (id, enabled) => {
+          const m = modules.get(id);
+          if (!m) return { ok: false };
+          m.enabled = enabled;
+          return { ok: true };
+        },
+        mcpServerUpsert: async (name, data) => {
+          // 校验口径逐条对齐 main.ts upsertUserServer：name 形状 + command 必填，
+          // 不查路径存在性（连接失败由 hub 记 failed）；args/env 过滤非字符串项
+          const key = (name ?? "").trim();
+          const command = typeof data.command === "string" ? data.command.trim() : "";
+          if (!key || /[\\/:*?"<>|]/.test(key)) return { ok: false, error: "名称必填且不得含路径分隔符" };
+          if (!command) return { ok: false, error: "command 必填（stdio 启动命令）" };
+          const args = Array.isArray(data.args)
+            ? (data.args as unknown[]).filter((a): a is string => typeof a === "string")
+            : undefined;
+          let env: Record<string, string> | undefined;
+          if (data.env && typeof data.env === "object") {
+            env = {};
+            for (const [k, v] of Object.entries(data.env as Record<string, unknown>)) {
+              if (typeof k === "string" && k && typeof v === "string") env[k] = v;
+            }
+            if (Object.keys(env).length === 0) env = undefined;
+          }
+          servers.set(key, {
+            command,
+            ...(args && args.length > 0 ? { args } : {}),
+            ...(env ? { env } : {}),
+            enabled: data.enabled !== false,
+          });
+          return { ok: true };
+        },
+        mcpServerDelete: async (name) => ({ ok: servers.delete(name) }),
+        providerGet: () => ({ ...providerState, presets: [] }),
+        providerSet: (patch) => {
+          // 校验口径对齐 main.ts providerSet：预设 id 白名单 + 各字段形状
+          const id = typeof patch.id === "string" && ["deepseek", "glm", "openai", "custom"].includes(patch.id)
+            ? patch.id
+            : null;
+          if (!id) return { ok: false, error: "预设 id 非法（deepseek/glm/openai/custom）" };
+          const baseURL = typeof patch.baseURL === "string" ? patch.baseURL.trim() : "";
+          if (!/^https?:\/\/.+/.test(baseURL)) return { ok: false, error: "Base URL 需为 http(s) 地址" };
+          const model = typeof patch.model === "string" ? patch.model.trim() : "";
+          if (!model) return { ok: false, error: "模型名必填" };
+          if (typeof patch.apiKey !== "string") return { ok: false, error: "apiKey 必填（可为空串）" };
+          const contextTokens = Number(patch.contextTokens);
+          if (!Number.isFinite(contextTokens) || contextTokens < 4096 || contextTokens > 10_000_000)
+            return { ok: false, error: "上下文上限需为 4096~10000000 的数值" };
+          const thinking =
+            typeof patch.thinking === "string" && ["off", "low", "medium", "high"].includes(patch.thinking)
+              ? patch.thinking
+              : providerState.thinking;
+          Object.assign(providerState, {
+            id,
+            baseURL,
+            model,
+            apiKey: patch.apiKey,
+            contextTokens,
+            thinking,
+          });
+          return { ok: true };
+        },
+        providerTest: async (patch) => {
+          // 仅参数校验分支（不发起真实网络调用）；口径对齐 main.ts providerTest
+          const baseURL = typeof patch.baseURL === "string" && patch.baseURL.trim() ? patch.baseURL.trim() : "";
+          if (!/^https?:\/\/.+/.test(baseURL)) return { ok: false, error: "Base URL 非法" };
+          const apiKey = typeof patch.apiKey === "string" ? patch.apiKey : "";
+          if (!apiKey.trim()) return { ok: false, error: "API Key 为空" };
+          const model = typeof patch.model === "string" ? patch.model.trim() : "";
+          if (!model) return { ok: false, error: "模型名为空" };
+          return { ok: true, reply: "（测试桩，不联网）" };
+        },
+        modelConfigGet: () => ({}),
+        modelConfigSet: () => ({ ok: false }),
+        openDir: () => ({ ok: false }),
+        promptGet: () => ({}),
+        promptSave: () => ({ saved: false, bytes: 0 }),
+        runEvents: () => [],
+        deleteWakes: async () => 0,
+        queryRuns: () => [],
+        select: () => ({ columns: [], rows: [] }),
+        scheduleGet: () => ({
+          builtin: { digestCron: "0 * * * *" },
+          custom: userTasks.all() as unknown[],
+        }),
+        builtinSet: (patch) => ({ written: true, builtin: { ...patch } }),
+        customAdd: (name, cron, prompt) => userTasks.add(name, cron, prompt), // 真 store：CRON/上限真校验
+        customUpdate: (id, patch) => userTasks.update(id, patch),
+        customDelete: (id) => userTasks.remove(id),
+      },
+    });
+    gateways.push(gw);
+    return gw;
+  }
+
+  const getJson = async <T>(gw: Gateway, p: string): Promise<T> =>
+    (await fetch(`http://127.0.0.1:${gw.port}${p}${p.includes("?") ? "&" : "?"}token=${gw.token}`)).json() as Promise<T>;
+
+  it("POST /mcp/servers 新增落库（env/args 原样保留）；非法载荷按代码口径拒绝", async () => {
+    const gw = await startT120();
+    const ok = await post(gw, "/mcp/servers", {
+      name: "echo",
+      command: process.execPath,
+      args: ["helper.mjs", "--quiet"],
+      env: { ECHO_TOKEN: "secret123" },
+    }, gw.token);
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { ok: boolean }).ok).toBe(true);
+    const stored = (await getJson<{ servers: Array<Record<string, unknown>> }>(gw, "/mcp"))
+      .servers.find((s) => s.key === "echo");
+    expect(stored).toMatchObject({
+      command: process.execPath,
+      args: ["helper.mjs", "--quiet"],
+      env: { ECHO_TOKEN: "secret123" }, // env 注入字段原样保留（机密通道）
+      enabled: true, // 缺省启用
+    });
+
+    // 网关层只硬校验 name；command 校验在装配层，语义为 200+ok:false 而非 4xx
+    const noName = await post(gw, "/mcp/servers", { command: "x" }, gw.token);
+    expect(noName.status).toBe(400); // name required
+    const badName = await post(gw, "/mcp/servers", { name: "a/b", command: "x" }, gw.token);
+    expect(((await badName.json()) as { ok: boolean; error: string }).error).toContain("名称必填");
+    const noCommand = await post(gw, "/mcp/servers", { name: "ghost" }, gw.token);
+    expect(((await noCommand.json()) as { ok: boolean; error: string }).error).toContain("command 必填");
+    // 实际校验口径：不查路径存在性——不存在的命令路径照样接受（连接失败由 hub 记 failed）
+    const ghost = await post(gw, "/mcp/servers", { name: "ghost", command: "C:\\no\\such\\tool.exe" }, gw.token);
+    expect(((await ghost.json()) as { ok: boolean }).ok).toBe(true);
+  });
+
+  it("enabled 切换 + POST /mcp/servers/delete 删除后 GET 不复现", async () => {
+    const gw = await startT120();
+    const listServers = async () =>
+      (await getJson<{ servers: Array<{ key: string; enabled?: boolean }> }>(gw, "/mcp")).servers;
+    const off = await post(gw, "/mcp/servers", { name: "init", command: "C:\\x\\init.exe", enabled: false }, gw.token);
+    expect(((await off.json()) as { ok: boolean }).ok).toBe(true);
+    expect((await listServers()).find((x) => x.key === "init")?.enabled).toBe(false);
+
+    const del = await post(gw, "/mcp/servers/delete", { name: "init" }, gw.token);
+    expect(((await del.json()) as { ok: boolean }).ok).toBe(true);
+    expect((await listServers()).some((x) => x.key === "init")).toBe(false);
+    // 重复删除同一 name：ok:false（不存在即拒绝）
+    const delAgain = await post(gw, "/mcp/servers/delete", { name: "init" }, gw.token);
+    expect(((await delAgain.json()) as { ok: boolean }).ok).toBe(false);
+  });
+
+  it("POST /mcp/module 模块启停：状态与工具面开关联动；未知 id 拒绝", async () => {
+    const gw = await startT120();
+    const getModules = async () =>
+      (await getJson<{ modules: Array<{ key: string; enabled: boolean; tools: Array<{ enabled: boolean }> }> }>(gw, "/mcp")).modules;
+    expect((await getModules()).find((x) => x.key === "calendar")?.enabled).toBe(true);
+
+    const stop = await post(gw, "/mcp/module", { id: "calendar", enabled: false }, gw.token);
+    expect(((await stop.json()) as { ok: boolean }).ok).toBe(true);
+    const stopped = (await getModules()).find((x) => x.key === "calendar")!;
+    expect(stopped.enabled).toBe(false);
+    expect(stopped.tools[0].enabled).toBe(false); // 工具面随模块收口
+
+    const restart = await post(gw, "/mcp/module", { id: "calendar", enabled: true }, gw.token);
+    expect(((await restart.json()) as { ok: boolean }).ok).toBe(true);
+    expect((await getModules()).find((x) => x.key === "calendar")?.enabled).toBe(true);
+
+    const unknown = await post(gw, "/mcp/module", { id: "nope", enabled: true }, gw.token);
+    expect(((await unknown.json()) as { ok: boolean }).ok).toBe(false);
+    const noEnabled = await post(gw, "/mcp/module", { id: "calendar" }, gw.token);
+    expect(noEnabled.status).toBe(400); // enabled required
+  });
+
+  it("GET/POST /provider 读出→改→写→再读一致；非法预设 id 拒绝", async () => {
+    const gw = await startT120();
+    const before = await getJson<Record<string, unknown>>(gw, "/provider");
+    expect(before).toMatchObject({ id: "deepseek", model: "deepseek-chat", thinking: "off" });
+
+    const resp = await post(gw, "/provider", {
+      id: "glm",
+      baseURL: "https://open.bigmodel.cn/api/paas/v4",
+      apiKey: "sk-new",
+      model: "glm-4-flash",
+      contextTokens: 128000,
+      thinking: "high",
+    }, gw.token);
+    expect(((await resp.json()) as { ok: boolean }).ok).toBe(true);
+    expect(await getJson<Record<string, unknown>>(gw, "/provider")).toMatchObject({
+      id: "glm",
+      baseURL: "https://open.bigmodel.cn/api/paas/v4",
+      apiKey: "sk-new",
+      model: "glm-4-flash",
+      contextTokens: 128000,
+      thinking: "high",
+    });
+
+    const bad = await post(gw, "/provider", { id: "nope", baseURL: "http://x", model: "m", apiKey: "", contextTokens: 131072 }, gw.token);
+    expect(((await bad.json()) as { ok: boolean; error: string }).error).toContain("预设 id 非法");
+  });
+
+  it("POST /provider/test 参数校验分支（不发起真实网络调用）；坏 JSON 400", async () => {
+    const gw = await startT120();
+    const send = (body: unknown) => post(gw, "/provider/test", body, gw.token);
+    const errorOf = async (body: unknown) =>
+      ((await (await send(body)).json()) as { ok: boolean; error?: string }).error ?? "";
+    expect(await errorOf({ baseURL: "ftp://x", apiKey: "k", model: "m" })).toContain("Base URL");
+    expect(await errorOf({ baseURL: "http://127.0.0.1:9/v1", apiKey: "   ", model: "m" })).toContain("API Key");
+    expect(await errorOf({ baseURL: "http://127.0.0.1:9/v1", apiKey: "k", model: "" })).toContain("模型名");
+    // 参数全合法 → 桩回 ok（真实网络调用不在本测试射程）
+    expect(((await (await send({ baseURL: "http://127.0.0.1:9/v1", apiKey: "k", model: "m" })).json()) as { ok: boolean }).ok).toBe(true);
+    // 网关层失败分支：body 非合法 JSON → 400
+    const malformed = await fetch(`http://127.0.0.1:${gw.port}/provider/test`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${gw.token}`, "content-type": "application/json" },
+      body: "{not json",
+    });
+    expect(malformed.status).toBe(400);
+  });
+
+  it("/schedule 自定义任务：合法 CRON 建单/非法 CRON 拒/启停删/上限 20（真 UserTaskStore）", async () => {
+    const gw = await startT120();
+    const getSchedule = async () =>
+      await getJson<{ custom: Array<{ id: string; name: string; cron: string; prompt: string; enabled: boolean }> }>(gw, "/schedule");
+    // 合法 CRON 新建成功并落库
+    const add = await post(gw, "/schedule/custom", { name: "月报探查", cron: "*/5 * * * *", prompt: "写月报" }, gw.token);
+    expect(add.status).toBe(200);
+    const { task } = (await add.json()) as { task: { id: string } };
+    expect(task.id).toBeTruthy();
+    expect((await getSchedule()).custom[0]).toMatchObject({
+      name: "月报探查",
+      cron: "*/5 * * * *",
+      prompt: "写月报",
+      enabled: true,
+    });
+    // 非法 CRON（分钟/小时越界）被拒（真 store 抛错 → 网关 400）
+    const badCron = await post(gw, "/schedule/custom", { name: "x", cron: "99 99 * * *", prompt: "p" }, gw.token);
+    expect(badCron.status).toBe(400);
+    // 缺字段被拒
+    expect((await post(gw, "/schedule/custom", { name: "x", cron: "0 * * * *" }, gw.token)).status).toBe(400);
+    // 停用（update patch.enabled）
+    const upd = await post(gw, "/schedule/custom/update", { id: task.id, patch: { enabled: false } }, gw.token);
+    expect(((await upd.json()) as { ok: boolean }).ok).toBe(true);
+    expect((await getSchedule()).custom[0].enabled).toBe(false);
+    // update 改非法 CRON 同样拒绝
+    expect((await post(gw, "/schedule/custom/update", { id: task.id, patch: { cron: "99 99 * * *" } }, gw.token)).status).toBe(400);
+    // 上限 20：再建 19 条到满，第 21 条被拒
+    for (let i = 0; i < 19; i++) {
+      const r = await post(gw, "/schedule/custom", { name: `t${i}`, cron: "0 0 * * *", prompt: "p" }, gw.token);
+      expect(r.status).toBe(200);
+    }
+    expect((await getSchedule()).custom).toHaveLength(20);
+    const over = await post(gw, "/schedule/custom", { name: "over", cron: "0 0 * * *", prompt: "p" }, gw.token);
+    expect(over.status).toBe(400);
+    expect(((await over.json()) as { error: string }).error).toContain("上限 20");
+    // 删除后不复现
+    const del = await post(gw, "/schedule/custom/delete", { id: task.id }, gw.token);
+    expect(((await del.json()) as { ok: boolean }).ok).toBe(true);
+    expect((await getSchedule()).custom.some((t) => t.id === task.id)).toBe(false);
+  });
+});
+
+// ---- 批 5 追加（只追加不改既有）：路由注册表化等价保护 + safeName 加固
+// 矩阵 + token 鉴权回归。buildRoutes/safeName 经动态 import 引入，不动文
+// 件头部 import 区（工单纪律：本文件 diff 只允许末尾追加）。----
+describe("gateway 批5：路由注册表与 safeName 加固", () => {
+  it("safeName 加固矩阵：盘符/ADS、保留设备名拒；正常名放行；既有穿越语义回归", async () => {
+    const { safeName } = await import("../src/gateway/server.ts");
+    // 新增拒绝面①：含冒号一律拒（盘符 C:name / NTFS ADS file:stream 形态）
+    expect(safeName("C:x")).toBeNull();
+    expect(safeName("file:stream")).toBeNull();
+    // 新增拒绝面②：Windows 保留设备名（按扩展名前主干判断，大小写不敏感）
+    expect(safeName("con")).toBeNull();
+    expect(safeName("CON.txt")).toBeNull();
+    expect(safeName("nul")).toBeNull();
+    // 主干判断不误伤：主干非保留名原样通过（con-x ≠ con）
+    expect(safeName("con-x.txt")).toBe("con-x.txt");
+    // 正常文件/目录名原样通过（既有放行行为不变）
+    expect(safeName("正常.md")).toBe("正常.md");
+    expect(safeName("a b.txt")).toBe("a b.txt");
+    // 既有语义回归：路径穿越形态照旧拒绝
+    expect(safeName("..")).toBeNull();
+    expect(safeName("a/b")).toBeNull();
+  });
+
+  it("路由注册表完整性：43 条无重复 method+path 键；POST 全部显式 bodyLimit（null=显式无体）；豁免仅 / 与 /health", async () => {
+    const { buildRoutes } = await import("../src/gateway/server.ts");
+    // 枚举注册表不触达 handler/deps，空壳强转即可（方法签名按 buildRoutes 推导）
+    const routes = buildRoutes(
+      { feed: {}, inbox: {}, tasks: {}, questions: {}, handlers: {} } as Parameters<typeof buildRoutes>[0],
+    );
+    expect(routes).toHaveLength(43);
+    const keys = routes.map((r) => `${r.method} ${r.path}`);
+    expect(new Set(keys).size).toBe(keys.length); // 无重复 method+path
+    // 每个 POST 条目显式登记 bodyLimit：number=读体上限；null=显式无体标注
+    const posts = routes.filter((r) => r.method === "POST");
+    expect(posts.length).toBeGreaterThan(0);
+    for (const r of posts) expect(r.bodyLimit).not.toBeUndefined();
+    // 鉴权豁免恰好是 / 与 /health（其余全部 auth）
+    const open = routes.filter((r) => !r.auth).map((r) => `${r.method} ${r.path}`).sort();
+    expect(open).toEqual(["GET /", "GET /health"]);
+    // SSE 长连接端点在册（分发器不干预流语义）
+    expect(keys).toContain("POST /chat");
+    expect(keys).toContain("GET /events");
+    expect(keys).toContain("GET /run-events");
+  });
+
+  it("鉴权回归：无 token 访问非 /health 端点 → 401 unauthorized", async () => {
+    const gw = await start(new Feed(), await testInbox());
+    const noAuth = await fetch(`http://127.0.0.1:${gw.port}/schedule`);
+    expect(noAuth.status).toBe(401);
+    expect(((await noAuth.json()) as { error: string }).error).toBe("unauthorized");
   });
 });

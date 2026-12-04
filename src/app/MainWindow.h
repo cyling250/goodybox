@@ -58,6 +58,9 @@ private:
     QTimer *m_todoProposalDebounce = nullptr;      // T-122：提案弹窗 5s 防抖
     TodoProposalDialog *m_todoProposalDialog = nullptr; // 裁决弹窗常驻单例
     QElapsedTimer m_todoProposalCooldown;          // 关闭后 10 分钟冷却
+    // 冷却到期补弹（批4）：关闭后 10min 触发一次，仍有未裁决提案则经
+    // debounce 既有路径补弹（期内新提案只刷新 debounce、到期无再现触发）
+    QTimer *m_todoProposalCooldownTimer = nullptr;
     FeatureRegistry m_registry;         // 功能模块注册表
 };
 

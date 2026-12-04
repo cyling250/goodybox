@@ -74,6 +74,22 @@ QByteArray InboxDocument::toJson() const
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
 
+AgentQueueCounts queueCounts(const InboxDocument &inbox, qint64 nowMs)
+{
+    // 状态行口径（GahModule::queueSummary 委托，批4 O-1 抽纯函数可测）：
+    // 在队=pending 总数；排定=pending 且 nextAttemptMs>now（退避未到期）；
+    // nextAttemptMs=0 表示立即可试，计入在队不计排定
+    AgentQueueCounts out;
+    for (const AgentEvent &e : inbox.events) {
+        if (e.status != QStringLiteral("pending"))
+            continue;
+        out.queued++;
+        if (e.nextAttemptMs > nowMs)
+            out.scheduled++;
+    }
+    return out;
+}
+
 qint64 nextBackoffMs(int tries)
 {
     switch (tries) {
