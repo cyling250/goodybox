@@ -1,6 +1,7 @@
 #include "AgentHarness.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -23,7 +24,7 @@ InboxDocument InboxDocument::fromJson(const QByteArray &raw)
     InboxDocument doc;
     const QJsonObject root = QJsonDocument::fromJson(raw).object();
     if (root.isEmpty())
-        return doc; // 坏档/空档：空版（调用方已有数据时不回写覆盖）
+        return doc; // 合法空对象 {}/空数组：空版；坏 JSON 档的留证由 loadInboxDocument 负责
     doc.version = root.value(QStringLiteral("version")).toInt(1);
     const QJsonArray events = root.value(QStringLiteral("events")).toArray();
     for (qsizetype i = 0; i < events.size(); ++i) {
@@ -74,6 +75,34 @@ QByteArray InboxDocument::toJson() const
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
 
+// 读 inbox.json + 坏档留证（R5-02）：本库唯一 IO（目录注入，见 .h 注释）。
+// 坏档口径与 CalendarTaskStore::fromJson 一致——解析失败或根非 object；
+// 合法空对象 {} 与空数组 [] 维持空载现状，不算坏档不产生 .bad
+InboxDocument loadInboxDocument(const QString &dir, bool *outBadRenamed)
+{
+    if (outBadRenamed)
+        *outBadRenamed = false;
+    InboxDocument doc;
+    const QString path = dir + QStringLiteral("/inbox.json");
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return doc; // 缺失 = 首次使用：空载不留证
+    const QByteArray raw = f.readAll();
+    f.close();
+    QJsonParseError parseError;
+    const QJsonDocument parsed = QJsonDocument::fromJson(raw, &parseError);
+    const bool legalEmptyArray = parsed.isArray() && parsed.array().isEmpty();
+    if (parseError.error == QJsonParseError::NoError && (parsed.isObject() || legalEmptyArray))
+        return InboxDocument::fromJson(raw);
+    // 坏档不覆盖式修复：先留证（.bad），再空载继续——此前坏档原地不动，任一
+    // enqueue/persistLocked（含 shutdown）都会用空档把它无证覆写掉
+    const QString bad = path + QStringLiteral(".bad");
+    QFile::remove(bad); // 先删旧证：QFile::rename 目标已存在会失败，只留最近一份
+    if (QFile::rename(path, bad) && outBadRenamed)
+        *outBadRenamed = true; // 改名失败 = 原档原地保留，下轮 load 再试（不抛）
+    return doc;
+}
+
 AgentQueueCounts queueCounts(const InboxDocument &inbox, qint64 nowMs)
 {
     // 状态行口径（GahModule::queueSummary 委托，批4 O-1 抽纯函数可测）：
@@ -88,6 +117,22 @@ AgentQueueCounts queueCounts(const InboxDocument &inbox, qint64 nowMs)
             out.scheduled++;
     }
     return out;
+}
+
+int countReview(const QJsonObject &tasksDocRoot)
+{
+    // 状态行「待确认」口径（R5-05 收编：GahModule::queueSummary 委托，与
+    // queueCounts 同一风格）。容错与原内联遍历逐分支等价：tasks 键缺失或
+    // 非数组 → toArray 空计 0；条目非 object → toObject 空对象 status 空
+    // 串不计；status 精确等于 "review" 才计；坏 JSON 由调用方解析得空根
+    // （QJsonDocument::fromJson 失败档 .object() 即空）同样计 0
+    int review = 0;
+    const QJsonArray tasks = tasksDocRoot.value(QStringLiteral("tasks")).toArray();
+    for (const auto &v : tasks) {
+        if (v.toObject()[QStringLiteral("status")].toString() == QStringLiteral("review"))
+            review++;
+    }
+    return review;
 }
 
 qint64 nextBackoffMs(int tries)

@@ -1,6 +1,6 @@
 # GoodyBox
 
-> Windows 全局实用小工具箱：截图、贴图、离线 OCR、大模型翻译、活动监控、桌面日历与代办提醒、收纳盒、全盘文件秒搜，更多小工具持续加入
+> Windows 全局实用小工具箱：截图、贴图、离线 OCR、大模型翻译、活动监控、自研智能体管家、桌面日历与代办提醒、收纳盒、全盘文件秒搜，更多小工具持续加入
 
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C)
@@ -39,7 +39,7 @@ GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热�
 ## 快速开始
 
 ```powershell
-# 构建并运行
+# 构建并运行（构建前先退出常驻的 GoodyBox；勿加 --parallel，原因见「构建」段警示）
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release
 build/Release/GoodyBox.exe
@@ -49,7 +49,7 @@ ctest -C Release --test-dir build --output-on-failure
 ```
 
 > 生成器按本机 VS 版本选择：VS 2026 用 `"Visual Studio 18 2026"`（本机口径），VS 2022 用 `"Visual Studio 17 2022"`。
-> 首次运行前需获取 Qt 套件与 OCR 引擎，见下方「外部依赖获取」。
+> 首次运行前需获取 Qt 套件、OCR 引擎与 zxing 二维码库（默认应装），见下方「外部依赖获取」；智能体功能另需系统安装 Node.js（≥ 24）并在 `gah/` 执行 `npm install`，见下方「构建」。
 
 ## 技术栈
 
@@ -58,6 +58,7 @@ ctest -C Release --test-dir build --output-on-failure
 | 语言 | C++17 |
 | GUI | Qt 6.8.3 LTS（LGPL v3 动态链接，本地套件 `tools/qt`） |
 | 构建 | CMake + MSVC（Visual Studio 2022/2026） |
+| Node.js（≥ 24） | GAH 智能体侧车运行时（系统 PATH 提供；智能体功能需要，未装时其余功能不受影响） |
 | OCR | RapidOCR（RapidOCR-json.exe 子进程管道模式，onnxruntime 本地离线，静态单文件引擎） |
 | 翻译 | 大模型 API：OpenAI 兼容 `/chat/completions`（默认）与 Anthropic `/v1/messages` 双协议（DeepSeek / Ollama / Claude 等） |
 | 窗口/控件识别 | Win32 窗口枚举 + Windows UI Automation（系统组件，无第三方依赖） |
@@ -136,33 +137,43 @@ python scripts/install_rapidocr.py
 
 下载 RapidOCR-json（onnxruntime 静态单文件引擎 + 中/英 onnx 模型，解包约 55MB；服务启动固定简中配置，cht/japan/korean/cyrillic 四套未使用的多语言 rec 模型由脚本自动裁剪），运行时由 RapidOcrService 通过 QProcess 子进程管道模式调用（协议与原 PaddleOCR-json 同构）。`scripts/install_paddleocr.py` 为旧引擎遗留脚本（PaddleOCR-json，297MB），保留备查，新部署勿用。
 
-### 3. zxing-cpp → `tools/zxing`（可选，二维码识别）
+### 3. zxing-cpp → `tools/zxing`（可选但默认应装，二维码识别）
 
 ```powershell
 python scripts/install_zxing.py
 ```
 
-下载 zxing-cpp v2.2.1 源码（Apache-2.0，约 1.3MB）由 CMake 静态编入。**缺失时构建不阻断**，仅二维码按钮提示组件未安装。
+下载 zxing-cpp v2.2.1 源码（Apache-2.0，约 1.3MB）由 CMake 静态编入。不装时构建不报错，但配置期仅有一行提示、容易漏看——二维码识别功能将编译为不可用（截图工具栏「码」按钮提示组件未安装），因此默认应装。
 
 ## 构建
 
 ```powershell
-# 前置：安装依赖
+# 前置：安装依赖（zxing 为可选但默认应装，不装则二维码识别功能不可用）
 python scripts/install_qt.py
 python scripts/install_rapidocr.py
+python scripts/install_zxing.py
+
+# 智能体功能需要：安装 GAH 侧车依赖（dependencies：MCP SDK；devDependencies：TypeScript / vitest / @types/node）
+# 不使用智能体功能可跳过
+cd gah
+npm install
+cd ..
 
 # 配置（VS 2026；VS 2022 用 "Visual Studio 17 2022"）
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 
-# 构建 Release
+# 构建 Release（勿加 --parallel；构建前先退出常驻的 GoodyBox，见下方警示）
 cmake --build build --config Release
 
 # 运行
 build/Release/GoodyBox.exe
 ```
 
+> **禁止 `cmake --build` 加 `--parallel`**：GoodyBox 与九个 MCP 模块 server 的构建收尾命令（windeployqt 部署与 D3D 组件剔除）共用同一输出目录，并发会争抢文件。
+> **构建前须先让常驻的 GoodyBox 优雅退出**（托盘菜单「退出」，或 `build/Release/GoodyBox.exe --quit`）：exe 文件锁会导致链接失败，勿用 taskkill 强杀。日常验证可用旁路构建目录（已 gitignore，如 `cmake -S . -B build-check ...`），不干扰生产实例。
 > 环境变量 `QT_ROOT` 或 CMake 参数 `-DQT_ROOT=...` 可覆盖 Qt 套件路径。
 > 若 `tools/rapidocr` 不存在，构建跳过 OCR 引擎拷贝，不阻断构建（运行时 OCR 提示不可用）。
+> 若 `tools/zxing` 不存在，构建不报错（配置期仅一行提示，容易漏看），二维码识别功能编译为不可用。
 
 ## 使用指南
 

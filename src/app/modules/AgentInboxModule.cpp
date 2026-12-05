@@ -151,10 +151,9 @@ void AgentInboxModule::loadInbox()
 {
     const QString dir = Paths::agentDataDir();
     QDir().mkpath(dir);
-    QFile f(dir + QStringLiteral("/inbox.json"));
-    if (f.open(QIODevice::ReadOnly)) {
-        m_inbox = agentharness::InboxDocument::fromJson(f.readAll());
-    }
+    // 解析/坏档判定/.bad 留证收敛在 loadInboxDocument（R5-02：坏档先改名
+    // 留证再空载，后续 persistLocked 不再无证覆写；本壳只管装配）
+    m_inbox = agentharness::loadInboxDocument(dir);
 }
 
 void AgentInboxModule::persistLocked()

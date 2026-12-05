@@ -175,3 +175,42 @@
 
 - **运行后记（2026-12-04 22:4x）**：用户令「推送」——单笔提交 `d4ba4ca`（运行 #4 全部改动 57 文件，含文档批）连同基线检查点 `4cba793` 推上 origin/master（82d88b7..d4ba4ca，走代理）；handover 口径已随改（头部/当前状态/T-123 块/台账行）。生产重链与侧车重启待办不变（见 handover T-123 块）。
 - **运行后记二（2026-12-04 23:3x）**：用户托盘退出后生产重链——exe 23:31>最后提交 23:27（P-103 口径，0 代码警告），九模块 exe 同批重链；拉起 PID 18428，侧车 node 36592 随启=TS 改动生产生效。运行 #4 全部改动已上线生产。
+
+## 运行 #5（2026-12-05 ~ 12-06）
+
+- **运行参数**：空（续接；台账 #4 续接入口「收益递减」口径）；**新增用户报修 bug 一枚**（F1 后未拖选且预选框未现时 Esc 无响应，开始菜单/自家界面高发）——用户令「等子代理回来之后一并做」，因探查未取证到复现现场，按「取证前不凭推测改」处理，探针就绪待用户复现（见剩余待办）
+- **基线 commit**：`8a4b1d4`（T-125 根修，master，工作区干净）；探查期生产实例随 explorer 崩溃静默退出（P-105 二次实锤），23:5x 重新拉起（PID 28224+侧车 2340）→ 全程 C++ 验证走 build-check 旁路
+- **执行纪律**：用户令「子代理只需发一个」→ 探索单代理四域（功能/代码/测试/文档/UI），逐批修改/验收代理串行；探查代理三次被模型服务中断（繁忙/余额不足），基线取证已落盘后续跑完成
+- **阶段 0**：✅ git 护栏过；台账续接（无中断批）；需求单 requirements/20261205-optimize-run5.md
+- **阶段 1 探查**（单代理，报告四部分）：基线 tsc 干净/vitest 154/构建 0 警告/ctest 119 无跳过/zxing enabled；优化点清单——高置信缺陷 2（R5-08/R5-09）、坏档留证 2、防御加固 5、测试缺口 8（R5-T01~T08）、文档失真 15、UI 域零新缺陷（批 7/8+T-125 全落位正确）；主审亲复核 R5-08（链条闭合：shutdownSidecar 撤五槽+SettingsDialog 判空守卫=一次性开关）与 R5-09（DB 层字符串切片→非法 JSON→/run-events 400）均坐实
+- **阶段 2 主审过滤**：优化点组五批（见下表）；不做/待用户决策——R5-07 白名单扩 USERPROFILE 族（安全面不代决）、R5-10 死信出口（产品取舍）、R5-T07 admin 分支盘点（需清单）、R5-T08 drain 状态机（体量大收益推测）、覆盖率 provider 安装（代理端口 17890 不通，装 @vitest/coverage-v8 需用户开代理/授权）；16 项沿用待决策状态不变
+- **阶段 3+4**：✅ 五批「修改→独立验收」全过零回滚；验收方法学亮点：增量构建空真陷阱（-t:Rebuild 强编坐实）、capValue 新旧实现 21 样本逐字节对拍、新用例逐条「实现回退会红」反证、坏档口径 8 输入新旧对照、wake 集成 flaky 评估（低，可进 CI）
+
+| 批 | 内容 | 结果 |
+|---|---|---|
+| A | R5-08 GahModule 拆 revokeSlots（槽撤销仅 shutdown 反装配路径，总开关关停不撤槽）；R5-09 events 截断前移对象级（capValue 提取 util/cap.ts，obs 同源；DB 层只守「不产非法 JSON」底线；存量坏行读回标 [损坏]） | ✅ vitest 156/ctest 119；验收含 Rebuild 强编+等价对拍 21/21 |
+| B | R5-02 loadInboxDocument（agentharness 唯一 IO 例外，坏档 .bad 留证只留最近一份，{} /[] 豁免；失真注释修正）；R5-03 GAH config.json 坏档 rename .bad 再回默认 | ✅ vitest 159/ctest 120；验收含 8 输入口径对照+双端 .bad 时序推演；发现 migrateProviderFromIni 窄路径缺口→批 C |
+| C | 七工单：R5-04 shell 杀树守卫（直子已退不发杀，对齐 pidIsNode）；R5-11 safeName 拒控制符/尾点尾空格/纯空白；R5-12 readBody 超限 pause+reject（400 结构化可达）；R5-05 countReview 纯函数收编；R5-06 死 if 删；三注释失真；migrateProviderFromIni 坏档 .bad（批 B 验收发现） | ✅ vitest 162/ctest 121；主审亲修两处注释错号（R5-05→R5-04、撤 R5-07 撞号），验收补全库编号审计 |
+| D | 测试网六工单（纯测试零实现改动）：wake 全链真子进程集成（失败收口三消费面）、writeOutboxFailure 单测、shell ENOENT/grep finish 重入/webstate 写失效、provider abort 注入+访问器、CRON 双端镜像、gateway /run-events 真库路由 | ✅ vitest 174/ctest 122；主审收口四项非阻塞（镜像清单加宽 9+13 双侧实跑绿——期间镜像测试当场抓到主审自己的清单笔误 1-30/5 缺段、wake 临时目录清理、行尾统一） |
+| E | README 四处（zxing 默认应装口径/构建双警示+旁路树/Node≥24+npm install/简介补智能体管家）+三份历史文档状态横幅（架构计划/DSH 蓝图/T-074 验收手册） | ✅ 主审亲自验收（+24/-7，事实逐条对照代码） |
+
+- **测试基线**：vitest 154→**174**（批 A +2/批 B +3/批 C +3/批 D +12）；ctest 119→**122 槽**（批 B +1/批 C +1/批 D +1；含 2 自动槽口径同前）；tsc 全程干净；构建 0 代码警告
+- **handover 合规修正（主档亲自，随收官）**：快照五处（gah 唯一运行时依赖 MCP SDK/模块七→十/GOODYBOX_BUILD_TESTS 变量名/7897 失效注解删/Python 3.14）+当前状态段重写；T-126 入档；当前任务补维护者行+T-126 块；踩坑区 P-105 追加二次实锤、P-117/P-118 标题改已修、P-106 补原因行、索引行归位修排序断裂；候选表误入台账行清出；台账并行拆格+指针收敛+断档注记（T-117 全库考证零命中=跳号）
+
+## 主审过滤记录 #5（登记不做/待用户决策）
+
+- [需人工确认·新] R5-07 自定义 server 环境白名单扩 USERPROFILE/APPDATA/LOCALAPPDATA/HOMEDRIVE/HOMEPATH（npx/uvx 型 server 或需，安全面权衡）；R5-10 死信仅托盘角标无查看/重试出口（200 条上限挤旧）；R5-T07 admin 四模块处理器未锁分支盘点；grep finish 重入用例与 shell 守卫用例均属「现状锁定」不具回归判定力（注释已如实）——若要真锁需 mock/注入面改造
+- [沿用·待用户决策累计 16 项不变] 见 #1~#4 过滤记录；[降级] R5-T08 AgentInboxModule drain 状态机模块级测试（框架投入大）；覆盖率工具化基线（OpenCppCoverage 与 vitest coverage provider 均待授权/代理）
+- [新坑登记] P-105 二次实锤（12-05 22:10 explorer c0000409 + GoodyBox 零痕迹退出）——候修 T-081 优先级建议上调
+
+## 覆盖率进度 #5
+
+- 结构化：vitest 174（+20）新增覆盖——wake 失败全链（真子进程）、writeOutboxFailure、shell ENOENT 与杀树守卫现状、grep finish 重入、webstate 写失效、provider 可中断退避/sleep reject/访问器、CRON 双端镜像 22 条（合法 9+非法 13）、gateway /run-events 真库路由、events 超限往返与坏行容错、config/inbox 坏档 .bad、queueCounts/countReview。ctest 122（+3：inboxBadDocEvidence/countReview/cronMirror）
+- 工具化：NODE_V8_COVERAGE 临时口径实测不可用作基线（Vite 转换致 URL 归属失败，仅 grepWorker.ts 一文件可见 88.1%）——vitest coverage provider 待装（#5 过滤记录）
+
+## 剩余待办 / 下次续接入口（#5 后）
+
+- **待用户**：①工作树提交确认（批 A~E+handover/ledger/需求单，~40 文件；提交后是否推送另定）②托盘退出重链生产（C++ 批 A/B/C 编入 exe，侧车随启吃 TS 批 A/B/C/D）③Esc bug 复现取证（探针 temp_scripts/script_20261205_205800_capture_esc_probe.py 只读采样；操作：Win 开始菜单→F1→不动→Esc，约 30 秒）④真机验证：GAH 总开关关→再开恢复、网页动态页超长 run 可打开、P-118 设置页配色目验（沿 T-125 待办）
+- **待用户决策**：#5 新 4 项（白名单/死信出口/admin 盘点/用例判定力改造）+ 沿用 16 项
+- **运行 #6 续接入口**：批 A~D 增量已是全量精读+整改+测试锁定；下轮建议 ①Esc bug 修复批（取证后）②16+4 项待决策批复后定向施工 ③覆盖率工具授权后补基线 ④或待新功能批次后再跑
+- **运行后记（2026-12-06 01:1x）**：主审收官入档（本节+handover T-126）；全量终验 vitest 174 / ctest 122 / 构建 0 代码警告（build-check）；生产实例 28224+2340 在跑（未编入本轮改动）

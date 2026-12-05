@@ -83,7 +83,7 @@ public:
     static bool isDateKey(const QString &key);
 
 private:
-    QJsonObject toJsonObject() const; // 全库 → 新格式 JSON（save/exportJson 共用）
+    QJsonObject toJsonObject() const; // 全库 → 新格式 JSON（仅 save 用；exportJson 走 visibleItems 过滤 ai，不经此处）
 
     QHash<QString, QVector<CalendarTaskItem>> m_days;
 };

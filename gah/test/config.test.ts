@@ -72,4 +72,33 @@ describe("config 坏档兜底", () => {
     expect(config.turnTimeoutMs).toBe(120_000);
     expect(config.mcp).toEqual({});
   });
+
+  // R5-03：回默认前坏档改名 .bad 留证——否则后续 persistConfig /
+  // migrateProviderFromIni 写回会把 provider 节（API Key）无证覆盖
+  it("坏档 → 回默认 + 改名 config.json.bad 留证（原 config.json 不存在）", async () => {
+    const home = await tempHome();
+    const broken = '{"gatewayPort": 1234, "provider": {"apiKey": "sk-x", "model": "m';
+    await writeFile(path.join(home, "config.json"), broken, "utf8");
+    const config = await loadConfig(home);
+    expect(config.gatewayPort).toBe(0);
+    expect(config.provider.apiKey).toBeUndefined(); // 回默认，坏档内容不混入
+    expect(await readFile(path.join(home, "config.json.bad"), "utf8")).toBe(broken);
+    await expect(readFile(path.join(home, "config.json"), "utf8")).rejects.toThrow();
+  });
+
+  it("合法档 → 原样解析且不产生 .bad", async () => {
+    const home = await tempHome();
+    await writeFile(path.join(home, "config.json"), JSON.stringify({ gatewayPort: 5 }), "utf8");
+    const config = await loadConfig(home);
+    expect(config.gatewayPort).toBe(5);
+    await expect(readFile(path.join(home, "config.json.bad"), "utf8")).rejects.toThrow();
+  });
+
+  it("无文件 → 全默认且无 .bad（不留空证）", async () => {
+    const home = await tempHome();
+    const config = await loadConfig(home);
+    expect(config.gatewayPort).toBe(0);
+    expect(config.maxTurns).toBe(16);
+    await expect(readFile(path.join(home, "config.json.bad"), "utf8")).rejects.toThrow();
+  });
 });

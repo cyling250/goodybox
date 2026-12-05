@@ -34,7 +34,9 @@ export interface RunsFilter {
   limit?: number; // 默认 200，上限 1000
 }
 
-/** events.data 入库截断上限（对齐 obs.ts PAYLOAD_CAP=4000 口径）：assistant
+/** events.data 入库截断上限（R5-09 起截断前移到入库前的对象级：captureRunEvent
+ *  以 capValue(data, EVENT_DATA_CAP) 封顶后再 stringify——对 stringify 产物做
+ *  字符串切片必产非法 JSON，动态页 /run-events 解析整 run 400。assistant
  *  全文/256KB fs 读结果直写入库会把 events 表撑成磁盘无界——全文以会话 JSONL
  *  为准，DB 流水只留工作流视图所需摘要 */
 export const EVENT_DATA_CAP = 4000;
@@ -118,12 +120,12 @@ export class RunDb {
   }
 
   appendEvent(e: EventRow): void {
-    // 入库前统一截断（收口在 DB 层而非调用方各自记忆，超限尾标同 obs 口径）
-    const data =
-      e.data !== null && e.data.length > EVENT_DATA_CAP
-        ? e.data.slice(0, EVENT_DATA_CAP) + "…[截断]"
-        : e.data;
-    this.eventStmt.run(e.runId, e.tsMs, e.type, data ?? null);
+    // DB 层不再动 data（R5-09）：对象级截断已前移到调用方（captureRunEvent，
+    // capValue 口径见 util/cap.ts），此处原字符串切片会产出非法 JSON。超限
+    // 原样入库而非换成 {truncated:true}——data 恒为调用方 stringify 产物，
+    // 封顶对象整体略超阈（多字段各 4000）是常态，整条丢弃损失更大；DB 层只
+    // 守「不产出非法 JSON」一条底线，上限口径由调用方持 EVENT_DATA_CAP 保证
+    this.eventStmt.run(e.runId, e.tsMs, e.type, e.data ?? null);
   }
 
   /** events 保留期清理：删 beforeMs 之前的流水行，返回删除数（调用方按日志口径告警） */
@@ -190,4 +192,27 @@ export class RunDb {
   close(): void {
     this.db.close();
   }
+}
+
+/** 工作流时间线条目（/run-events 响应形态，gateway handlers.runEvents 消费） */
+export interface TimelineEvent {
+  tsMs: number;
+  type: string;
+  data?: unknown;
+}
+
+/** events 行 → 时间线条目（R5-09 存量容错）：data 由 JSON.parse 还原；坏行
+ *  （历史字符串切片残留等非法 JSON）不再让 handler 抛错、整条响应 400——该条
+ *  data 缺省、type 加「[损坏]」后缀（网页 TYPE_LABEL[e.type] ?? e.type 对未知
+ *  type 本就原样回显，损坏可见且不牵连其余条目），读回放这里与 queryEvents
+ *  同居一层，main.ts 接线与单测共用同一实现 */
+export function toTimelineEvents(rows: EventRow[]): TimelineEvent[] {
+  return rows.map((r) => {
+    if (r.data == null) return { tsMs: r.tsMs, type: r.type };
+    try {
+      return { tsMs: r.tsMs, type: r.type, data: JSON.parse(r.data) as unknown };
+    } catch {
+      return { tsMs: r.tsMs, type: r.type + "[损坏]" };
+    }
+  });
 }

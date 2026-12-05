@@ -73,3 +73,34 @@ describe("grep 工具", () => {
     expect(elapsed, "worker 超时兜底应远小于测试上限").toBeLessThan(15000);
   }, 20000);
 });
+
+// ---- R5-T04（运行 #5 批 D）追加：finish 重入护栏（grep.ts settled 旗标）
+// 消费面。构造说明：worker 正常回包 → message 事件 finish 首触达（结算
+// resolve + terminate 收尾）；被 terminate 的 worker 随后必然补发一次
+// exit(code≠0)——若无护栏，exit 分支会对已结算 promise 二次触达（试图改判
+// 「异常退出」）。断言用户可见契约：命中结果照常返回且不被改判、等待窗内
+// 无未处理拒绝（只许先到者结算一次）。
+// 判定力边界：Promise 首结算后的 reject 本为 no-op，护栏的增量价值在防重复
+// terminate/clearTimeout 与结算语义卫生；回归若拆护栏，本用例大概率仍绿——
+// 现状锁定，正确性由代码审查与事件序列推演保证（R5-04 同款口径声明）。----
+describe("grep 工具（finish 重入护栏）", () => {
+  it("正常回包后 terminate 收尾：exit(非0) 二次触达不改判结果、无未处理拒绝", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "gah-grepguard-"));
+    await writeFile(path.join(root, "guard.txt"), "针脚标记一行\n", "utf8");
+    const tool = createGrepTool(root);
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on("unhandledRejection", onRejection);
+    try {
+      const out = await tool.execute(JSON.stringify({ pattern: "针脚标记" }));
+      expect(out).toContain("guard.txt");
+      await new Promise((r) => setTimeout(r, 300)); // 让 terminate → exit(1) 事件落地
+      expect(out).toContain("guard.txt"); // 结算不可变
+      expect(rejections, "不应有未处理拒绝").toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
+  });
+});

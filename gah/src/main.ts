@@ -17,7 +17,7 @@ import { ApprovalGate, withApproval } from "./approval/policy.ts";
 import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
-import { EVENT_RETENTION_MS, RunDb } from "./db/db.ts";
+import { EVENT_DATA_CAP, EVENT_RETENTION_MS, RunDb, toTimelineEvents } from "./db/db.ts";
 import { cronMatches } from "./schedule/cron.ts";
 import { UserTaskStore } from "./schedule/usertasks.ts";
 import { startGateway } from "./gateway/server.ts";
@@ -45,6 +45,7 @@ import { createOverrides } from "./admin/overrides.ts";
 import { createContextAdmin } from "./admin/contextAdmin.ts";
 import { createMcpAdmin } from "./admin/mcpAdmin.ts";
 import { createProviderAdmin } from "./admin/providerAdmin.ts";
+import { capValue } from "./util/cap.ts";
 
 function pidAlive(pid: number): boolean {
   try {
@@ -347,7 +348,15 @@ async function main(): Promise<void> {
     type: string,
     data?: unknown,
   ): void => {
-    runDb.appendEvent({ runId, tsMs, type, data: data === undefined ? null : JSON.stringify(data) });
+    // 对象级截断先于 stringify（R5-09）：原先由 DB 层对 stringify 产物做
+    // 字符串切片，必产非法 JSON、动态页 /run-events 整 run 400；capValue 口径
+    // 同 obs 落盘（提取到 util/cap.ts 共享），上限持 EVENT_DATA_CAP
+    runDb.appendEvent({
+      runId,
+      tsMs,
+      type,
+      data: data === undefined ? null : JSON.stringify(capValue(data, EVENT_DATA_CAP)),
+    });
   };
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
     const p = chain.then(job, job);
@@ -552,15 +561,13 @@ async function main(): Promise<void> {
       chat: runChat,
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       // 工作流时间线读 gah.db（T-114：旧内存环重启即清零，用户报「看不到
-      // 对话过程」根因；DB 全量持久化——含每轮 assistant-message 全文）
+      // 对话过程」根因；DB 全量持久化——含每轮 assistant-message 全文）；
+      // 坏行容错见 db.toTimelineEvents（R5-09：存量非法 JSON 行标 [损坏]，
+      // 不再拖垮整条响应 400）
       runEvents: (runId) => {
         const rows = runDb.queryEvents(runId);
         const recent = rows.length > RUN_EVENTS_CAP ? rows.slice(-RUN_EVENTS_CAP) : rows;
-        return recent.map((r) => ({
-          tsMs: r.tsMs,
-          type: r.type,
-          data: r.data == null ? undefined : (JSON.parse(r.data) as unknown),
-        }));
+        return toTimelineEvents(recent);
       },
       contextList: () => contextAdmin.contextList(),
       contextDelete: (kind, key) => contextAdmin.contextDelete(kind, key),

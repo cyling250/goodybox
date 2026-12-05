@@ -76,9 +76,10 @@ function defaultConfig(): GahConfig {
 
 export async function loadConfig(home: string): Promise<GahConfig> {
   const config = defaultConfig();
+  const file = path.join(home, "config.json");
   let raw: string;
   try {
-    raw = await fs.readFile(path.join(home, "config.json"), "utf8");
+    raw = await fs.readFile(file, "utf8");
   } catch {
     return config; // 无配置文件 = 全默认
   }
@@ -87,11 +88,24 @@ export async function loadConfig(home: string): Promise<GahConfig> {
     overrides = JSON.parse(raw) as Partial<GahConfig>;
   } catch (err) {
     // 坏档兜底（与 session/inbox/tasks「坏档跳过」口径一致）：config.json 写半截
-    // 或手改坏掉时回全默认继续起服，不再让 main fatal——日志带路径与简讯供排查
-    console.error(
-      `gah config: config.json 解析失败，已回默认配置：` +
-        `${path.join(home, "config.json")}（${String(err).slice(0, 200)}）`,
-    );
+    // 或手改坏掉时回全默认继续起服，不再让 main fatal——日志带路径与简讯供排查。
+    // R5-03：回默认前先把坏档改名 .bad 留证（TodoProposal/CalendarTaskStore 的
+    // .bad 纪律同款）——否则后续 persistConfig / C++ migrateProviderFromIni 写回
+    // 会把 provider 节（API Key）无证覆盖。Node rename 默认覆盖同名旧 .bad，
+    // 只留最近一份证据；改名失败不阻断启动，坏档原地保留下次 load 再试。
+    try {
+      await fs.rename(file, `${file}.bad`);
+      console.error(
+        `gah config: config.json 解析失败，坏档已改名 config.json.bad 留证，已回默认配置：` +
+          `${file}（${String(err).slice(0, 200)}）`,
+      );
+    } catch (renameErr) {
+      console.error(
+        `gah config: config.json 解析失败且改名 .bad 留证失败（坏档原地保留），已回默认配置：` +
+          `${file}（parse: ${String(err).slice(0, 200)}；rename: ` +
+          `${String(renameErr).slice(0, 200)}）`,
+      );
+    }
     return config;
   }
   if (typeof overrides.gatewayPort === "number") config.gatewayPort = overrides.gatewayPort;

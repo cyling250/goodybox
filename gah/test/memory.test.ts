@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ensureMemorySeed, memoryLineCount, memorySeedText } from "../src/memory/seed.ts";
-import { writeOutboxReply } from "../src/outbox/reply.ts";
+import { writeOutboxFailure, writeOutboxReply } from "../src/outbox/reply.ts";
 
 describe("ensureMemorySeed", () => {
   it("仅缺才建：首启播种含自我定位与看板指引；已有记忆永不触碰", async () => {
@@ -45,5 +45,36 @@ describe("writeOutboxReply", () => {
     const longBody = readFileSync(path.join(home, "outbox", longName), "utf8");
     expect(longBody).toContain("已截断");
     expect(longBody.length).toBeLessThan(long.length);
+  });
+});
+
+// ---- R5-T03（运行 #5 批 D）追加：writeOutboxFailure 直测（此前全库零测试
+// 引用）。对照上方 writeOutboxReply 用例风格：文件名含 kind、正文 2000 截断、
+// markdown 代码围栏完整。----
+describe("writeOutboxFailure", () => {
+  it("写「失败-<kind>-<runId8>.md」：围栏完整、错误 trim 入正文、多行原样保留", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "gah-fail-"));
+    const name = writeOutboxFailure(home, "记录归纳", "abcdef12-3456", "  ProviderError: 网络错误  ");
+    expect(name).toBe("失败-记录归纳-abcdef12.md");
+    const body = readFileSync(path.join(home, "outbox", name), "utf8");
+    expect(body).toContain("# 记录归纳定时任务失败（run abcdef12）");
+    expect(body).toContain("时间：");
+    // 错误文本 trim 后落在代码围栏内（``` 开、``` 闭各一道）
+    expect(body).toContain("```\nProviderError: 网络错误\n```");
+    expect(body.endsWith("\n```\n")).toBe(true);
+    // 多行错误在围栏内原样保留（气泡点开可读全貌）
+    const multi = writeOutboxFailure(home, "月报探查", "11112222-3333", "line1\nline2");
+    expect(readFileSync(path.join(home, "outbox", multi), "utf8")).toContain("```\nline1\nline2\n```");
+  });
+
+  it("错误超 2000 字符截断（FAILURE_BODY_CAP）：截点之前保留、之后丢弃", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "gah-fail2-"));
+    const err = "A".repeat(2000) + "B".repeat(800);
+    const name = writeOutboxFailure(home, "待办自动管理", "99998888-1111", err);
+    expect(name).toBe("失败-待办自动管理-99998888.md");
+    const body = readFileSync(path.join(home, "outbox", name), "utf8");
+    expect(body).toContain("A".repeat(2000)); // 截点之前全量保留
+    expect(body.includes("BBBB")).toBe(false); // 截点之后不落盘
+    expect(body.length).toBeLessThan(err.length);
   });
 });

@@ -40,7 +40,7 @@ public:
     void shutdown() override;
 
 private:
-    void loadInbox();                  // inbox.json 冷恢复（坏档保内存版不回写）
+    void loadInbox();                  // inbox.json 冷恢复（坏档 .bad 留证+空载，逻辑在 loadInboxDocument）
     void persistLocked();              // QSaveFile 原子落盘（调用方持锁语义）
     void enqueue(const QString &source, const QString &text);
     void drain();                      // 60s 排空一拍（回调毫秒级，网络全异步）

@@ -98,9 +98,17 @@ export function createShellTool(rootDir: string): Tool {
       const timer = setTimeout(() => {
         if (done) return;
         done = true;
-        // win32 走整树收口（孙进程不泄漏），其余平台保持 SIGKILL 原口径
-        if (isWin && child.pid) killTreeWin32(child.pid);
-        else child.kill("SIGKILL");
+        // 杀前守卫（R5-04）：直子已退（exitCode/signalCode 任一非 null）即放弃
+        // 发杀——直子秒退但孙进程握住 stdio 管道时 close 不来、done 仍 false，
+        // 会走到此分支；此刻 child.pid 可能已被系统复用，taskkill /T /F 整树
+        // 强杀会误杀无辜进程（C++ 侧同类问题已用 pidIsNode 杀前验名修掉，口径
+        // 对齐）。孤孙随句柄释放自行退出，此处仅返回超时文案
+        const childExited = child.exitCode !== null || child.signalCode !== null;
+        if (!childExited) {
+          // win32 走整树收口（孙进程不泄漏），其余平台保持 SIGKILL 原口径
+          if (isWin && child.pid) killTreeWin32(child.pid);
+          else child.kill("SIGKILL");
+        }
         resolve(`错误：命令超时（${timeoutMs}ms）已终止\n${decodeOutput(Buffer.concat(chunks)).slice(0, OUTPUT_CAP)}`);
       }, timeoutMs);
 

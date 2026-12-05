@@ -215,6 +215,108 @@ describe("思考强度矩阵（applyThinking 逐商映射）", () => {
   });
 });
 
+// ---- R5-T05（运行 #5 批 D）追加：可中断退避的确定性构造、sleep reject
+// 传播路径、思考/配置访问器（行为口径读 provider.ts:87-159 现状定）。----
+describe("可中断退避与访问器（R5-T05）", () => {
+  it("退避 sleep 挂起中 abort → turn 立即以 AbortError 拒绝（注入永不自释的 sleepMs，确定性锁）", async () => {
+    const server = await start([{ status: 500, body: "boom" }]);
+    const controller = new AbortController();
+    // 释放句柄经对象持有人装（赋值发生在 promise 执行器回调内，TS 直线流
+    // 收窄不到，直接用 let 会把类型收窄成 never）
+    const sleeper: { release: (() => void) | null } = { release: null };
+    const provider = new OpenAiCompatProvider({
+      baseURL: server.baseURL,
+      apiKey: "test-key",
+      model: "test-model",
+      maxRetries: 2,
+      // 手法：sleepMs 挂起后永不自释——若 abort 打不断退避，promise 永不落定，
+      // 用例将挂到测试超时（无需计时断言即构成确定性失败线）
+      sleepMs: () =>
+        new Promise<void>((resolve) => {
+          sleeper.release = resolve;
+        }),
+    });
+    const pending = provider.turn(
+      [{ role: "user", content: "x" }],
+      [],
+      undefined,
+      controller.signal,
+    );
+    // 等首次 500 落定（此后 turn 进入 backoffSleep → sleepMs 挂起）
+    await new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (server.seen.length >= 1) resolve();
+        else setTimeout(check, 10);
+      };
+      check();
+    });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    sleeper.release?.(); // 收尾释放挂起 promise（abort 已解除等待，防句柄悬挂）
+  });
+
+  it("sleepMs 注入 reject → 异常原样传播出 turn（不入重试环、不被吞）", async () => {
+    const server = await start([{ status: 500, body: "boom" }]);
+    const provider = new OpenAiCompatProvider({
+      baseURL: server.baseURL,
+      apiKey: "test-key",
+      model: "test-model",
+      maxRetries: 2,
+      sleepMs: async () => {
+        throw new Error("退避注入爆炸");
+      },
+    });
+    await expect(
+      provider.turn([{ role: "user", content: "x" }], []),
+    ).rejects.toThrow("退避注入爆炸");
+    expect(server.seen).toHaveLength(1); // 退避即炸：第二次请求从未发出
+  });
+
+  it("setThinking/getThinking 与 updateConfig/getConfig：热切换、热更新、缺省保持", () => {
+    const provider = new OpenAiCompatProvider({
+      baseURL: "http://127.0.0.1:9/v1/",
+      apiKey: "sk-1",
+      model: "m1",
+      presetId: "glm",
+    });
+    expect(provider.getThinking()).toBe("off"); // 构造缺省 off
+    provider.setThinking("high");
+    expect(provider.getThinking()).toBe("high");
+    expect(provider.getConfig()).toEqual({
+      baseURL: "http://127.0.0.1:9/v1", // 构造期尾斜杠剥离
+      apiKey: "sk-1",
+      model: "m1",
+      presetId: "glm",
+      thinking: "high",
+    });
+    // 热更新：baseURL 尾斜杠剥离、model trim；thinking 不在 updateConfig 面（setThinking 专用）
+    provider.updateConfig({
+      baseURL: "https://api.example/v1///",
+      apiKey: "sk-2",
+      model: "  m2  ",
+      presetId: "deepseek",
+    });
+    expect(provider.getConfig()).toEqual({
+      baseURL: "https://api.example/v1",
+      apiKey: "sk-2",
+      model: "m2",
+      presetId: "deepseek",
+      thinking: "high",
+    });
+    // 缺省字段 = 保持现值；空白串不更新（trim 后为空即跳过）
+    provider.updateConfig({});
+    provider.updateConfig({ baseURL: "   ", model: "" });
+    expect(provider.getConfig()).toMatchObject({
+      baseURL: "https://api.example/v1",
+      model: "m2",
+      apiKey: "sk-2",
+    });
+    // apiKey 允许显式清空（typeof string 即写，空串合法）
+    provider.updateConfig({ apiKey: "" });
+    expect(provider.getConfig().apiKey).toBe("");
+  });
+});
+
 // ---- 400/422 剥离降级重试（工单批1-2：一次性重发，不入重试环）----
 
 describe("400/422 思考参数剥离降级重试", () => {
