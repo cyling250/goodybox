@@ -68,7 +68,7 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点；HEAD=8a4b1d4=T-125 根修，**已同步 origin/master 待推送**（12-05 快速核对 master...origin/master 同步，见台账）；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**/optimize 运行 #5 已完成**（T-126，2026-12-06：GAH 双缺陷根修+坏档 .bad 纪律双端收口+防御加固+测试网 vitest 174/ctest 122；**工作树未提交，待用户确认**；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = 0.6.1 exe（12-05 00:32 链，含 T-125）+侧车跑 repo gah（GAH TS 改动重启侧车即生效；**运行 #5 的 C++ 改动（批 A/B/C）与 TS 改动（批 A/B/C/D）均未编入生产**——exe 未重链、侧车 2340 起于改动前）；验证基线 **vitest 174 绿 / ctest 122 槽绿**（build-check 旁路）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 12-05 22:10 前后随 explorer 崩溃静默退出（P-105 二次实锤），12-05 23:5x 已重新拉起（PID 28224 + 侧车 2340，exe 同 T-125 版）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点；HEAD=**49c9120**=T-126 运行 #5 单笔提交（其下 8a4b1d4=T-125 根修），**未推送**；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**/optimize 运行 #5 已提交**（T-126，2026-12-06：GAH 双缺陷根修+坏档 .bad 纪律双端收口+防御加固+测试网 vitest 174/ctest 122；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = 0.6.1 exe（12-05 00:32 链，含 T-125）+侧车跑 repo gah（GAH TS 改动重启侧车即生效；**运行 #5 的全部改动均未编入生产**——exe 未重链、侧车 2340 起于改动前）；验证基线 **vitest 174 绿 / ctest 122 槽绿**（build-check 旁路）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 12-05 22:10 前后随 explorer 崩溃静默退出（P-105 二次实锤），12-05 23:5x 已重新拉起（PID 28224 + 侧车 2340，exe 同 T-125 版）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
 
@@ -200,10 +200,10 @@
 
 > 维护智能体：Agent_20261205202308
 
-**T-126 /optimize 运行 #5（✅ 五批全验收 2026-12-06；工作树未提交待用户确认；生产未编入待重链）**
+**T-126 /optimize 运行 #5（✅ 五批全验收 2026-12-06；已提交 49c9120 未推送；生产未编入待重链）**
 - 成果（逐批明细见台账运行 #5）：批 A GAH 双缺陷根修（总开关「关→再开」死亡=R5-08；events 截断产非法 JSON 致网页动态页 400=R5-09，截断前移对象级 util/cap.ts）＋批 B inbox.json/config.json 坏档 .bad 留证双端收口＋批 C 防御加固七项（shell 杀树守卫/safeName 尾点尾空格控制符/readBody 400 可达/queueSummary 收编 countReview/死 if/三注释/migrateProviderFromIni .bad）＋批 D 测试网（wake 全链真子进程集成/writeOutboxFailure/防御分支用例/provider abort/CRON 双端镜像 9+13/gateway /run-events 真库路由）＋批 E README 四处与三份历史文档状态横幅
 - 生效口径：**均未编入生产**（exe 未重链、侧车起于改动前）；build-check 旁路全绿 vitest 174 / ctest 122 / 0 代码警告
-- 待用户：①确认后提交工作树（~40 文件）并决定是否推送；②托盘退出后重链生产（C++ 批 A/B/C 编入 exe；侧车随启吃 TS 批 A/B/C/D）；③真机验证：设置页 GAH 总开关关→再开应恢复拉起、网页动态页对超长回复 run 可打开、坏档留证可目验（.bad 文件）
+- 待用户：①推送（已提交 49c9120，待令）；②托盘退出后重链生产（C++ 批 A/B/C 编入 exe；侧车随启吃 TS 批 A/B/C/D）；③真机验证：设置页 GAH 总开关关→再开应恢复拉起、网页动态页对超长回复 run 可打开、坏档留证可目验（.bad 文件）
 - **Esc 卡死 bug（用户报修，未修）**：F1 后未拖选且预选框未现时 Esc 无响应（开始菜单/自家界面高发，点一下才恢复）——静态排查已排除检测器卡死与 Esc 逻辑，主嫌=前台激活竞态（蒙层 activateWindow 时开始菜单等失焦即关窗口正在交接）；只读探针就绪（temp_scripts/script_20261205_205800_capture_esc_probe.py），**等用户复现一次取证后定修法**
 
 **C 机（E:\goodybox）生产实例与 T-125（2026-12-05；实例状态见快照当前状态）**
@@ -389,6 +389,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-06 01:3x | Agent_20261205202308 | 台账(运行后记追加) / ledger(待办①改已办+运行后记) / 本机(git 提交 49c9120) | 用户令「提交」：运行 #5 全部改动单笔提交 49c9120（34 文件 +1247/−123，含文档批与需求单），未推送 | 工作树干净；生产未编入待重链；Esc bug 待复现取证 |
 | 2026-12-06 01:1x | Agent_20261205202308 | 头部 / 快照(gah 依赖·模块数·测试变量名·7897 注·Python 3.14·当前状态) / 历史(T-126+断档注记) / 当前任务(T-126 块+C 机块+维护者行) / 踩坑(P-105 二例追加·P-117/118 状态改已修·P-106 补原因·索引行归位) / 台账(拆并修格+指针收敛) / src+gah(批 A~D 代码见 ledger 运行 #5) / README 四处+design 三横幅 | /optimize 运行 #5 收官入档：五批全验收（GAH 双缺陷根修/坏档 .bad 双端/防御加固/测试网 vitest 174+ctest 122/文档批）+ 候选表误入行清出 | 工作树待用户确认提交；生产未编入待重链；Esc bug 待复现取证 |
 | 2026-12-05 00:4x | Agent_20261204234500 | 头部 / 快照(当前状态·构建命令) / 历史(T-125) / 当前任务(C 机块) / 踩坑(P-117·P-118 追加根修行；P-101~P-104 原文剪切归档 pits-101-104.md，冷坑索引补指向) / 台账 / CMake(mcp 模块 windeployqt 跳过 D3D 部署) / ui(SettingsDialog·CalendarTodoPanel 占位符对齐) / 本机(重链+重启 31836) | 用户令「修」：P-117 根修（`--no-system-d3d-compiler --no-system-dxc-compiler`）+ P-118 根修（占位符连续且与实参相等）；全库多参 arg 扫描仅此两处真命中 | 0 代码警告 / ctest 119 无跳过 / vitest 154；`QToolButton` 警告在启动路径实证消失，设置页条目静态核对、目验待用户 |
 | 2026-12-05 00:2x | Agent_20261204234500 | 头部 / 快照(当前状态·dist·构建命令) / 历史(T-124) / 当前任务(C 机首次运行块) / 踩坑(P-116~P-118) / 台账 / 本机(zxing 补装+重链+拉起 33648) / requirements(需求单) | C 机依赖补齐与 511602f 重建：zxing 漏装根因收口（P-116）；并行构建撞 windeployqt 争抢，串行重跑通过，D3D 三件残留已清（P-117）；Qt 多参 arg 名次错位发现并入候修（P-118） | ctest 119 无跳过 / vitest 154；v0.6.1 重出包经用户裁决暂不处理 |
