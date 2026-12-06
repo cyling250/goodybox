@@ -246,12 +246,10 @@
   <section id="view-sched" hidden>
     <div class="panel">
       <div class="muted">内置任务（内容锁定；CRON 五段 = 分 时 日 月 周，与自定义任务同口径）</div>
-      <div class="task"><b>记录归纳</b> <span class="muted">增量更新本日工作记录</span> ——
-        <input id="ivDigest" class="f" placeholder="0 * * * *" style="flex:none; width:170px"></div>
-      <div class="task"><b>月报探查</b> <span class="muted">补收当月月报缺漏（只记本日之前）</span> ——
-        <input id="ivMonthly" class="f" placeholder="0 4 * * *" style="flex:none; width:170px"></div>
-      <div class="task"><b>待办自动管理</b> <span class="muted">推断待办线索自动增删改查</span> ——
-        <input id="ivTodo" class="f" placeholder="0 * * * *" style="flex:none; width:170px"></div>
+      <div class="task"><b>记录归纳</b> <span class="muted">每 2 小时增量更新本日工作记录，顺带整理待办（受原生设置页开关控制）</span> ——
+        <input id="ivDigest" class="f" placeholder="0 */2 * * *" style="flex:none; width:170px"></div>
+      <div class="task"><b>月报探查</b> <span class="muted">每晚补收当月月报缺漏（只记本日之前）</span> ——
+        <input id="ivMonthly" class="f" placeholder="0 21 * * *" style="flex:none; width:170px"></div>
       <div class="row" style="justify-content:flex-end">
         <span class="muted" id="ivStatus"></span>
         <button class="act" id="ivSave">保存 CRON</button></div>
@@ -1118,9 +1116,8 @@ refreshAskReview();
 async function refreshSched() {
   try {
     const st = await (await api("/schedule")).json();
-    $("ivDigest").value = st.builtin.digestCron ?? "0 * * * *";
-    $("ivMonthly").value = st.builtin.monthlyCron ?? "0 4 * * *";
-    $("ivTodo").value = st.builtin.todoCron ?? "0 * * * *";
+    $("ivDigest").value = st.builtin.digestCron ?? "0 */2 * * *";
+    $("ivMonthly").value = st.builtin.monthlyCron ?? "0 21 * * *";
     const list = Array.isArray(st.custom) ? st.custom : [];
     if (list.length === 0) {
       $("customList").innerHTML = '<div class="muted">（暂无自定义任务——上方表单新建）</div>';
@@ -1156,7 +1153,6 @@ $("ivSave").onclick = async () => {
   const resp = await api("/schedule/builtin", { method: "POST", body: JSON.stringify({
     digestCron: $("ivDigest").value.trim(),
     monthlyCron: $("ivMonthly").value.trim(),
-    todoCron: $("ivTodo").value.trim(),
   }) });
   if (!resp.ok) {
     $("ivStatus").textContent = "保存失败：" + ((await resp.json()).error ?? "");

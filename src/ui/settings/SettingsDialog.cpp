@@ -772,12 +772,12 @@ QWidget *SettingsDialog::buildGoodyPage()
     gahEntryCard->setTrailingWidget(gahOpenBtn);
     gahGroup->addCard(gahEntryCard);
 
-    // 待办自动管理（T-108 M3 自 DSH 过渡组接管）：开关即写 ini，GoodyBox
-    // 侧每小时定时器消费（无 DSH schedule 同步链）
+    // 归纳时顺带整理待办（T-127 批 2 改口径，原「待办自动管理」独立任务并
+    // 入两小时一次的归纳 run）：开关即写 ini，键不变（agentTodoAutoManage）
     auto *todoCard = new SettingCard(
-        QStringLiteral("待办自动管理"),
-        QStringLiteral("每小时从活动与记录推断待办线索，自动增删改查桌面日历代办"
-                       "（宁少勿滥；代办颜色：白=等待、绿=完成、红=超时）"), page);
+        QStringLiteral("归纳时顺带整理待办"),
+        QStringLiteral("每 2 小时的记录归纳 run 顺带从活动与记录推断待办线索，"
+                       "经桌面弹窗提案后增删改查日历代办（代办颜色：白=等待、绿=完成、红=超时）"), page);
     m_agentTodoSwitch = new ToggleSwitch(todoCard);
     m_agentTodoSwitch->setChecked(Settings::instance().agentTodoAutoManage());
     connect(m_agentTodoSwitch, &QAbstractButton::toggled, this, [this](bool on) {
@@ -789,8 +789,8 @@ QWidget *SettingsDialog::buildGoodyPage()
 
     lay->addWidget(makeHint(QStringLiteral(
         "GAH 管家与 GoodyBox 同源运行：关闭管家窗口只是回到托盘，定时任务"
-        "与在途回答不会中断。记录归纳/月报探查/待办自动管理三件套已由 "
-        "GoodyBox 定时器接管（DSH 已退役）。")));
+        "与在途回答不会中断。归纳+待办（每 2 小时）与月报探查（每晚）两件套"
+        "已由 GoodyBox 定时器接管（DSH 已退役）。")));
     lay->addStretch();
     return page;
 }

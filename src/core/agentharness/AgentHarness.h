@@ -98,28 +98,43 @@ QByteArray wakeRequestBody(const QString &source, const QString &text,
 bool cronValid(const QString &expr);
 bool cronMatches(const QString &expr, const QDateTime &t);
 
-// ---- 三件套调度判定（T-108 M3 权威回归 GoodyBox；T-116 改 CRON 口径）----
-// lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"/"todo"，值=上次
-// 触发时刻 ms），随收件表持久化。判定口径（CRON）：
-//   本地时刻命中各自表达式 且 同一分钟桶内未发过（60s 拍防重）；
-//   todo 另受开关闸。首启不再补跑——等下一个命中分钟（CRON 标准语义）。
+// ---- 两件套调度判定（T-127 批 2，用户批注口径：归纳+待办合并一次 run
+// 每 2 小时、月报每晚一次；原三件套的独立待办任务退役）----
+// lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"，值=上次触发
+// 时刻 ms），随收件表持久化。判定口径（CRON）：
+//   本地时刻命中各自表达式 且 同一分钟桶内未发过（60s 拍防重）。
+// 首启不再补跑——等下一个命中分钟（CRON 标准语义）。
 struct ScheduleCrons
 {
-    QString digest = QStringLiteral("0 * * * *");   // 记录归纳：每小时整
-    QString monthly = QStringLiteral("0 4 * * *");  // 月报探查：每日 4 点
-    QString todo = QStringLiteral("0 * * * *");     // 待办自动管理：每小时整
+    QString digest = QStringLiteral("0 */2 * * *"); // 归纳+待办：每 2 小时整
+    QString monthly = QStringLiteral("0 21 * * *"); // 月报探查：每晚 21 点
 };
 
 struct ScheduledTaskDue
 {
     bool digest = false;
     bool monthly = false;
-    bool todo = false;
 };
 ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
                                    const QHash<QString, qint64> &lastFired,
-                                   bool todoEnabled,
                                    const ScheduleCrons &crons = {});
+
+// ---- 内置任务 prompt 生成（T-127 批 2：模板唯一归属随调度判定迁入本库，
+// 可单测；AgentInboxModule 只负责到期判定后调本函数入箱）----
+// 任务头全部字面值（P-109：日期/时刻绝不给模型推理空间）：
+//   「今天是 <date>（当地时间，下同），不是任何其他日期。当前时刻 HH:mm。」
+//   归纳任务追加「上次归纳时刻：<date> HH:mm（本次只归纳此后的活动）。」
+//   ——取 lastFired["digest"]；不存在或不是今天 → 今天 00:00。
+//   调用方必须先读 lastFired（本函数）再写新 bookmark，否则增量基线自参照。
+// todoEnabled 只作用于归纳任务（原独立待办任务的内容并入，首句改为
+// 「结合上面已取的活动数据与今日日报」；提案制规则逐字保留）。
+enum class BuiltinTask
+{
+    Digest,
+    Monthly,
+};
+QString builtinTaskText(BuiltinTask task, bool todoEnabled, qint64 nowMs,
+                        const QHash<QString, qint64> &lastFired);
 
 } // namespace agentharness
 
