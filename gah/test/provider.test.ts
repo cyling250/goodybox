@@ -58,6 +58,47 @@ describe("OpenAiCompatProvider", () => {
     expect(body.stream).toBe(true);
   });
 
+  it("缓存三分解析（批 3）：prompt_cache_* 映射进 Usage；缺失字段不出现", async () => {
+    const withCache = await start([
+      {
+        sse: [
+          sseFrame({ choices: [{ delta: { content: "好" } }] }),
+          sseFrame({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+          sseFrame({
+            choices: [],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 20,
+              prompt_cache_hit_tokens: 800,
+              prompt_cache_miss_tokens: 200,
+            },
+          }),
+          "data: [DONE]\n\n",
+        ],
+      },
+    ]);
+    const hit = await makeProvider(withCache).turn([{ role: "user", content: "hi" }], []);
+    expect(hit.usage).toEqual({
+      promptTokens: 1000,
+      completionTokens: 20,
+      cacheHitTokens: 800,
+      cacheMissTokens: 200,
+    });
+
+    const noCache = await start([
+      {
+        sse: [
+          sseFrame({ choices: [{ delta: { content: "好" } }] }),
+          sseFrame({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+          sseFrame({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 2 } }),
+          "data: [DONE]\n\n",
+        ],
+      },
+    ]);
+    const miss = await makeProvider(noCache).turn([{ role: "user", content: "hi" }], []);
+    expect(miss.usage).toEqual({ promptTokens: 7, completionTokens: 2 }); // 缺失容错：无缓存键
+  });
+
   it("tool_calls 跨块按 index 累积成完整调用", async () => {
     const server = await start([
       {

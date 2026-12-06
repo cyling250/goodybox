@@ -30,6 +30,7 @@ interface TestHarness {
   chatCalls: string[];
   obs?: ObsLog;
   select?: (sql: string) => { columns: string[]; rows: Record<string, unknown>[] };
+  usageDaily?: (days: number) => Record<string, unknown>;
 }
 
 async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
@@ -89,6 +90,12 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
       customAdd: (name: string, cron: string, prompt: string) => ({ id: "new-1", name, cron, prompt }),
       customUpdate: () => undefined,
       customDelete: () => undefined,
+      usageDaily: harness?.usageDaily ?? (() => ({
+        days: [],
+        today: { day: "1970-01-01", usedCny: 0, requests: 0 },
+        budget: { dailyCny: 2 },
+        pricing: {},
+      })),
       queryRuns: () => [{ id: "r1", source: "manual", text: "t", status: "done", createdAtMs: 1, finishedAtMs: 2, reply: "r", error: null }],
       select: harness?.select ?? ((sql: string) => { throw new Error("仅允许单条 SELECT 语句（" + sql.slice(0, 40) + "…）"); }),
     },
@@ -651,6 +658,7 @@ describe("gateway T-120 管理面", () => {
         customAdd: (name, cron, prompt) => userTasks.add(name, cron, prompt), // 真 store：CRON/上限真校验
         customUpdate: (id, patch) => userTasks.update(id, patch),
         customDelete: (id) => userTasks.remove(id),
+        usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
       },
     });
     gateways.push(gw);
@@ -846,7 +854,7 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
     const routes = buildRoutes(
       { feed: {}, inbox: {}, tasks: {}, questions: {}, handlers: {} } as Parameters<typeof buildRoutes>[0],
     );
-    expect(routes).toHaveLength(43);
+    expect(routes).toHaveLength(44); // 批 3 +/usage/daily
     const keys = routes.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length); // 无重复 method+path
     // 每个 POST 条目显式登记 bodyLimit：number=读体上限；null=显式无体标注
@@ -908,6 +916,35 @@ describe("gateway 批C：safeName 边角加固 + 超限体 400", () => {
     expect(ok.status).toBe(200);
     expect(((await ok.json()) as { written: boolean }).written).toBe(true);
   });
+
+  it("GET /usage/daily（批 3）：handler 回显 + days 钳位（1~30）+ 无 token 401", async () => {
+    let askedDays: number | null = null;
+    const gw = await start(new Feed(), await testInbox(), {
+      usageDaily: (days) => {
+        askedDays = days;
+        return {
+          days: [{ day: "2026-12-06", requests: 3, promptTokens: 3000,
+                   completionTokens: 300, cacheHitTokens: 2400, estCny: 0.12,
+                   byKind: { "run-auto": { requests: 3, estCny: 0.12 } } }],
+          today: { day: "2026-12-06", usedCny: 0.12, requests: 3 },
+          budget: { dailyCny: 2 },
+          pricing: { inputMiss: 1, inputHit: 0.02, output: 4, peakMultiplier: 2 },
+        };
+      },
+    });
+    const unauth = await fetch(`http://127.0.0.1:${gw.port}/usage/daily`);
+    expect(unauth.status).toBe(401);
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/usage/daily?days=99&token=${gw.token}`);
+    expect(resp.status).toBe(200);
+    expect(askedDays).toBe(30); // 99 → 钳到 30
+    const body = (await resp.json()) as { days: unknown[]; today: { usedCny: number }; budget: { dailyCny: number } };
+    expect(body.days).toHaveLength(1);
+    expect(body.today.usedCny).toBeCloseTo(0.12, 6);
+    expect(body.budget.dailyCny).toBe(2);
+    const small = await fetch(`http://127.0.0.1:${gw.port}/usage/daily?days=0&token=${gw.token}`);
+    expect(small.status).toBe(200); // 0 → 缺省 7（Number("0")||7 的口径，0 视为未传）
+    expect(askedDays).toBe(7);
+  });
 });
 
 // ---- 运行 #5 批 D 追加（R5-T01 余量，只追加不改既有）：/run-events 路由
@@ -953,6 +990,7 @@ describe("gateway /run-events 挂真 RunDb（路由集成）", () => {
       customAdd: (name: string, cron: string, prompt: string) => ({ id: "x", name, cron, prompt }),
       customUpdate: () => undefined,
       customDelete: () => undefined,
+      usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
       runEvents,
     };
   }

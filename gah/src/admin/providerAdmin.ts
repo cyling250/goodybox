@@ -9,6 +9,7 @@
 
 import { PROVIDER_PRESETS } from "../provider/presets.ts";
 import { OpenAiCompatProvider } from "../provider/provider.ts";
+import type { Usage } from "../provider/types.ts";
 import type { GahConfig } from "../config/config.ts";
 
 export interface ProviderAdminDeps {
@@ -20,6 +21,8 @@ export interface ProviderAdminDeps {
   persistConfig: () => boolean;
   /** 上下文上限热改回调（main 装配：compactor.setContextTokens） */
   setContextTokens: (n: number) => void;
+  /** 测试连接用量记账（批 3 kind="test"；usage 为 null 不回调） */
+  onTestUsage?: (usage: Usage) => void;
 }
 
 export function createProviderAdmin(deps: ProviderAdminDeps): {
@@ -95,6 +98,7 @@ export function createProviderAdmin(deps: ProviderAdminDeps): {
         AbortSignal.timeout(20_000),
       );
       const text = typeof out.message.content === "string" ? out.message.content : "";
+      if (out.usage && deps.onTestUsage) deps.onTestUsage(out.usage);
       return { ok: true, reply: text.trim().slice(0, 80) || "（空回复，端点可达）" };
     } catch (err) {
       return { ok: false, error: String(err).slice(0, 300) };

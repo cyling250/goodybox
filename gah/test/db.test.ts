@@ -85,6 +85,42 @@ describe("RunDb", () => {
     expect(() => db.selectReadOnly("SELECT * FROM events")).not.toThrow(); // events 表同样放行
   });
 
+  it("usage_log 记账（批 3）：写入、usageRows 窗口、usageDaily 按本地日×kind 聚合、白名单放行", async () => {
+    const { db } = await tmpDb();
+    const dayMs = (h: number, m = 0): number => {
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      return d.getTime();
+    };
+    db.appendUsage({ tsMs: dayMs(9), runId: "r1", kind: "run-auto", model: "m",
+      promptTokens: 1000, completionTokens: 100, cacheHitTokens: 800 });
+    db.appendUsage({ tsMs: dayMs(10), runId: "r1", kind: "run-auto", model: "m",
+      promptTokens: 2000, completionTokens: 200, cacheHitTokens: 1600 });
+    db.appendUsage({ tsMs: dayMs(11), runId: "c1", kind: "chat", model: "m",
+      promptTokens: 500, completionTokens: 50, cacheHitTokens: 0 });
+    // 昨天一行（窗口外对照）
+    db.appendUsage({ tsMs: dayMs(9) - 86_400_000, runId: "y", kind: "run", model: "m",
+      promptTokens: 99, completionTokens: 9, cacheHitTokens: 0 });
+
+    const from = dayMs(0);
+    const to = dayMs(23, 59);
+    const rows = db.usageRows(from, to);
+    expect(rows).toHaveLength(3);
+    expect(rows[0].kind).toBe("run-auto");
+
+    const daily = db.usageDaily(from, to);
+    expect(daily).toHaveLength(2); // run-auto + chat（今天的）
+    const auto = daily.find((r) => r.kind === "run-auto")!;
+    expect(auto.requests).toBe(2);
+    expect(auto.promptTokens).toBe(3000);
+    expect(auto.completionTokens).toBe(300);
+    expect(auto.cacheHitTokens).toBe(2400);
+    expect(daily.find((r) => r.kind === "chat")!.requests).toBe(1);
+
+    expect(() => db.selectReadOnly("SELECT kind, SUM(promptTokens) FROM usage_log GROUP BY kind")).not.toThrow();
+    expect(() => db.selectReadOnly("DELETE FROM usage_log")).toThrow(/SELECT/);
+  });
+
   it("冷恢复：重开同库数据完整（持久化闭环）", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "gah-db2-"));
     const file = path.join(dir, "gah.db");

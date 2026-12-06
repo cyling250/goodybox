@@ -43,7 +43,12 @@ interface SseChunk {
     };
     finish_reason?: FinishReason | null;
   }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_cache_hit_tokens?: number;
+    prompt_cache_miss_tokens?: number;
+  } | null;
 }
 
 /** provider 层错误：带 HTTP 状态与是否可重试，loop 据此决定上报口径 */
@@ -307,6 +312,13 @@ export class OpenAiCompatProvider implements ChatProvider {
           usage = {
             promptTokens: chunk.usage.prompt_tokens ?? 0,
             completionTokens: chunk.usage.completion_tokens ?? 0,
+            // 缓存三分（批 3 记账）：DeepSeek 回包带 prompt_cache_*；缺失按 0
+            ...(chunk.usage.prompt_cache_hit_tokens !== undefined
+              ? { cacheHitTokens: chunk.usage.prompt_cache_hit_tokens }
+              : {}),
+            ...(chunk.usage.prompt_cache_miss_tokens !== undefined
+              ? { cacheMissTokens: chunk.usage.prompt_cache_miss_tokens }
+              : {}),
           };
         }
       }

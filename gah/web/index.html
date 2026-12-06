@@ -365,6 +365,10 @@
       </div>
     </div>
     <div class="panel">
+      <div class="muted">用量与费用（官方价估算，高峰 ×2，以平台账单为准；日预算熔断只拦定时任务）</div>
+      <div id="usageCard" class="muted" style="margin-top:6px">加载中…</div>
+    </div>
+    <div class="panel">
       <div class="muted">人格塑造层（内置默认人格——绝对不可改，随 AGENTS.md 拼接进每轮系统提示）</div>
       <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">查看固定人格全文</summary>
         <pre class="mdcode" id="personaText" style="margin-top:6px">加载中…</pre></details>
@@ -1415,6 +1419,7 @@ async function refreshAgent() {
       (await api("/provider")).json(),
       (await api("/prompt")).json(),
     ]);
+    refreshUsageCard();
     agentPresets = prov.presets ?? [];
     $("agentPreset").value = prov.id ?? "custom";
     $("agentURL").value = prov.baseURL ?? "";
@@ -1429,6 +1434,53 @@ async function refreshAgent() {
     $("promptStatus").textContent = `当前 ${(promptBody.content ?? "").length} 字`;
     promptDirty = false;
   } catch (e) { $("agentProviderStatus").textContent = "加载失败：" + e; }
+}
+
+// ---- 用量与费用卡（批 3）：今日估算+预算进度 / token 三分 / 近 7 天迷你柱 / kind 占比 ----
+const KIND_LABELS = {
+  "run": "手动 wake", "run-auto": "定时任务", "chat": "对话",
+  "compact-save": "压缩落盘", "compact-summary": "压缩浓缩",
+  "dream-plan": "做梦计划", "dream-apply": "做梦执行", "test": "测试连接",
+};
+async function refreshUsageCard() {
+  const el = $("usageCard");
+  try {
+    const st = await (await api("/usage/daily?days=7")).json();
+    const today = st.today ?? {};
+    const budget = st.budget?.dailyCny ?? 0;
+    const used = today.usedCny ?? 0;
+    const pct = budget > 0 ? Math.min(100, Math.round((used / budget) * 100)) : 0;
+    const hit = st.days?.[0]?.cacheHitTokens ?? 0;
+    const prompt = st.days?.[0]?.promptTokens ?? 0;
+    const hitRate = prompt > 0 ? Math.round((hit / prompt) * 100) : 0;
+    const parts = [];
+    parts.push(`<div>今日估算 <b>¥${used.toFixed(2)}</b>` +
+      (budget > 0 ? ` / 预算 ¥${budget.toFixed(2)}（${pct}%）` : "（预算熔断已关闭）") +
+      ` · 请求 ${today.requests ?? 0} 次 · 缓存命中率 ${hitRate}%</div>`);
+    if (budget > 0) {
+      parts.push(`<div style="height:6px;background:#333;border-radius:3px;margin:6px 0">` +
+        `<div style="height:6px;width:${pct}%;background:${pct >= 100 ? "#e05656" : "#3b82f6"};border-radius:3px"></div></div>`);
+    }
+    // 近 7 天迷你柱状（按金额相对高度）
+    const daysAsc = [...(st.days ?? [])].sort((a, b) => (a.day < b.day ? -1 : 1));
+    const maxCny = Math.max(...daysAsc.map((d) => d.estCny ?? 0), 0.0001);
+    if (daysAsc.length > 0) {
+      const bars = daysAsc.map((d) =>
+        `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px" title="${esc(d.day)} ¥${(d.estCny ?? 0).toFixed(3)}">` +
+        `<div style="width:70%;height:${Math.max(2, Math.round(((d.estCny ?? 0) / maxCny) * 46))}px;background:#3b82f6;border-radius:2px"></div>` +
+        `<span class="muted" style="font-size:10px">${esc(d.day.slice(5))}</span></div>`).join("");
+      parts.push(`<div style="display:flex;gap:4px;align-items:flex-end;margin:4px 0">${bars}</div>`);
+    }
+    // 按 kind 占比（今日或最近一天）
+    const latest = st.days?.[0];
+    if (latest?.byKind) {
+      const rows = Object.entries(latest.byKind)
+        .sort((a, b) => b[1].estCny - a[1].estCny)
+        .map(([k, v]) => `<span class="tag">${KIND_LABELS[k] ?? esc(k)} ¥${v.estCny.toFixed(2)}×${v.requests}</span>`);
+      if (rows.length) parts.push(`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px">${rows.join("")}</div>`);
+    }
+    el.innerHTML = parts.join("");
+  } catch (e) { el.textContent = "加载失败：" + e; }
 }
 // 预设切换：URL/模型自动带入（可改；custom = 自定义端点）
 $("agentPreset").onchange = () => {

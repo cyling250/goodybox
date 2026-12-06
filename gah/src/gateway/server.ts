@@ -92,6 +92,9 @@ export interface GatewayHandlers {
   customAdd(name: string, cron: string, prompt: string): { id: string };
   customUpdate(id: string, patch: Record<string, unknown>): void;
   customDelete(id: string): void;
+  /** 用量与费用面板（批 3）：days 天逐日 token 三分+估价+按 kind 占比、
+   *  今日已用与预算、现行价表（GET /usage/daily?days=N） */
+  usageDaily(days: number): Record<string, unknown>;
 }
 
 export interface Gateway {
@@ -231,6 +234,14 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
       method: "GET", path: "/status", auth: true, bodyLimit: null,
       handler: ({ res }) => {
         json(res, 200, handlers.status());
+      },
+    },
+    // 用量与费用面板（批 3）：逐日 token 三分+估价+按 kind 占比、今日与预算
+    {
+      method: "GET", path: "/usage/daily", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 30);
+        json(res, 200, handlers.usageDaily(days));
       },
     },
     // ---- 七栏目管理面（T-115）：上下文管理/技能/MCP/个性化提示词 ----

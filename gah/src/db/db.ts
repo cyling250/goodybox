@@ -1,8 +1,9 @@
 // ============================================================
 // 本地数据库（T-109 第二批，用户批注「本地化数据库+类 SQL 按字段查询」）：
 // node:sqlite（Node 24 内置，零依赖）。runs=每次 run 一行（含 wake 与 chat），
-// events=逐事件流水（runId 外键语义）。全量持久化——工作流查询不再有保留期。
-// 只读查询白名单：SELECT-only、单语句、仅 runs/events 两表、硬行数上限。
+// events=逐事件流水（runId 外键语义），usage_log=每次模型调用一行（T-127 批 3
+// 全量记账）。全量持久化——工作流查询不再有保留期。
+// 只读查询白名单：SELECT-only、单语句、仅 runs/events/usage_log 三表、硬行数上限。
 // ============================================================
 
 import { DatabaseSync } from "node:sqlite";
@@ -23,6 +24,29 @@ export interface EventRow {
   tsMs: number;
   type: string;
   data: string | null;
+}
+
+/** usage_log 单行（批 3 记账）：kind ∈ run/run-auto/chat/compact-save/
+ *  compact-summary/dream-plan/dream-apply/test；未命中输入 = prompt − 命中 */
+export interface UsageRow {
+  seq: number;
+  tsMs: number;
+  runId: string;
+  kind: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  cacheHitTokens: number;
+}
+
+/** usageDaily 聚合行（本地日 × kind） */
+export interface UsageDailyRow {
+  day: string;
+  kind: string;
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  cacheHitTokens: number;
 }
 
 export interface RunsFilter {
@@ -49,6 +73,7 @@ export class RunDb {
   private readonly upsertStmt;
   private readonly insertIfAbsentStmt;
   private readonly eventStmt;
+  private readonly usageStmt;
 
   constructor(dbPath: string) {
     this.db = new DatabaseSync(dbPath);
@@ -69,6 +94,17 @@ export class RunDb {
       data TEXT)`);
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_events_run ON events(runId, seq)`);
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_created ON runs(createdAtMs)`);
+    // 全量记账（批 3，蓝图原则⑤）：每次模型调用一行；未命中 = prompt − 命中
+    this.db.exec(`CREATE TABLE IF NOT EXISTS usage_log (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      tsMs INTEGER NOT NULL,
+      runId TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      model TEXT NOT NULL,
+      promptTokens INTEGER NOT NULL,
+      completionTokens INTEGER NOT NULL,
+      cacheHitTokens INTEGER NOT NULL DEFAULT 0)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_log(tsMs)`);
     this.upsertStmt = this.db.prepare(
       `INSERT INTO runs (id, source, text, status, createdAtMs, finishedAtMs, reply, error)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -82,6 +118,10 @@ export class RunDb {
     );
     this.eventStmt = this.db.prepare(
       `INSERT INTO events (runId, tsMs, type, data) VALUES (?, ?, ?, ?)`,
+    );
+    this.usageStmt = this.db.prepare(
+      `INSERT INTO usage_log (tsMs, runId, kind, model, promptTokens, completionTokens, cacheHitTokens)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
   }
 
@@ -133,6 +173,43 @@ export class RunDb {
     return Number(this.db.prepare(`DELETE FROM events WHERE tsMs < ?`).run(beforeMs).changes);
   }
 
+  appendUsage(u: Omit<UsageRow, "seq">): void {
+    this.usageStmt.run(
+      u.tsMs,
+      u.runId,
+      u.kind,
+      u.model,
+      u.promptTokens,
+      u.completionTokens,
+      u.cacheHitTokens,
+    );
+  }
+
+  /** 逐行读记账（估价按单次调用的时刻分高峰/闲时，逐行算再聚合） */
+  usageRows(fromMs: number, toMs: number): UsageRow[] {
+    return this.db
+      .prepare(
+        `SELECT seq, tsMs, runId, kind, model, promptTokens, completionTokens, cacheHitTokens
+         FROM usage_log WHERE tsMs >= ? AND tsMs < ? ORDER BY tsMs`,
+      )
+      .all(fromMs, toMs) as unknown as UsageRow[];
+  }
+
+  /** 按本地日 × kind 聚合（面板与对账快路径；估价仍走 usageRows 逐行） */
+  usageDaily(fromMs: number, toMs: number): UsageDailyRow[] {
+    return this.db
+      .prepare(
+        `SELECT date(tsMs/1000, 'unixepoch', 'localtime') AS day, kind,
+                COUNT(*) AS requests,
+                SUM(promptTokens) AS promptTokens,
+                SUM(completionTokens) AS completionTokens,
+                SUM(cacheHitTokens) AS cacheHitTokens
+         FROM usage_log WHERE tsMs >= ? AND tsMs < ?
+         GROUP BY day, kind ORDER BY day DESC, kind`,
+      )
+      .all(fromMs, toMs) as unknown as UsageDailyRow[];
+  }
+
   queryRuns(filter: RunsFilter = {}): RunRow[] {
     const limit = Math.min(Math.max(filter.limit ?? 200, 1), 1000);
     const where: string[] = [];
@@ -176,8 +253,8 @@ export class RunDb {
     if (!/^SELECT\s/i.test(trimmed) || /;/i.test(trimmed)) {
       throw new Error("仅允许单条 SELECT 语句");
     }
-    if (!/\bFROM\s+(runs|events)\b/i.test(trimmed)) {
-      throw new Error("仅允许查询 runs / events 表");
+    if (!/\bFROM\s+(runs|events|usage_log)\b/i.test(trimmed)) {
+      throw new Error("仅允许查询 runs / events / usage_log 表");
     }
     const stmt = this.db.prepare(trimmed);
     const columns = stmt.columns().map((c) => c.name);

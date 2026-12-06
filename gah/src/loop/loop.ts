@@ -203,6 +203,9 @@ export class AgentLoop {
 
       usage.promptTokens += result.usage?.promptTokens ?? 0;
       usage.completionTokens += result.usage?.completionTokens ?? 0;
+      // 缓存三分累计（批 3 记账）：字段缺失按 0，有报即累加
+      usage.cacheHitTokens = (usage.cacheHitTokens ?? 0) + (result.usage?.cacheHitTokens ?? 0);
+      usage.cacheMissTokens = (usage.cacheMissTokens ?? 0) + (result.usage?.cacheMissTokens ?? 0);
       lastPromptTokens = result.usage?.promptTokens ?? 0;
       working.push(result.message);
       emit("assistant-message", { turn, message: result.message });

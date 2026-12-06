@@ -44,6 +44,19 @@ export interface McpConfig {
   args?: string[];
 }
 
+/** 估价价表覆盖（批 3；缺省同 usage/cost.ts DEFAULT_PRICES，元/百万 token） */
+export interface PricingConfig {
+  inputMiss?: number;
+  inputHit?: number;
+  output?: number;
+  peakMultiplier?: number;
+}
+
+/** 日预算（批 3）：dailyCny 缺省 2，0=关；只拦定时类 run（usage/budget.ts） */
+export interface BudgetConfig {
+  dailyCny?: number;
+}
+
 export interface GahConfig {
   /** 网关端口；0 = 临时端口（默认，免与 DSH 等冲突，地址走 stdout 捕获） */
   gatewayPort: number;
@@ -55,6 +68,10 @@ export interface GahConfig {
   skillsRoot?: string;
   /** 对话分集空闲分钟数（架构核对 A-1）：idle 超此值即归档上一集开新集 */
   chatIdleMinutes?: number;
+  /** 估价价表（批 3）：换商只改这里 */
+  pricing?: PricingConfig;
+  /** 日预算熔断（批 3）：dailyCny 缺省 2，0=关 */
+  budget?: BudgetConfig;
 }
 
 function defaultConfig(): GahConfig {
@@ -120,6 +137,12 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   }
   if (typeof overrides.skillsRoot === "string") config.skillsRoot = overrides.skillsRoot;
   if (typeof overrides.chatIdleMinutes === "number") config.chatIdleMinutes = overrides.chatIdleMinutes;
+  if (overrides.pricing && typeof overrides.pricing === "object") {
+    config.pricing = { ...overrides.pricing };
+  }
+  if (overrides.budget && typeof overrides.budget === "object") {
+    config.budget = { ...overrides.budget };
+  }
   // T-120 迁移：T-120 前的单 server 配置 {command,args} → servers.custom
   //（只读不写回，下次保存 provider/MCP 时自然落成新结构）
   if (config.mcp.command && (!config.mcp.servers || Object.keys(config.mcp.servers).length === 0)) {
