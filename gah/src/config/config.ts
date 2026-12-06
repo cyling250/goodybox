@@ -57,6 +57,14 @@ export interface BudgetConfig {
   dailyCny?: number;
 }
 
+/** 做梦（批 4）：夜间离线记忆整备。enabled 默认 false——先网页手动验收、
+ *  看过报告无误后再改 config.json 开夜间 CRON（上线步骤①②③） */
+export interface DreamSettings {
+  enabled?: boolean;
+  cron?: string;
+  maxChunks?: number;
+}
+
 export interface GahConfig {
   /** 网关端口；0 = 临时端口（默认，免与 DSH 等冲突，地址走 stdout 捕获） */
   gatewayPort: number;
@@ -72,6 +80,8 @@ export interface GahConfig {
   pricing?: PricingConfig;
   /** 日预算熔断（批 3）：dailyCny 缺省 2，0=关 */
   budget?: BudgetConfig;
+  /** 做梦（批 4）：夜间记忆整备调度 */
+  dream?: DreamSettings;
 }
 
 function defaultConfig(): GahConfig {
@@ -142,6 +152,9 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   }
   if (overrides.budget && typeof overrides.budget === "object") {
     config.budget = { ...overrides.budget };
+  }
+  if (overrides.dream && typeof overrides.dream === "object") {
+    config.dream = { ...overrides.dream };
   }
   // T-120 迁移：T-120 前的单 server 配置 {command,args} → servers.custom
   //（只读不写回，下次保存 provider/MCP 时自然落成新结构）

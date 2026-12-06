@@ -96,6 +96,9 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
         budget: { dailyCny: 2 },
         pricing: {},
       })),
+      dreamRun: () => ({ ok: true }),
+      dreamStatus: () => ({ enabled: false, cron: "30 3 * * *", cursorTsMs: 0, lastRunAtMs: 0, busy: false, backlogChars: 0, latestReport: null }),
+      dreamReport: (file) => ({ ok: file === "dream-x.json", error: file === "dream-x.json" ? undefined : "报告不存在或不可读" }),
       queryRuns: () => [{ id: "r1", source: "manual", text: "t", status: "done", createdAtMs: 1, finishedAtMs: 2, reply: "r", error: null }],
       select: harness?.select ?? ((sql: string) => { throw new Error("仅允许单条 SELECT 语句（" + sql.slice(0, 40) + "…）"); }),
     },
@@ -659,6 +662,9 @@ describe("gateway T-120 管理面", () => {
         customUpdate: (id, patch) => userTasks.update(id, patch),
         customDelete: (id) => userTasks.remove(id),
         usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
+        dreamRun: () => ({ ok: true }),
+        dreamStatus: () => ({ enabled: false }),
+        dreamReport: () => ({ ok: false, error: "报告不存在或不可读" }),
       },
     });
     gateways.push(gw);
@@ -854,7 +860,7 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
     const routes = buildRoutes(
       { feed: {}, inbox: {}, tasks: {}, questions: {}, handlers: {} } as Parameters<typeof buildRoutes>[0],
     );
-    expect(routes).toHaveLength(44); // 批 3 +/usage/daily
+    expect(routes).toHaveLength(47); // 批 3 +/usage/daily；批 4 +dream 三端点
     const keys = routes.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length); // 无重复 method+path
     // 每个 POST 条目显式登记 bodyLimit：number=读体上限；null=显式无体标注
@@ -991,6 +997,9 @@ describe("gateway /run-events 挂真 RunDb（路由集成）", () => {
       customUpdate: () => undefined,
       customDelete: () => undefined,
       usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
+      dreamRun: () => ({ ok: true }),
+      dreamStatus: () => ({ enabled: false }),
+      dreamReport: () => ({ ok: false, error: "报告不存在或不可读" }),
       runEvents,
     };
   }

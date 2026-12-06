@@ -95,6 +95,12 @@ export interface GatewayHandlers {
   /** 用量与费用面板（批 3）：days 天逐日 token 三分+估价+按 kind 占比、
    *  今日已用与预算、现行价表（GET /usage/daily?days=N） */
   usageDaily(days: number): Record<string, unknown>;
+  /** 做梦（批 4）：手动触发一轮记忆整备（串行链后台跑，报告经 status 看） */
+  dreamRun(): { ok: boolean; error?: string };
+  /** 做梦状态：开关/游标/上次运行/积压/最近报告 */
+  dreamStatus(): Record<string, unknown>;
+  /** 做梦报告全文（文件名过 safeName） */
+  dreamReport(file: string): { ok: boolean; report?: unknown; error?: string };
 }
 
 export interface Gateway {
@@ -242,6 +248,31 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
       handler: ({ res, url }) => {
         const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 30);
         json(res, 200, handlers.usageDaily(days));
+      },
+    },
+    // ---- 做梦（批 4）：手动触发 / 状态 / 报告 ----
+    {
+      method: "POST", path: "/dream/run", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.dreamRun());
+      },
+    },
+    {
+      method: "GET", path: "/dream/status", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.dreamStatus());
+      },
+    },
+    {
+      method: "GET", path: "/dream/report", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const file = url.searchParams.get("file") ?? "";
+        const safe = safeName(file);
+        if (!safe) {
+          json(res, 400, { error: "file 非法（须为单段纯文件名）" });
+          return;
+        }
+        json(res, 200, handlers.dreamReport(safe));
       },
     },
     // ---- 七栏目管理面（T-115）：上下文管理/技能/MCP/个性化提示词 ----

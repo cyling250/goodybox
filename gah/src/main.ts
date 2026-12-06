@@ -48,6 +48,14 @@ import { createMcpAdmin } from "./admin/mcpAdmin.ts";
 import { createProviderAdmin } from "./admin/providerAdmin.ts";
 import { DEFAULT_PRICES, estimateCostCny, type PriceTable } from "./usage/cost.ts";
 import { createBudgetGuard } from "./usage/budget.ts";
+import {
+  DEFAULT_DREAM_CONFIG,
+  latestReportFile,
+  readReportFile,
+  runDreamCycle,
+} from "./dream/dream.ts";
+import { dreamBacklogChars } from "./dream/collect.ts";
+import { readDreamState, sameLocalDay, writeDreamState } from "./dream/state.ts";
 import { capValue } from "./util/cap.ts";
 
 function pidAlive(pid: number): boolean {
@@ -600,10 +608,63 @@ async function main(): Promise<void> {
   inbox.onEnqueued = () => {
     void drainQueue();
   };
+
+  // ---- 做梦调度（批 4）：夜间 CRON + 今天没跑过 + 有积压 → 串行链执行。
+  // 开跑即写 lastRunAtMs 防重复触发（分钟桶去重同 dispatchUserTasks 口径）；
+  // 机器夜里没开机就顺延，游标保证不丢。enabled 默认 false——先网页手动
+  // 验收（代决⑦），无误后改 config.json dream.enabled=true 开夜间自动 ----
+  const dreamCfg = { ...DEFAULT_DREAM_CONFIG, ...(config.dream ?? {}) };
+  let dreamBusy = false;
+  let dreamMinuteBucket = "";
+  const dreamStart = (trigger: "cron" | "manual"): { ok: boolean; error?: string } => {
+    if (dreamBusy) return { ok: false, error: "已有一次做梦在跑" };
+    const gate = budgetGuard.gate(todayUsedCny()); // 做梦走批 3 预算闸
+    if (gate.blocked) {
+      return {
+        ok: false,
+        error: gate.cause === "account" ? "模型账户不可用（401/402/403）" : "已达今日预算",
+      };
+    }
+    dreamBusy = true;
+    void serial(async () => {
+      console.log(`gah dream: 开始记忆整备（${trigger}）`);
+      const report = await runDreamCycle({
+        home,
+        provider,
+        config: dreamCfg,
+        runDb,
+        recordUsage,
+        feed,
+      });
+      console.log(
+        `gah dream: 完成（${report.chunksProcessed} 块，纠正 ${report.corrected}/新增 ${report.added}/` +
+          `归档 ${report.archived}/悬而未决 ${report.unresolved}${report.error ? `，失败：${report.error}` : ""}）`,
+      );
+    })
+      .catch((err) => console.error(`gah dream: 异常：${String(err)}`))
+      .finally(() => {
+        dreamBusy = false;
+      });
+    return { ok: true }; // 即发即忘：循环在串行链后台跑，报告经 /dream/status 看
+  };
+  const dreamTick = (): void => {
+    if (!dreamCfg.enabled || dreamBusy) return;
+    const now = new Date();
+    const bucket = minuteBucketOf(now.getTime());
+    if (dreamMinuteBucket === bucket) return; // 同分钟桶去重
+    if (!cronMatches(dreamCfg.cron, now)) return;
+    dreamMinuteBucket = bucket;
+    const st = readDreamState(home);
+    if (st.lastRunAtMs && sameLocalDay(st.lastRunAtMs, now.getTime())) return; // 今天跑过
+    if (dreamBacklogChars(home, st.cursorTsMs) <= 0) return; // 无积压静默
+    writeDreamState(home, { ...st, lastRunAtMs: Date.now() }); // 开跑即写，防重复触发
+    dreamStart("cron");
+  };
   // 延迟投递节拍（schedule_wake/A3）：30s 一拍，有到期条目才踢排空
   const dueTimer = setInterval(() => {
     if (dispatchUserTasks()) void drainQueue(); // 用户 CRON 到点派发
     if (inbox.hasDue()) void drainQueue();
+    dreamTick(); // 做梦调度（CRON + 每日一次 + 积压三重门，批 4）
     rotateIfIdle(); // 分集巡检（stat 毫秒级，红线 6）
     pruneEventsRetained(); // events 保留期巡检（按清理日去重，每天至多真删一次）
   }, 30_000);
@@ -767,6 +828,27 @@ async function main(): Promise<void> {
         };
       },
       queryRuns: (f) => runDb.queryRuns(f),
+      // ---- 做梦（批 4）：手动触发 / 状态 / 报告 ----
+      dreamRun: () => dreamStart("manual"),
+      dreamStatus: () => {
+        const st = readDreamState(home);
+        const latest = latestReportFile(home);
+        return {
+          enabled: dreamCfg.enabled,
+          cron: dreamCfg.cron,
+          maxChunks: dreamCfg.maxChunks,
+          cursorTsMs: st.cursorTsMs,
+          lastRunAtMs: st.lastRunAtMs,
+          busy: dreamBusy,
+          backlogChars: dreamBacklogChars(home, st.cursorTsMs),
+          latestReport: latest,
+          latestReportBody: latest ? readReportFile(home, latest) : null,
+        };
+      },
+      dreamReport: (file) => {
+        const report = readReportFile(home, file);
+        return report ? { ok: true, report } : { ok: false, error: "报告不存在或不可读" };
+      },
       select: (sql) => runDb.selectReadOnly(sql),
       status: () => {
         const now = Date.now();

@@ -33,7 +33,10 @@ export function resolveWithin(root: string, rel: string): string {
   return abs;
 }
 
-export function createFsTool(rootDir: string): Tool {
+export function createFsTool(
+  rootDir: string,
+  opts?: { writeRoots?: string[]; readOnly?: boolean },
+): Tool {
   const spec: ToolSpec = {
     name: "fs",
     description:
@@ -80,6 +83,25 @@ export function createFsTool(rootDir: string): Tool {
       abs = resolveWithin(rootDir, args.path);
     } catch (err) {
       return `错误：${String(err)}`;
+    }
+    // 写范围门（批 4 做梦安全围栏）：写动作（write_file/str_replace，含隐式
+    // 建目录）限 writeRoots 内；readOnly 模式写动作直接回错误（读范围不变）
+    const isWriteAction =
+      args.action === "write_file" ||
+      args.action === "str_replace";
+    if (isWriteAction && (opts?.readOnly || opts?.writeRoots)) {
+      if (opts.readOnly) {
+        return `错误：当前为只读模式（做梦计划阶段），不能执行 ${args.action}；请只产出修改计划`;
+      }
+      const roots = (opts.writeRoots ?? []).map((w) => path.resolve(rootDir, w));
+      const inside = roots.some((w) => {
+        const nAbs = process.platform === "win32" ? abs.toLowerCase() : abs;
+        const nRoot = process.platform === "win32" ? w.toLowerCase() : w;
+        return nAbs === nRoot || nAbs.startsWith(nRoot + path.sep);
+      });
+      if (!inside) {
+        return `错误：写范围仅限 ${opts.writeRoots!.join("、")} 内（越界拒绝：${args.path}）`;
+      }
     }
 
     switch (args.action) {
