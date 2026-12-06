@@ -1,9 +1,9 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-06 01:5x（**T-127 架构蓝图**：GAH 降成本 + 做梦——取证定五根因（排空竞态重复执行 P-119 / 压缩判据与保留地板 P-120 / 活动数据只读头部 P-121 / 时钟在 system 前缀 / 定时任务背整条历史），蓝图四批 + 可选批与需求单落盘，待用户确认后交下游实施；零代码改动） · Agent_20261206014000
+> 最后更新：2026-12-06 09:3x（**T-127 批 1~4 全部落地**：TS 止血五修（取即认领+单飞/无历史 run 走 autolog/时钟挪 user 尾/工具结果主动闸/压缩判据末轮）→ C++ 两件套+activity_daily 时间窗 → 全量记账+日预算熔断+费用面板 → 做梦 v1；四笔独立提交，vitest 174→222 / ctest 122→124；生产侧车已重启吃 TS，exe 重链待用户） · Agent_20261206014000
 
-> 前次：2026-12-06 01:1x（**T-126 /optimize 运行 #5**：GAH 双缺陷根修（总开关关→再开死亡、events 截断非法 JSON）+ 双端坏档 .bad 留证 + 防御加固七项 + 测试网 vitest 154→174 / ctest 119→122；README 4 处与三份历史文档状态横幅；P-105 二次实锤入档） · Agent_20261205202308
+> 前次：2026-12-06 01:5x（**T-127 架构蓝图**：GAH 降成本 + 做梦——取证定五根因（排空竞态重复执行 P-119 / 压缩判据与保留地板 P-120 / 活动数据只读头部 P-121 / 时钟在 system 前缀 / 定时任务背整条历史），蓝图四批 + 可选批与需求单落盘，待用户确认后交下游实施；零代码改动） · Agent_20261206014000
 
 > 前次：2026-12-05 00:4x（**T-125 根修 P-117/P-118**：MCP 模块 windeployqt 跳过 D3D 编译器部署、设置页与代办面板多参 arg 占位符对齐；踩坑区 P-101~P-104 归档；ctest 119 无跳过 / vitest 154；C 机生产实例重链拉起） · Agent_20261204234500
 
@@ -43,10 +43,10 @@
   - `src/ui/` — 界面层按功能分库：`goodybox_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `goodybox_ui_capture`（截图画布+工具栏+OCR 面板）/ `goodybox_ui_pin`（贴图窗口）/ `goodybox_ui_translate`（划词翻译卡片）/ `goodybox_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`goodybox_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/**代办面板 CalendarTodoPanel + 提醒弹窗 TodoAlertDialog**，T-054/T-088）/ `goodybox_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `goodybox_ui_search`（T-093 全盘秒搜：Spotlight 迷你搜索框 SearchWindow，引擎在 core/search）/ `goodybox_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `goodybox_ui`
   - `src/mcpserver/` — GoodyBox MCP 能力桥（T-074 建，**T-120 域拆分**）：9 个模块 stdio server exe `goodybox_mcp_<模块>`（calendar日历5/todo代办5/activity活动3/box收纳盒3/translate翻译1/system系统3/capture截图识别4/search秒搜1/digest摘要6，共 31 件，前缀钉 `goodybox_*`，见移交备忘⑦；改名 5 件走 mcpNormalizeToolName 别名兼容）；工具本体在 `goodybox_mcpserver` 静态库（McpTools 纯函数 + McpToolsDomain 单表注册表 + McpModules 模块目录与公共泵，归属按名前缀派生），薄入口 module_main.cpp 经 GOODYBOX_MCP_MODULE 宏注入模块 id；由 GAH McpHub 经 stdio 按模块拉起
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `goodybox_calendar_hook` → `GoodyBoxCalendarHook.dll` 与 exe 同目录，T-054）
-  - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`GOODYBOX_BUILD_TESTS` 默认 ON；122 用例（QtTest Totals，含 2 自动槽；运行 #5 批 B/D 后口径））
+  - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`GOODYBOX_BUILD_TESTS` 默认 ON；124 用例（QtTest Totals，含 2 自动槽；T-127 批 2 后口径：+agentHarnessBuiltinTaskText、+mcp_activity_daily_since_tail_budget））
   - `src/resources/` — qrc 资源与图标：`app_icon.svg` 为应用图标源文件（「破框而出」设计，托盘/窗口图标直接引用，见 T-026）；`icons/` 为 24×24 工具条线性图标（svg）
   - `scripts/` — 第三方依赖一键下载脚本（install_qt.py / install_rapidocr.py / install_zxing.py / install_webview2.py；install_paddleocr.py 为旧引擎遗留备查），走本机代理 `127.0.0.1:17890`
-  - `gah/` — GAH 智能体内核（T-108：Node/TS 侧车，唯一运行时依赖 @modelcontextprotocol/sdk（MCP SDK），Node≥24 原生跑 TS；provider/loop/tools(围栏+ask_user+schedule_wake)/mcp(McpHub 多 server + 九模块目录镜像 + 31 件域工具)/session/gateway(chat·task·question·wake·feed·events·provider·mcp CRUD)/compaction/skills/prompt 分层 + web/ 侧边栏单页（T-120 三分区+弹性侧划线+智能体设置页）+ admin/ 管理面模块（运行 #4 拆分）+ vitest 174 用例；家目录 %LOCALAPPDATA%/GoodyBox/gah；模型 API 真源=家目录 config.json provider 节（T-120 网页唯一编辑口，env 兜底））
+  - `gah/` — GAH 智能体内核（T-108：Node/TS 侧车，唯一运行时依赖 @modelcontextprotocol/sdk（MCP SDK），Node≥24 原生跑 TS；provider/loop/tools(围栏+ask_user+schedule_wake)/mcp(McpHub 多 server + 九模块目录镜像 + 31 件域工具)/session(inbox 取即认领+drainer 单飞+store AppendLog)/usage(cost 估价+budget 预算闸+authError)/dream(做梦 v1：collect 收集切块/prompts 计划执行提示词/dream 两段式编排/state 游标)/gateway(chat·task·question·wake·feed·events·provider·mcp CRUD·usage/daily·dream 三端点)/compaction/spill 主动闸/skills/prompt 分层 + web/ 侧边栏单页（T-120 三分区+智能体设置页用量费用卡+上下文页做梦卡）+ admin/ 管理面模块 + vitest 222 用例；家目录 %LOCALAPPDATA%/GoodyBox/gah；模型 API 真源=家目录 config.json provider 节（T-120 网页唯一编辑口，env 兜底）；无历史定时 run 转录写 autolog/（按日分文件 30 天自清），主时间线只留对话与手动派活）
   - `tools/` — 第三方绿色套件（qt / rapidocr / zxing；DSH 时代的 node/dsh 已随退役摘除），不入库，由脚本生成
   - `packaging/` — Inno Setup 6 安装包脚本 `GoodyBox.iss`（T-086 改名；AppId 沿用发版历史 GUID 保证升级链连续），打包源为 `build/Release` 整目录，`Excludes` **逗号**分隔排除单测程序与开发/运行残留（`GoodyBox.ini` 含 API Key 严禁入包、webview2-data、tempGoodyBox、crash、`*.pdb`、调试日志、dsh_poc.exe；T-080 收口，P-078/P-079）；`GoodyBox.ico` 不再手工维护，由 `scripts/make_ico.py` 从 app_icon.svg 生成（Edge 渲染 512 主图 → Pillow 合成 7 帧，见 T-026）
   - `dist/` — 安装包输出（已忽略；仅保留最新一个安装包，发新包后删旧包）；**C 机（E:\goodybox）**现存 `GoodyBox-Setup-0.6.1-20261203_0117.exe`（12-03 发版包 97,976,742B，即线上 v0.6.1 资产；按推断不含二维码识别，见 P-116，用户裁决暂不重出、留给下个版本）；旧档另记旧品牌包 `GoodyBox-Setup-0.5.1-20261119_1618.exe` 存于某机 dist/（未标机器，12-05 未复核）；v0.6.0 的 Release 资产已随旧仓删除消失
@@ -63,14 +63,14 @@
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（不装 zxing 则二维码识别编译为不可用，P-116；智能体功能另需系统 Node ≥24 与 gah/ 下 `npm install`）
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
   - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**；**勿加 `--parallel`**（多个 windeployqt 并发部署同一目录会争抢文件，见 P-117）；**补装 `tools/` 依赖后必须显式重跑配置**（新目录出现不触发自动重配，见 P-116））
-  - 测试：TS 侧 `cd gah && npx vitest run`（174 用例）+ `npx tsc --noEmit`；C++ 侧 `ctest -C Release --test-dir build --output-on-failure`（122 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管三件套注入与开关同步**/托管任务升级/**全盘秒搜四用例**/**CRON 镜像与收件表坏档**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046）
+  - 测试：TS 侧 `cd gah && npx vitest run`（222 用例）+ `npx tsc --noEmit`；C++ 侧 `ctest -C Release --test-dir build --output-on-failure`（124 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管两件套注入与开关同步**/托管任务升级/**全盘秒搜四用例**/**CRON 镜像与收件表坏档**/**内置任务 prompt 生成**/**activity_daily 时间窗**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046；生产在跑时 C++ 验证走 `build-check` 旁路树）
   - 运行：`build/Release/GoodyBox.exe`
   - 调试退出（T-108，优雅、与托盘「退出」同链）：`build/Release/GoodyBox.exe --quit`（/quit 同认；taskkill 强杀仍是红线 P-080）
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点；HEAD=**49c9120**=T-126 运行 #5 单笔提交（其下 8a4b1d4=T-125 根修），**未推送**；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**/optimize 运行 #5 已提交**（T-126，2026-12-06：GAH 双缺陷根修+坏档 .bad 纪律双端收口+防御加固+测试网 vitest 174/ctest 122；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = 0.6.1 exe（12-05 00:32 链，含 T-125）+侧车跑 repo gah（GAH TS 改动重启侧车即生效；**运行 #5 的全部改动均未编入生产**——exe 未重链、侧车 2340 起于改动前）；验证基线 **vitest 174 绿 / ctest 122 槽绿**（build-check 旁路）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 12-05 22:10 前后随 explorer 崩溃静默退出（P-105 二次实锤），12-05 23:5x 已重新拉起（PID 28224 + 侧车 2340，exe 同 T-125 版）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点；HEAD=**2f7fce4**=T-127 批 4 做梦 v1（其下 d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 49c9120=T-126 运行 #5），**未推送**；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = 0.6.1 exe（12-05 00:32 链，含 T-125）+侧车跑 repo gah（**侧车 41972 起 12-06 09:37，含 T-127 批 1/3/4 全部 TS 与批 2 的 TS 侧；exe 未重链——批 2 的 C++ 与 T-126 运行 #5 的 C++ 将在用户托盘退出后一次串行重链一并编入**）；验证基线 **vitest 222 绿 / ctest 124 槽绿**（build-check 旁路，0 代码警告）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
 
@@ -202,12 +202,12 @@
 
 > 维护智能体：Agent_20261205202308
 
-**待开工：T-127 GAH 降成本 + 做梦架构（蓝图 v1 已出 2026-12-06；待用户确认后交下游实施，从批 1 起按序做）**
-- 目标：自动化工作流日成本 ¥6 → ≤¥1；落实用户批注「两件套：归纳日志+整理待办每 2 小时一次、月报每晚一次」；引入离线做梦记忆整备
-- 已完成：只读取证定五根因（P-119~P-121 + 时钟在 system 前缀 + 定时任务背整条历史），另记 P-122；平台 12-05 账单 16.9M token / ¥6.19 对账；蓝图与需求单落盘
-- 待办：批 1 TS 止血五修 → 批 2 C++ 两件套 + 活动数据时间窗（一次重链，会连带编入 T-126 的 C++ 改动）→ 批 3 全量记账/预算熔断/网页面板 → 批 4 做梦 v1 → 批 5 可选项；每批独立验收，不通过即回滚
-- 关键上下文：12-05 22:00 起 HTTP 402 余额耗尽，充值建议等批 1 落地；`gah/test/wake-chain.test.ts` 并行偶发红是存量（批 1 顺手修）； DeepSeek 现行缓存是整单元匹配（非 64-token 前缀），省钱主力是不背历史而非缓存
-- 文档：蓝图 [design/20261206-gah-cost-dreaming-blueprint.md](../design/20261206-gah-cost-dreaming-blueprint.md) ｜ 需求 [requirements/20261206-gah-cost-dreaming.md](../requirements/20261206-gah-cost-dreaming.md)
+**T-127 GAH 降成本 + 做梦架构（批 1~4 代码全落地 2026-12-06 凌晨；四笔独立提交未推送；待用户验收清单见下）**
+- 目标：自动化工作流日成本 ¥6 → ≤¥1；两件套（归纳+待办每 2h、月报每晚）；离线做梦记忆整备。蓝图 [design/20261206-gah-cost-dreaming-blueprint.md](../design/20261206-gah-cost-dreaming-blueprint.md) ｜ 需求 [requirements/20261206-gah-cost-dreaming.md](../requirements/20261206-gah-cost-dreaming.md)
+- 已完成（每批独立提交、独立验收零回滚）：**批 1** 37e5a9a TS 止血五修——取即认领+排空单飞（P-119）、无历史 run 走 autolog（R2）、时钟挪 user 尾（前缀稳定）、工具结果 8K 主动闸、压缩判据改末轮+落盘轮 1 轮带 system（P-120）、wake-chain 抖动修复；**批 2** c991d50 C++ 两件套（builtinTaskText 迁 agentharness 可单测、scheduleTick 读旧 bookmark 先于写新）+activity_daily since 尾部语义（P-121）+overrides/网页/设置页两键化；**批 3** d9e21a9 全量记账（usage_log 表五调用点）+估价（cost.ts 高峰 ×2）+预算熔断（两道闸只拦定时类、通知每日一条）+/usage/daily 网页面板；**批 4** 2f7fce4 做梦 v1（两段式+逐字证据校验+快照 7 份+报告+dream 三端点+网页做梦卡；`dream.enabled` 默认 false——手动验收后再开夜间）
+- 验证口径：vitest 174→222 全绿 / ctest 122→124 全绿无跳过 / 0 代码警告 / tsc 干净（C++ 走 build-check 旁路）；真机——侧车 12-06 09:02 起吃批 1、09:33 起吃批 2~4 TS（看门狗补拉）；**10:00 整点观察通过**（temp_scripts/script_20261206_100400_observation.mjs 只读取证）：09:00 旧侧车实抓 P-119 双跑现行（同 runId 两次 run-started、两个 request_id），10:00 新代码两条目各**恰一次认领恰一次执行**、autolog 落两条 run-failed、session.jsonl 停在 09:00 零污染、runs 表无双行；**预算闸首战生效**——第一件真调 provider 吃 402 → 账户上锁，第二件被闸拦下零调用快速失败，托盘「通知-账户暂停」当天恰一条（已入 sent/），usage_log 0 行（402 无计费）
+- 待用户：①**托盘退出→串行重链**（批 2 C++ 与 T-126 运行 #5 C++ 一并编入 exe）→拉起 ②充值后看 10:00+ 整点行为与 DeepSeek 控制台请求数对比（批 1 验收：每条目恰一 run、session 不再因定时任务增长、autolog 有记录、无新增压缩行）③批 3 验收：跑一天后网页「用量与费用」卡与平台账单对账 ±20% 内；日预算默认 ¥2（config.json budget.dailyCny 可调，0 关）④批 4 验收：网页「上下文管理→记忆整备」点**立即做梦**跑一次看报告与 memory 改动，无误后改 config.json `dream.enabled=true` 开夜间 03:30（代决⑦先手动后自动）⑤推送（四笔待令）
+- 关键上下文：余额 402 中——新预算闸会让定时任务在 402 时**快速失败**（不再 3×重试白烧），账户锁当天只发一条「账户暂停」托盘通知；月报 21:00/做梦 03:30 默认值在 ScheduleCrons/dream 配置；批 5 可选项按代决暂不做
 
 **T-126 /optimize 运行 #5（✅ 五批全验收 2026-12-06；已提交 49c9120 未推送；生产未编入待重链）**
 - 成果（逐批明细见台账运行 #5）：批 A GAH 双缺陷根修（总开关「关→再开」死亡=R5-08；events 截断产非法 JSON 致网页动态页 400=R5-09，截断前移对象级 util/cap.ts）＋批 B inbox.json/config.json 坏档 .bad 留证双端收口＋批 C 防御加固七项（shell 杀树守卫/safeName 尾点尾空格控制符/readBody 400 可达/queueSummary 收编 countReview/死 if/三注释/migrateProviderFromIni .bad）＋批 D 测试网（wake 全链真子进程集成/writeOutboxFailure/防御分支用例/provider abort/CRON 双端镜像 9+13/gateway /run-events 真库路由）＋批 E README 四处与三份历史文档状态横幅
@@ -422,6 +422,8 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-06 10:0x | Agent_20261206014000 | handover(当前任务 T-127 验证口径行) / temp_scripts(observation+smoke 两脚本) / 本机(10:00 取证只读) | 10:00 整点真机观察：新代码两定时条目各恰一次执行（对照 09:00 P-119 双跑现行）；预算闸 402 上锁第二件零调用快速失败；autolog 落账、session.jsonl 零污染、账户通知当天一条 | 批 1/3 真机可观察项全过；做梦三端点 scratch 冒烟 SMOKE PASS；待用户重链/充值/做梦手动验收 |
+| 2026-12-06 09:4x | Agent_20261206014000 | 头部 / 快照(当前状态·tests·gah 目录·常用命令) / 当前任务(T-127 待开工块→实施块) / 台账 / gah src+test(四批代码，见 git 37e5a9a/c991d50/d9e21a9/2f7fce4) / C++(AgentHarness·AgentInboxModule·McpTools·SettingsDialog·domain_tests·CMake 无改) / 本机(侧车重启 12364→41972，宿主 28224 不变) / temp_scripts/out(批 2 构建与 ctest 日志) | 用户睡前令「执行改造」：T-127 批 1~4 按蓝图全落地（TS 止血五修→C++ 两件套+activity_daily 时间窗→全量记账+预算熔断+费用面板→做梦 v1），批 5 按代决不做；每批独立提交、独立验收零回滚；规划文档先行单笔 0b8073f | vitest 174→222 / ctest 122→124 全绿无跳过 / 0 代码警告 / tsc 干净；生产 exe 未重链（批 2 C+++运行 #5 C++ 待用户托盘退出串行重链）；09:00 旧侧车实抓 P-119 双跑现行，新代码 10:00 起对照 |
 | 2026-12-06 01:5x | Agent_20261206014000 | 头部 / 当前任务(T-127 待开工块) / 踩坑(P-119~P-122 候修) / 台账 / design(蓝图) / requirements(需求单) / temp_scripts(取证脚本) | 用户问自动化日成本约 ¥7 的原因与降法，并提出引入 Anthropic「做梦」架构；批注定两件套口径。只读取证：平台账单 16.9M token / ¥6.19 对账、压缩基线与工具结果体积实测、MCP 工具 schema 实测、官方价格与缓存规则核对 | 零代码改动；tsc 干净、vitest 174（wake-chain 并行偶发红=存量，单跑通过）；蓝图四批 + 可选批，待用户确认后交下游 |
 | 2026-12-06 01:3x | Agent_20261205202308 | 台账(运行后记追加) / ledger(待办①改已办+运行后记) / 本机(git 提交 49c9120) | 用户令「提交」：运行 #5 全部改动单笔提交 49c9120（34 文件 +1247/−123，含文档批与需求单），未推送 | 工作树干净；生产未编入待重链；Esc bug 待复现取证 |
 | 2026-12-06 01:1x | Agent_20261205202308 | 头部 / 快照(gah 依赖·模块数·测试变量名·7897 注·Python 3.14·当前状态) / 历史(T-126+断档注记) / 当前任务(T-126 块+C 机块+维护者行) / 踩坑(P-105 二例追加·P-117/118 状态改已修·P-106 补原因·索引行归位) / 台账(拆并修格+指针收敛) / src+gah(批 A~D 代码见 ledger 运行 #5) / README 四处+design 三横幅 | /optimize 运行 #5 收官入档：五批全验收（GAH 双缺陷根修/坏档 .bad 双端/防御加固/测试网 vitest 174+ctest 122/文档批）+ 候选表误入行清出 | 工作树待用户确认提交；生产未编入待重链；Esc bug 待复现取证 |
