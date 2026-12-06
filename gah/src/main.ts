@@ -33,12 +33,13 @@ import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
 import { createGrepTool } from "./tools/grep.ts";
 import { createShellTool } from "./tools/shell.ts";
 import { TaskStore } from "./tasks/tasks.ts";
-import { buildSystemPrompt } from "./prompt/prompt.ts";
+import { buildSystemPrompt, withClock } from "./prompt/prompt.ts";
 import { DEFAULT_CHAT_IDLE_MINUTES, chatPaths, rotateChatEpisode, shouldRotateChat } from "./session/episodes.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
-import { WakeInbox, type WakeItem } from "./session/inbox.ts";
+import { WakeInbox, isStateless, type WakeItem } from "./session/inbox.ts";
 import { loadSkills } from "./skills/loader.ts";
-import { JsonlSession } from "./session/store.ts";
+import { AppendLog, JsonlSession } from "./session/store.ts";
+import { createDrainer } from "./session/drainer.ts";
 import { createFsTool } from "./tools/fs.ts";
 import { createWebStateStore } from "./admin/webstate.ts";
 import { createOverrides } from "./admin/overrides.ts";
@@ -98,6 +99,10 @@ async function main(): Promise<void> {
   feed.subscribe((e) => obs.record(e));
   const session = new JsonlSession(path.join(home, "session.jsonl"));
   await session.load();
+  // 无历史 run 转录流水（T-127 批 1-2）：定时任务按日分文件写 autolog/，
+  // 主时间线只留对话与手动派活（蓝图原则①④——定时任务不背历史、不污染
+  // 主时间线；autolog 只增不回读，30 天前旧档构造时自清）
+  const autolog = new AppendLog(path.join(home, "autolog"));
   // 对话集（视图一）：与自主工作时间线分开（蓝图 §2 原则②），记忆/工具面共用
   let chatSession = new JsonlSession(path.join(home, "chat.jsonl"));
   await chatSession.load();
@@ -142,12 +147,15 @@ async function main(): Promise<void> {
   // .servers），McpHub 统一拉起/对账，网页可热增删启停
   const approvalGate = new ApprovalGate();
   const withGate = (t: Tool): Tool => withApproval(t, approvalGate);
+  // per-run 模式标记（批 1-2）：runWakeItem 开跑置位、finally 复位——须在
+  // 工具装配之前声明，schedule_wake 经闭包继承「排定它的那次 run」的模式
+  const runCtx: { stateless: boolean } = { stateless: false };
   const builtinNativeTools = [
     createFsTool(home),
     createGrepTool(home),
     createShellTool(home),
     createAskUserTool(questions),
-    createScheduleWakeTool(inbox),
+    createScheduleWakeTool(inbox, { stateless: () => runCtx.stateless }),
   ].map(withGate);
   const builtinToolNames = builtinNativeTools.map((t) => t.spec.name); // 运行时面板（T-114）
   // MCP server 目录四级解析：config.mcp.dir → GAH_MCP_DIR（GoodyBox 注入
@@ -370,30 +378,38 @@ async function main(): Promise<void> {
   const runWakeItem = async (item: WakeItem): Promise<void> => {
     const taskId = item.source.startsWith("task:") ? item.source.slice(5) : null;
     if (taskId) await tasks.setStatus(taskId, "running", { runId: item.id });
-    await inbox.setStatus(item.id, { status: "running", startedAtMs: Date.now() });
+    // running 已由 takeNextPending 取即认领置位（批 1-1），此处不再重复置
     runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "running",
       createdAtMs: item.createdAtMs, finishedAtMs: null, reply: null, error: null });
+    // 无历史判定（批 1-2）：定时任务 base 取空、转录写 autolog——不背主
+    // 时间线（R2 滚雪球根修）、也不污染主时间线；压缩只属于主时间线
+    const stateless = isStateless(item);
+    runCtx.stateless = stateless;
+    const log: Pick<JsonlSession, "appendMessage" | "appendMeta"> = stateless ? autolog : session;
+    const base = stateless ? [] : session.messages();
     try {
-      // 提示词每轮装配（当前时刻刷新——长驻进程日期不能陈旧，P-108）
-      const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills(), now: new Date() });
-      const outcome = await loop.run(session.messages(), item.text, item.id, undefined, systemPrompt);
-      for (const m of outcome.newMessages) await session.appendMessage(m);
-      await session.appendMeta({
+      // 提示词每轮装配；权威时钟随任务正文走（批 1-3：system 字节级稳定，
+      // 时钟挪 user 尾部——P-108 权威时钟保留、前缀缓存不再整段作废）
+      const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills() });
+      const outcome = await loop.run(base, withClock(item.text, new Date()), item.id, undefined, systemPrompt);
+      for (const m of outcome.newMessages) await log.appendMessage(m);
+      await log.appendMeta({
         event: "run-finished",
         runId: item.id,
         turns: outcome.turns,
         promptTokens: outcome.usage.promptTokens,
       });
-      // 压缩判据（蓝图 §2.5）：读真实用量预测越线 → 先落盘后浓缩 →
-      // 压缩后基线以 meta 落账（折叠重置）
-      if (compactor.shouldCompact(outcome.usage.promptTokens)) {
+      // 压缩判据（蓝图 §2.5 批 1-5）：读末轮真实用量（P-120）预测越线 →
+      // 先落盘后浓缩；落盘轮带本次 run 的 system 提示（吃缓存）→
+      // 压缩后基线以 meta 落账（折叠重置）。无历史 run 无压缩可言
+      if (!stateless && compactor.shouldCompact(outcome.lastPromptTokens)) {
         feed.publish("compaction-started", item.id, {
-          promptTokens: outcome.usage.promptTokens,
+          promptTokens: outcome.lastPromptTokens,
         });
         captureRunEvent(item.id, Date.now(), "compaction-started", {
-          promptTokens: outcome.usage.promptTokens,
+          promptTokens: outcome.lastPromptTokens,
         });
-        const result = await compactor.compact(session.messages(), provider);
+        const result = await compactor.compact(session.messages(), provider, { systemPrompt });
         await session.appendCompacted(result.messages);
         compactions++;
         feed.publish("compaction-finished", item.id, {
@@ -452,7 +468,7 @@ async function main(): Promise<void> {
         error: String(err),
         finishedAtMs: Date.now(),
       });
-      await session.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
+      await log.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
       runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "failed",
         createdAtMs: item.createdAtMs, finishedAtMs: Date.now(),
         reply: null, error: String(err).slice(0, 2000) });
@@ -471,23 +487,21 @@ async function main(): Promise<void> {
         }
       }
       console.error(`gah: run ${item.id.slice(0, 8)} 失败：${String(err)}`);
+    } finally {
+      runCtx.stateless = false; // 模式标记复位（防污染后续 run）
     }
   };
 
-  const processQueue = async (): Promise<void> => {
-    for (;;) {
-      const item = inbox.takeNextPending();
-      if (!item) break;
-      await serial(() => runWakeItem(item));
-    }
-  };
+  // 排空循环单飞（批 1-1）：三个入口（入箱回调/30s 拍/冷恢复）共用一个
+  // 闸，并发触发让位；配合取即认领，同一条目至多执行一次（P-119 根修）
+  const drainQueue = createDrainer(inbox, (item) => serial(() => runWakeItem(item)));
   inbox.onEnqueued = () => {
-    void processQueue();
+    void drainQueue();
   };
   // 延迟投递节拍（schedule_wake/A3）：30s 一拍，有到期条目才踢排空
   const dueTimer = setInterval(() => {
-    if (dispatchUserTasks()) void processQueue(); // 用户 CRON 到点派发
-    if (inbox.hasDue()) void processQueue();
+    if (dispatchUserTasks()) void drainQueue(); // 用户 CRON 到点派发
+    if (inbox.hasDue()) void drainQueue();
     rotateIfIdle(); // 分集巡检（stat 毫秒级，红线 6）
     pruneEventsRetained(); // events 保留期巡检（按清理日去重，每天至多真删一次）
   }, 30_000);
@@ -507,8 +521,8 @@ async function main(): Promise<void> {
       runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "running",
         createdAtMs: startedAtMs, finishedAtMs: null, reply: null, error: null });
       try {
-        const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills(), now: new Date() });
-        const outcome = await loop.run(chatSession.messages(), text, runId, onDelta, systemPrompt);
+        const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills() });
+        const outcome = await loop.run(chatSession.messages(), withClock(text, new Date()), runId, onDelta, systemPrompt);
         for (const m of outcome.newMessages) await chatSession.appendMessage(m);
         runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "done",
           createdAtMs: startedAtMs, finishedAtMs: Date.now(), reply: outcome.reply.slice(0, 4000), error: null });
@@ -545,7 +559,7 @@ async function main(): Promise<void> {
       }
     });
 
-  await processQueue(); // 冷恢复的 pending 立即补跑
+  await drainQueue(); // 冷恢复的 pending 立即补跑
 
   // 状态看板提供方（GET /status）：队列/排定/任务/提问/记忆——用户知情权
   const bootMs = Date.now();

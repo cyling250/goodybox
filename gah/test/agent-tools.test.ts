@@ -93,6 +93,19 @@ describe("schedule_wake 延迟投递", () => {
     expect(await tool.execute(JSON.stringify({ delayMinutes: 5 }))).toContain("缺少");
     expect(await tool.execute("not json")).toContain("不是合法 JSON");
   });
+
+  it("无历史模式继承（批 1-2）：stateless 回调为真时排定的延迟唤醒带 stateless 标记", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-sched3-"));
+    const inbox = new WakeInbox(path.join(dir, "wake.jsonl"));
+    let mode = true;
+    const tool = createScheduleWakeTool(inbox, { stateless: () => mode });
+    await tool.execute(JSON.stringify({ delayMinutes: 30, text: "无历史 follow-up" }));
+    expect(inbox.all()[0]?.stateless).toBe(true);
+
+    mode = false; // 有历史 run 排定的唤醒显式带 false（回主时间线）
+    await tool.execute(JSON.stringify({ delayMinutes: 30, text: "主时间线 follow-up" }));
+    expect(inbox.all()[1]?.stateless).toBe(false);
+  });
 });
 
 describe("ask_user 挂起语义", () => {

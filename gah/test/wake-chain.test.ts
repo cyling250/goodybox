@@ -146,11 +146,44 @@ describe("wake 主链（真 sidecar：wake → run 失败 → 落账/失败落�
       expect((failureBody.match(/```/g) ?? []).length).toBeGreaterThanOrEqual(2);
       expect(failureBody.length).toBeGreaterThan(30); // 围栏内有真实错误文本
 
-      // tasks 状态迁移：accepted → running → failed（终态失败在任务页可见）
-      const list = (await (
-        await fetch(`${base}/tasks?token=${token}`)
-      ).json()) as { tasks: Array<{ id: string; status: string }> };
-      expect(list.tasks.find((t) => t.id === task.id)?.status).toBe("failed");
+      // 同条目只跑一次（批 1-1，P-119 回归）：run-started 事件恰一条——
+      // 旧口径排空循环重入会把同一收件条目执行 2~4 遍
+      const timeline = (await (
+        await fetch(`${base}/run-events?runId=${scheduleRunId}&token=${token}`)
+      ).json()) as { events: Array<{ type: string }> };
+      expect(
+        timeline.events.filter((e) => e.type === "run-started"),
+        "schedule 条目应恰执行一次",
+      ).toHaveLength(1);
+
+      // 无历史判定（批 1-2）：schedule 源 run 的转录（run-failed meta）进
+      // autolog/<日期>.jsonl，主时间线 session.jsonl 零污染——task 源回注
+      // 的 run-failed 属主时间线，恰好作对照
+      const pad = (n: number): string => String(n).padStart(2, "0");
+      const now = new Date();
+      const dateFile =
+        `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.jsonl`;
+      const autologBody = await readFile(path.join(home, "autolog", dateFile), "utf8");
+      expect(autologBody).toContain(scheduleRunId);
+      expect(autologBody).toContain("run-failed");
+      const sessionBody = await readFile(path.join(home, "session.jsonl"), "utf8");
+      expect(sessionBody).not.toContain(scheduleRunId);
+      expect(sessionBody, "task 源（有历史）的 run-failed 仍属主时间线").toContain("run-failed");
+
+      // tasks 状态迁移：accepted → running → failed（终态失败在任务页可见）。
+      // runs 行转 failed 与任务行转 failed 之间有窗口——轮询到 failed 为止
+      //（存量抖动修复：旧口径读到 runs failed 立即断言任务状态，偶发 running）
+      const taskDeadline = Date.now() + 45_000;
+      let taskStatus = "";
+      while (Date.now() < taskDeadline) {
+        const list = (await (
+          await fetch(`${base}/tasks?token=${token}`)
+        ).json()) as { tasks: Array<{ id: string; status: string }> };
+        taskStatus = list.tasks.find((t) => t.id === task.id)?.status ?? "";
+        if (taskStatus === "failed") break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      expect(taskStatus, `45s 内任务应迁移到 failed，实际 ${taskStatus}`).toBe("failed");
     } finally {
       child.kill();
       await new Promise<void>((resolve) => {

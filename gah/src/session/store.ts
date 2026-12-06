@@ -4,7 +4,8 @@
 // 在 load 时跳过——taskkill 强杀安全（对齐 DSH 存储口径）。
 // ============================================================
 
-import { appendFileSync, promises as fs } from "node:fs";
+import { appendFileSync, mkdirSync, promises as fs, readdirSync, statSync, unlinkSync } from "node:fs";
+import path from "node:path";
 import type { ChatMessage } from "../provider/types.ts";
 
 export type SessionLine =
@@ -87,5 +88,55 @@ export class JsonlSession {
     // 新状态（重启后 done 回退 pending 被重复执行）；事件低频、单条小，
     // 同步微秒级阻塞对单线程侧车无红线顾虑
     appendFileSync(this.filePath, JSON.stringify(line) + "\n", "utf8");
+  }
+}
+
+/**
+ * 按日分文件的追加转录（T-127 批 1-2）：无历史 run（定时任务）的转录流水
+ * 写 <dir>/<YYYY-MM-DD>.jsonl，只增不读进上下文——「状态在域数据与记忆里，
+ * 不在转录里」（蓝图原则①）。构造时清 30 天前的旧档（流水无回读价值，
+ * 磁盘卫生）；追加同 JsonlSession 的同步写论证（行序=调用序）。
+ */
+export class AppendLog {
+  private readonly dir: string;
+  private static readonly RETAIN_MS = 30 * 24 * 3600_000;
+
+  constructor(dir: string) {
+    this.dir = dir;
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch {
+      // 目录已存在等——追加时再真报错
+    }
+    const cutoff = Date.now() - AppendLog.RETAIN_MS;
+    let files: string[];
+    try {
+      files = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const f of files) {
+      if (!f.endsWith(".jsonl")) continue;
+      try {
+        if (statSync(path.join(dir, f)).mtimeMs < cutoff) unlinkSync(path.join(dir, f));
+      } catch {
+        // 单个旧档清理失败不影响本档
+      }
+    }
+  }
+
+  async appendMessage(message: ChatMessage): Promise<void> {
+    this.append({ type: "message", tsMs: Date.now(), message });
+  }
+
+  async appendMeta(meta: Record<string, unknown>): Promise<void> {
+    this.append({ type: "meta", tsMs: Date.now(), meta });
+  }
+
+  private append(line: SessionLine): void {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const file = path.join(this.dir, `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.jsonl`);
+    appendFileSync(file, JSON.stringify(line) + "\n", "utf8");
   }
 }

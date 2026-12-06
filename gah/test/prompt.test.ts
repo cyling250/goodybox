@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config/config.ts";
-import { buildSystemPrompt, DEFAULT_PERSONA } from "../src/prompt/prompt.ts";
+import { buildSystemPrompt, DEFAULT_PERSONA, withClock } from "../src/prompt/prompt.ts";
 
 describe("buildSystemPrompt", () => {
   it("无文件时只出人格", async () => {
@@ -13,12 +13,20 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toBe(DEFAULT_PERSONA);
   });
 
-  it("now 参数注入当前时刻行（P-108：agent 必须知道今天几号）", async () => {
+  it("system 提示不含当前时刻（批 1-3：时钟挪 user 尾部，前缀字节级稳定）", async () => {
     const home = await mkdtemp(path.join(tmpdir(), "gah-prompt-"));
+    await writeFile(path.join(home, "AGENTS.md"), "指令", "utf8");
+    const prompt = await buildSystemPrompt({ home });
+    expect(prompt).not.toContain("当前时间"); // 分钟一变不再作废整段前缀
+    expect(prompt).toContain("工作区指令");
+  });
+
+  it("withClock：正文后接空行 + 权威时钟行（P-108 时钟仍在，只是换了位置）", () => {
     const now = new Date(2026, 11, 3, 10, 42); // 2026-12-03 周四
-    const prompt = await buildSystemPrompt({ home, now });
-    expect(prompt).toContain("当前时间：2026-12-03（星期四）10:42");
-    expect(prompt).toContain("以此为准");
+    const text = withClock("归纳活动", now);
+    expect(text).toBe(
+      "归纳活动\n\n当前时间：2026-12-03（星期四）10:42。涉及「今天/明天/日期」一律以此为准。",
+    );
   });
 
   it("AGENTS.md 与 MEMORY.md 都注入", async () => {

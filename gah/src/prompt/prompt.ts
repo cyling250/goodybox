@@ -23,8 +23,6 @@ export interface PromptContext {
   persona?: string;
   /** 技能摘要（稳定前缀①层；正文 JIT 经 fs 读取） */
   skills?: SkillSummary[];
-  /** 当前时刻（每轮刷新注入——长驻进程日期不能陈旧，P-108） */
-  now?: Date;
   /** 测试注入：读文件替身 */
   readFile?: (p: string) => Promise<string>;
 }
@@ -40,10 +38,19 @@ export function currentTimeLine(now: Date): string {
   );
 }
 
+/**
+ * 时钟注入（T-127 批 1-3，P-108 权威时钟保留）：从 system 提示挪到用户
+ * 消息尾部。system 是请求前缀的起点，分钟一变整段前缀的缓存作废——
+ * system 保持字节级稳定（跨 run 公共前缀尽量长），时刻随本次任务正文走。
+ * 权威时钟仍在（P-108：日期绝不让模型猜），只是换了位置。
+ */
+export function withClock(text: string, now: Date): string {
+  return `${text}\n\n${currentTimeLine(now)}`;
+}
+
 export async function buildSystemPrompt(ctx: PromptContext): Promise<string> {
   const read = ctx.readFile ?? ((p: string) => fs.readFile(p, "utf8"));
   const parts: string[] = [ctx.persona ?? DEFAULT_PERSONA];
-  if (ctx.now) parts.push(currentTimeLine(ctx.now));
 
   if (ctx.skills && ctx.skills.length > 0) {
     const lines = ctx.skills.map((s) => `- ${s.name}：${s.description}（正文 skills/${s.hint}）`);

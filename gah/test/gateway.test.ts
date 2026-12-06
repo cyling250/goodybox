@@ -207,8 +207,9 @@ describe("gateway", () => {
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as { accepted: boolean; id: string };
     expect(body.accepted).toBe(true);
-    expect(inbox.takeNextPending()?.text).toBe("看看日历");
-    expect(inbox.takeNextPending()?.source).toBe("manual");
+    const item = inbox.takeNextPending(); // 取即认领（批 1-1）：一次取件
+    expect(item?.text).toBe("看看日历");
+    expect(item?.source).toBe("manual");
 
     const empty = await post(gw, "/wake", { text: "   " }, gw.token);
     expect(empty.status).toBe(400);

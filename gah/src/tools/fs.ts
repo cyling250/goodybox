@@ -38,7 +38,8 @@ export function createFsTool(rootDir: string): Tool {
     name: "fs",
     description:
       "工作区文件工具（根目录围栏，路径相对工作区根）。动作：" +
-      "read_file 读文本文件 / write_file 写文本文件（自动建父目录）/ " +
+      "read_file 读文本文件（大文件用 start_line/max_lines 分段读取，" +
+      "回包首行标注「第 a–b 行 / 共 N 行」）/ write_file 写文本文件（自动建父目录）/ " +
       "list_dir 列目录 / str_replace 精确串替换（old 全部出现处替换为 new）。",
     parameters: {
       type: "object",
@@ -48,6 +49,8 @@ export function createFsTool(rootDir: string): Tool {
           enum: ["read_file", "write_file", "list_dir", "str_replace"],
         },
         path: { type: "string", description: "相对工作区根的路径" },
+        start_line: { type: "number", description: "read_file 可选：起始行（1 起）" },
+        max_lines: { type: "number", description: "read_file 可选：最多读取行数" },
         content: { type: "string", description: "write_file 的文本内容" },
         old: { type: "string", description: "str_replace 的被替换串" },
         new: { type: "string", description: "str_replace 的替换串" },
@@ -60,6 +63,8 @@ export function createFsTool(rootDir: string): Tool {
     let args: {
       action?: string;
       path?: string;
+      start_line?: number;
+      max_lines?: number;
       content?: string;
       old?: string;
       new?: string;
@@ -87,7 +92,24 @@ export function createFsTool(rootDir: string): Tool {
         }
         const truncated = buf.length > READ_CAP_BYTES;
         const text = buf.subarray(0, READ_CAP_BYTES).toString("utf8");
-        return truncated ? `${text}\n…[已截断，原文件 ${buf.length} 字节]` : text;
+        // 分段读取（T-127 批 1-4）：给了 start_line/max_lines 才走行窗，
+        // 首行标注区间与总行数（配合 spill 闸的「分段读取 spill 文件」指引）
+        const startRaw = Number(args.start_line);
+        const maxRaw = Number(args.max_lines);
+        const hasWindow =
+          (Number.isFinite(startRaw) && startRaw >= 1) ||
+          (Number.isFinite(maxRaw) && maxRaw >= 1);
+        if (!hasWindow) {
+          return truncated ? `${text}\n…[已截断，原文件 ${buf.length} 字节]` : text;
+        }
+        const lines = text.split("\n");
+        const start = Number.isFinite(startRaw) && startRaw >= 1 ? Math.floor(startRaw) : 1;
+        const maxLines = Number.isFinite(maxRaw) && maxRaw >= 1 ? Math.floor(maxRaw) : lines.length;
+        const slice = lines.slice(start - 1, start - 1 + maxLines);
+        const end = start - 1 + slice.length;
+        const head = `第 ${start}–${end} 行 / 共 ${lines.length} 行`;
+        const tail = truncated && end >= lines.length ? `\n…[已截断，原文件 ${buf.length} 字节]` : "";
+        return `${head}\n${slice.join("\n")}${tail}`;
       }
       case "write_file": {
         const content = typeof args.content === "string" ? args.content : "";
