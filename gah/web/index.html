@@ -283,6 +283,15 @@
       <div class="muted">超窗落盘件（spill/——大工具结果外置文件，可手动清理）</div>
       <div id="ctxSpill">加载中…</div>
     </div>
+    <div class="panel">
+      <div class="muted">记忆整备（做梦）——离线回放转录、逐字证据校验、改写记忆；执行前自动快照（dream/snapshots/ 可整目录拷回 memory/ 回滚）</div>
+      <div id="dreamStatus" class="muted" style="margin-top:6px">加载中…</div>
+      <div id="dreamReport" class="muted" style="margin-top:6px; white-space:pre-wrap"></div>
+      <div class="row" style="justify-content:flex-end">
+        <span class="muted" id="dreamBtnStatus"></span>
+        <button class="act" id="dreamRunBtn">立即做梦</button>
+      </div>
+    </div>
   </section>
   <section id="view-skills" hidden>
     <div class="panel">
@@ -1218,8 +1227,42 @@ async function refreshContext() {
         refreshContext();
       };
     });
+    refreshDreamPanel();
   } catch (e) { $("ctxStats").textContent = "加载失败：" + e; }
 }
+
+// ---- 记忆整备（做梦）卡（批 4）：状态行 + 立即做梦 + 最近报告摘要 ----
+async function refreshDreamPanel() {
+  try {
+    const st = await (await api("/dream/status")).json();
+    const fmt = (ms) => (ms ? new Date(ms).toLocaleString() : "从未");
+    $("dreamStatus").innerHTML =
+      `夜间自动：${st.enabled ? `已开启（${esc(st.cron)}）` : "未开启（config.json dream.enabled=true 可开）"} · ` +
+      `上次做梦：${fmt(st.lastRunAtMs)} · 待消化转录 ${(st.backlogChars / 1000).toFixed(1)}K 字符` +
+      (st.busy ? " · <b>正在做梦…</b>" : "");
+    const r = st.latestReportBody;
+    if (r && r.cycleId) {
+      $("dreamReport").textContent =
+        `最近报告 ${r.cycleId}：处理 ${r.chunksProcessed} 块（积压 ${r.backlogChunks}）；` +
+        `纠正 ${r.corrected}、新增 ${r.added}、归档 ${r.archived}、悬而未决 ${r.unresolved}；` +
+        `证据校验丢弃 ${r.droppedByEvidence} 条；改动 ${r.applied.length} 项` +
+        (r.error ? `；⚠️ ${r.error}` : "");
+    } else {
+      $("dreamReport").textContent = "尚无做梦报告——点「立即做梦」跑一次看看。";
+    }
+  } catch (e) { $("dreamStatus").textContent = "加载失败：" + e; }
+}
+$("dreamRunBtn").onclick = async () => {
+  const btn = $("dreamRunBtn");
+  btn.disabled = true;
+  $("dreamBtnStatus").textContent = "已发起，报告稍后出现在上表…";
+  try {
+    const body = await (await api("/dream/run", { method: "POST", body: "{}" })).json();
+    $("dreamBtnStatus").textContent = body.ok ? "已启动（串行链后台执行）" : "启动失败：" + (body.error ?? "");
+  } catch (e) { $("dreamBtnStatus").textContent = "失败：" + e; }
+  btn.disabled = false;
+  setTimeout(refreshDreamPanel, 3000);
+};
 $("ctxInjectBtn").onclick = async () => {
   const input = $("ctxInjectInput");
   const text = input.value.trim();
