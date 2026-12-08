@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config/config.ts";
-import { buildSystemPrompt, DEFAULT_PERSONA } from "../src/prompt/prompt.ts";
+import { buildSystemPrompt, DEFAULT_PERSONA, truncateUtf8Bytes } from "../src/prompt/prompt.ts";
 
 describe("buildSystemPrompt", () => {
   it("无文件时只出人格", async () => {
@@ -59,5 +59,38 @@ describe("loadConfig", () => {
     expect(config.maxTurns).toBe(8);
     expect(config.provider.model).toBe("custom-model");
     expect(config.provider.baseURL).toContain("deepseek"); // 未覆盖项留预设
+  });
+});
+
+// ---- 批 2 追加：AGENTS.md 截断字节口径（有意行为变化）。旧读侧按
+// UTF-16 码元数判定，纯 CJK 档 16k 码元（=48KB 字节）会被整档放行进
+// 提示词；现与保存侧 Buffer.byteLength 同口径按 UTF-8 字节截断，且切片
+// 落在字符边界（不产 U+FFFD）。----
+describe("AGENTS.md 截断字节口径（批2）", () => {
+  const CAP = 32 * 1024;
+
+  it("纯 CJK 大档（码元数不超、字节数超）按字节截断：≤32KB、无 U+FFFD、带标记", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "gah-prompt-cjk-"));
+    // 16_000 个汉字 = 16_000 码元（旧口径不截）但 48_000 字节 > 32KB（新口径截断）
+    const cjk = "测".repeat(16_000);
+    expect(cjk.length).toBeLessThanOrEqual(CAP); // 旧口径下此档不触发截断
+    expect(Buffer.byteLength(cjk, "utf8")).toBeGreaterThan(CAP); // 新口径必须截断
+    await writeFile(path.join(home, "AGENTS.md"), cjk, "utf8");
+    const prompt = await buildSystemPrompt({ home });
+    expect(prompt).toContain("…[已截断]");
+    const marker = "# 工作区指令（AGENTS.md）\n\n";
+    const start = prompt.indexOf(marker) + marker.length;
+    const body = prompt.slice(start, prompt.indexOf("\n…[已截断]", start));
+    expect(Buffer.byteLength(body, "utf8")).toBeLessThanOrEqual(CAP);
+    expect(prompt.includes("\uFFFD")).toBe(false); // 切片落在字符边界
+  });
+
+  it("truncateUtf8Bytes：字符跨上限边界时整字退让（不留半个字符）", () => {
+    const s = "a".repeat(CAP - 1) + "漢"; // 漢的 3 字节横跨 32768 边界
+    const out = truncateUtf8Bytes(s, CAP);
+    expect(Buffer.byteLength(out, "utf8")).toBeLessThanOrEqual(CAP);
+    expect(out.includes("\uFFFD")).toBe(false);
+    expect(out.endsWith("a")).toBe(true); // 漢整字被退掉，只留 ASCII 段
+    expect(truncateUtf8Bytes("短文本", CAP)).toBe("短文本"); // 未超限原样返回
   });
 });

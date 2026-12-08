@@ -1,8 +1,9 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-04 22:3x（**T-123 /optimize 运行 #4**：GAH 子系统与 T-109~T-122 增量全审，十批+补丁批全验收；vitest 154 / ctest 119；已单笔提交 d4ba4ca 并推送） · Agent_20261204200000
+> 最后更新：2026-12-08 17:2x（**T-124 /optimize 运行 #5 收官**：7 修改批+主档批全验收零回滚（批 7 一次返工）；vitest 170 / ctest 132；工作区待提交，生产重链与侧车重启待办见当前任务 T-124 块） · Agent_20261208135508
 
+> 前次：2026-12-04 22:3x（T-123 /optimize 运行 #4 十批全验收+生产重链 d4ba4ca · Agent_20261204200000）
 > 前次：2026-12-04 21:0x（T-122 AI 待办标记与提案裁决 · Agent_20261203163000）
 > 前次：2026-12-04 17:4x（T-120 网页侧边栏+MCP 九模块拆分+弹性侧划线双端 · Agent_20261203163000）
 
@@ -66,9 +67,14 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.12，uv 管理；C 机（现托管机）Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点一并推送，82d88b7..d4ba4ca；v0.6.1 正式 Release 已上线（update 链恢复，12-03 经 API 发布）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）；本机生产 = 0.6.1 exe（12-04 18:59 链，PID 6764）+侧车跑 repo gah——**运行 #4 的 gah/ TS 改动待侧车重启生效、C++ 改动（批 4/8/补丁批）待下次托盘退出重链编入**；验证基线 vitest 154 绿 / ctest 119 槽绿（build-check 旁路）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d4ba4ca**=T-123 运行 #4 单笔提交，其下 4cba793=T-120~T-122 检查点一并推送，82d88b7..d4ba4ca；v0.6.1 正式 Release 已上线（update 链恢复，12-03 经 API 发布）；T-078 M2 安装器编排已被 T-083 应用内安装向导替代（不再做）；**/optimize 全域优化已提交**（T-082，10 批，f5c47de；界面改动与两条异步路径待真机验证；台账 [docs/optimization/ledger.md](../optimization/ledger.md)）；**架构改造 Phase 1+2 已落地**（T-084/T-085，2026-11-30：计划评审修订 5bcdf7e + T-083 免验收 ff6f490 + 31ff32c/8700898/345c863/dd4f816；Phase 3 bundle 化待动工条件）；**T-088~T-093 已全部提交且本机已拉取**（2026-12-01，日历代办/AI 自动化/排版修/全盘秒搜，旧机产出，ctest 89 全绿）；**T-104 网页版 DSH 已落地**（2026-12-02，commit d640460+01be68e：桌面端退役+会话清隐，~/.dsh 已按授权删除，DSH 全链纳管 tools/+托管家；其两轮接力重链均已被本机 03:00 重链覆盖）；本机生产 = 0.6.1 exe（12-04 23:31 链 P-103 口径；12-08 13:55 拉起 PID 31832+侧车 10632）+侧车跑 repo gah——**运行 #5（T-124）改动已全验收待提交：gah/ TS（批 2/3/5）待侧车重启生效、C++（批 4：GahModule/AgentInbox/hook/ElasticNav/MainWindow）待下次托盘退出重链编入**；验证基线 vitest 170 绿 / ctest 132 槽绿（build-check 旁路）；无 CI；OCR 引擎缺失时不阻断构建（运行时提示不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**/optimize 运行 #5 已收官**（2026-12-08，T-124，批次明细/代决/待用户见 [docs/optimization/ledger.md](../optimization/ledger.md) 运行 #5 节）
 
 ## 历史任务
+
+### T-124 /optimize 运行 #5（#4 增量复审+装配层深挖+测试文档 UI 三域）
+- **执行智能体**：Agent_20261208135508
+- **结果**：✅ 7 修改批+主档批全部「修改→独立验收」闭环零回滚（批 7 一次返工复验通过）：vitest 154→170、ctest 119→132 槽；GAH 稳健安全六修（gateway 写头后抛收口/contextAdmin 落账兜底/webstate 原子写/AGENTS 32KB 字节口径/env 白名单 14 键（代决）/fs 写上限）+行为闭环二修（tool-call 先发、信号关停收口）+C++ 五项（孤儿收口命令行核验（代决）/收件表淘汰序/DSH 清场一次性化/hook 日志截断/关于框文案）+网页 UI 四项+打包链（新建 pack_gah_runtime.py+iss 摘遗物+版本单源）+文档失真修正
+- **相关坑**：P-116 ｜ 台账：[docs/optimization/ledger.md](../optimization/ledger.md)（运行 #5 节：逐批明细/代决清单/待用户）
 
 ### T-123 /optimize 运行 #4（GAH 子系统与 T-109~T-122 增量全审）
 - **执行智能体**：Agent_20261204200000
@@ -179,23 +185,19 @@
 
 ## 当前任务
 
+**T-124 /optimize 运行 #5（✅ 7 修改批+主档批全验收；工作区待提交 2026-12-08）**
+- 成果：测试网 vitest +16（写头后抛收口/contextAdmin 兜底/webstate 原子写/truncateUtf8Bytes 字节边界/env 白名单 14 键/fs 写上限/tool-call 时序/SSE 关停/空 args 双闸）；ctest +13 槽（OCR 回收与重启决策/剪贴板防抖决策/更新下载文案与残包/收件表淘汰序/DSH sweep 判定）；稳健安全（gateway 分发器 headersSent 收口不崩侧车、AGENTS 32KB 截断统一字节口径、fs 2MB 上限）；行为闭环（tool-call 先发=长工具时间线在飞可见、信号关停不等 SSE）；C++（孤儿收口命令行核验宁可不杀、收件表 200 上限终态先淘汰+pending 丢弃气泡、DSH 清场一次性标记、hook 日志 1MB 截断、关于框「Ctrl+G 智能体网页」+GAH 管家、弹性条豁免注释）；网页 UI（撤收件箱恒「加载中」孤儿面板、自定义 server 空 args 双闸、--err-border 收编、按钮 :active 回弹）；打包链（pack_gah_runtime.py+iss 摘 WebView2 死路径/dsh 遗物+版本 #ifndef 单源+README 登记）；文档（README 数据路径两级、两 design 状态行 T-104 退役注记）
+- 生效口径：⏳ 全部改动在工作区**未提交**；gah/ TS（批 2/3/5）待 GoodyBox 重启侧车拉起生效；C++（批 4 五文件）待用户托盘退出后生产重链编入；验证基线 vitest 170 / ctest 132（build-check 旁路，0 代码警告）
+- 待用户：①提交确认（或令推送）②生产重链+侧车重启（流程同运行 #4：托盘优雅退出→重链 0 警 P-103 口径→拉起）③真机目验：收件箱顶无「加载中」死面板、按钮按下 1px 下沉、关于框快捷键行新文案、MCP 页参数栏留空保存后 args 干净、长 shell 在时间线先「发起」后「结果」、开着网页 Ctrl+C 秒退侧车（开发场景）④发版提醒：ISCC 前先跑 scripts/pack_gah_runtime.py（dist 无有效 0.6.1 包，验证产物已删）
+- 遗留候选：gateway IIFE .catch 静默兜底可改留痕版；待用户决策 16 项不变（见 ledger 运行 #5）
+
 **T-123 /optimize 运行 #4（✅ 十批+补丁批全验收；已单笔提交 d4ba4ca 并推送 2026-12-04）**
 - 成果：测试网 vitest +46（provider 思考矩阵/剥离降级、gateway 43 路由+T-120 管理面 CRUD+上限 20、loop 开关钩子、config 迁移、跨语言镜像防漂移）；GAH 数据完整性三修（冷回填覆写 reply、chat failed 收口、JSONL 并发乱序）；GAH 稳健+安全十修（坏档兜底、MCP 子进程死亡感知+补拉、**自定义 server 环境白名单——API key 不再外泄第三方进程**、shell 超时杀树+stdin、grep worker 防病态正则冻结、压缩轮超时、events 4000 截断+30 天保留（主审代决）、webstate 缓存）；C++ 修复（队列摘要字段+读路径双修、孤儿收口杀前验映像名、TodoProposal QSaveFile+.bad 留证、ai 可见过滤/导出导入口径收口（导出滤 ai、导入剥离标记=主审代决）、提案冷却到期补弹）；gateway 注册表化+token 常量时间比较+safeName 加固；main.ts 1022→647 行拆 admin/ 五模块；网页 UI 八项（开关过渡/hex 保值收编/主按钮对比度 2.97→4.63:1/reduced-motion/自定义任务失败反馈/键盘导航/saveProvider 去重）；原生 UI（ManualCommandCard 色值收编 accentAmber、弹性条每帧缓存+滚动接线）；README 11 处+代码侧 6 处「三视图」旧文案
 - 生效口径：✅ 已全部生产生效（2026-12-04 23:32：用户托盘退出→生产重链 exe 23:31>最后提交 23:27（P-103 口径，0 代码警告）→拉起 PID 18428→侧车 node 36592 随启吃到新 TS）；build-check 树全绿（vitest 154+ctest 119）
 - 待用户：①Ctrl+G 过网页——开关拨杆手感/主按钮可读性/↑↓ 键切栏/自定义任务填非法 CRON 看失败提示；②设置页——导航弹性条、热键卡与对话入口卡新描述；③导出日历确认无 AI 条目；④看设置页状态行「队列 N·排定 M」计数恢复（此前恒 0）；⑤提案弹窗冷却 10 分钟后如仍有未裁决提案会补弹一次；⑥已提交推送（用户令「推送」，单笔 d4ba4ca 连同基线 4cba793 上 origin/master）
 - 遗留候选：shell 工具默认放行/DSH 清场扫描收窄/CRON 不补跑口径三项待用户决策（见 ledger 运行 #4）；UI 纯逻辑抽测后置
 
-**T-122 AI 待办标记与提案裁决（✅ 已落地+生产重链重启 2026-12-04；待用户验收）**
-- 机制：AI 待办（todo_add 写入）自动带 ai 标记，日历/面板/搜索/提醒全滤（你看不见、不弹提醒，agent 自管）；AI 的增删改一律生成提案 → 桌面弹窗逐条裁决（每条附原因，三选：认可/继续保留/其他提示回注）→ 认可才生效
-- prompt 已按批注重写：去掉「宁少勿滥」倾向；改后必须 todo_list 复核引用 id（防幻觉）；对照活动数据判断用户已完成→提完成提案（你的待办不删，只提案）
-- 待用户验收：①下个整点（或对话里说「帮我记一条明天 10 点开会的待办」）触发提案弹窗——逐条试认可/保留/其他提示三选；②确认日历格子上不出现 AI 待办；③确认弹窗关后 10 分钟内不重复打扰
-- 遗留候选：托盘气泡主动提醒有待办提案；AI 待办专用查看面板
-
-**T-120 网页侧边栏+MCP 九模块拆分（✅ 已落地+批二反馈三连已修+生产重链重启 2026-12-04；待用户验收）**
-- **批二（用户三连反馈，已修）**：①原生设置双高亮根修（QSS 选中行底+静态左条退役，弹性条唯一指示）②网页栏目切换「消失再出现」根修（取证排除条本身；真凶=旧页瞬隐空窗，改交叉淡出叠层驻留）③网页风格对齐软件设置（Fluent dark token 整组：#202020 底/#2A2A2A 卡片/蓝 accent/Segoe UI Variable）④减少动态探测收编 fluent:: 单一出处
-- 待用户逐项：①Ctrl+G 重开网页看新配色与弹性侧划线手感（快速连点几个栏目看双弹簧回弹+栏目交叉淡出过渡）；②MCP 页过一遍 9 个模块卡片（连接状态/整组开关/工具清单展开逐工具开关）；③「+ 添加」接一个自定义 stdio MCP server 试增删改查与「打开文件夹」；④智能体设置页改 BaseURL/Key/思考强度/上下文保存看热生效，「测试连接」试真实端点；⑤原生设置→智能体页：点「打开网页设置」直达网页智能体设置页；⑥打开设置对话框左右切换导航：确认只剩弹性条一个高亮、目测 Qt 弹性侧划线
-- 关键口径：模型 API 只能在网页改（INI 旧键只读遗档，首启已自动迁入 config.json）；MCP 工具名 5 处改名有别名兼容（旧名可调）；用户自定义 MCP 首期仅 stdio
-- 遗留候选：MCP「重连」按钮（McpHub.reconcile 已具备能力）、http/sse 自定义 server、tools/call 进程内二次隔离
+> 12-04 待验收清单（T-120/T-122 逐项，验收完成前按需查阅）→ [handover/archive/current-pending-acceptance-1204.md](handover/archive/current-pending-acceptance-1204.md)
 
 > 12-02 时代真机验证块（T-104 网页版 DSH 终验 / T-105+T-106 /optimize / T-100 批 / T-095 代办卡片化 / 旧机 T-088~T-091 / C 机 Phase 1）→ [handover/archive/current-superseded-1202.md](handover/archive/current-superseded-1202.md)
 > 12-02~12-03 覆盖验证块（可观测性+v0.6.1 发版 / 真机观察期）→ [handover/archive/current-superseded-1203.md](handover/archive/current-superseded-1203.md)
@@ -209,7 +211,7 @@
 **待开工：Phase 3 dsh bundle 化（动工条件未齐：P1/P2 代码已落地 ✅ + core 真机稳定一周（未满）+ 用户批准（未批））**
 - P3-1 PoC 先行（activity_daily 单工具）；计划：[docs/design/20261130-architecture-refactor-plan.md](../design/20261130-architecture-refactor-plan.md) §Phase 3。Phase 2 已随 T-085 落地（dd4f816），用户侧下次 GoodyBox 启动会看到：日报任务 prompt 自动原位升级 v2 + AGENTS.md 托管基线刷新（均无需操作）
 
-**/optimize 遗留（T-082+T-123）**：运行 #1~#4 台账、待用户决策 16 项（#1/#2 的 11 项+#3 的 2 项+#4 新 3 项）与后置批（覆盖率工具 OpenCppCoverage 待授权安装、domain_tests 拆分、F1 主链线程池化、UI 纯逻辑抽测等）见 [docs/optimization/ledger.md](../optimization/ledger.md)；运行 #4 真机验证清单见当前任务 T-123 块
+**/optimize 遗留（T-082+T-123+T-124）**：运行 #1~#5 台账、待用户决策 16 项（#1/#2 的 11 项+#3 的 2 项+#4 新 3 项；#5 无新增）与后置批（覆盖率工具 OpenCppCoverage 待授权安装、domain_tests 拆分、F1 主链线程池化、UI 纯逻辑抽测等）见 [docs/optimization/ledger.md](../optimization/ledger.md)；运行 #4/#5 真机验证清单见当前任务 T-123/T-124 块
 
 **候修**：T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+孤儿自卸载，见 P-080）；T-079 运行中换屏回归待用户下次换屏验证。
 
@@ -293,7 +295,7 @@
 - **解决**：三层——sanitizeToolPairing 净化器（悬空 tool 摘除/未应答 tool_calls 整组摘除留标记）装配时净化；压缩边界回退纳入发起 assistant+基线净化双保险；治愈验证用生产中毒会话真实副本真机跑通（修复前必 400）。教训：切分消息历史必须保住「tool↔tool_calls」配对不变量，协议约束要有机内守门员。
 
 ### P-106 构建失败被 `| tail` 吞掉——exe 未更新却以为编入
-- **关联任务**：可观测性批次（GAH 随包分发）｜ 记录智能体：Agent_20261203004000
+- **关联任务**：可观测性批次（GAH 随包分发；该批次无独立 T 号，终态归档 [handover/archive/current-superseded-1203.md](handover/archive/current-superseded-1203.md)）｜ 记录智能体：Agent_20261203004000
 - **现象**：改 GahModule.cpp 后 cmake --build 报 exit=0，但 exe 时间戳仍是旧值、二进制无新串——实际是 LNK1104（GoodyBox 在跑锁 exe），错误被管道尾巴吞掉、`$?` 取到的是 tail 的 0。
 - **解决**：构建输出重定向到文件再查退出码与错误行，或 `PIPESTATUS`；构建前先 `--quit` 体面退出（P-075 同型锁）。教训：管道链的 `$?` 只代表最后一段，关键命令的退出码必须显式取。
 
@@ -326,7 +328,6 @@
 - **原因**：Edit 写入按 LF 生成新行，与既有 CRLF 混合（P-095 同族新变体，工具侧而非手术脚本侧）
 - **解决**：修改代理 Python 字节扫描（bareLF 计数）自检出并按快照还原字节形态，验收实证 100% CRLF。教训：**CRLF 文件大改后跑行尾扫描，混入即按快照还原**
 
-> 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 ### P-113 提案 JSON 定位键与自身 id 同键覆盖
 - **关联任务**：T-122 ｜ 记录智能体：Agent_20261203163000（T-122 会话发现，运行 #4 补编号）
 - **现象**：提案条目以「被改待办的 id」同时充当提案自身标识与定位键，同键互相覆盖。
@@ -345,6 +346,14 @@
 - **原因**：QVERIFY 宏以 return 展开到所在函数，lambda 为 void 返回上下文，断言被静默吞掉。
 - **解决**：lambda 内改用比较宏（QCOMPARE/QVERIFY2 可判失败形态）或拆出独立测试函数。教训：QVERIFY 只能用于测试函数体本身。
 
+### P-116 Git Bash 调 ISCC `/D` 开关被 MSYS 路径转换吞掉
+- **关联任务**：T-124 ｜ 记录智能体：Agent_20261208135508
+- **现象**：Git Bash 直接调 `ISCC.exe /DMyAppVersion=9.9.9-test packaging/GoodyBox.iss` 报「You may not specify more than one script filename」，/D 开关被改写。
+- **原因**：MSYS 对以 `/` 开头的参数做 POSIX→Windows 路径转换，拆散了 ISCC 的开关。
+- **解决**：前缀 `MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'` 调用。教训：给原生 exe 传 `/X` 形态开关先想 MSYS 路径转换；同族——MSYS grep 行尾匹配会假读数，行尾取证一律字节法。
+
+
+> 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 > 更早热坑：P-083/P-084/P-088 → [handover/archive/pits-083-088.md](handover/archive/pits-083-088.md)
 > 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
 
@@ -361,6 +370,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-08 17:2x | Agent_20261208135508 | 头部 / 快照(当前状态) / 历史(T-124) / 当前任务(T-124 块+T-120/T-122 块归档 current-pending-acceptance-1204) / 踩坑(P-116) / 台账 / ledger(运行 #5 节) / dist(删验证产物 GoodyBox-Setup-0.6.1-20261208_1657) | /optimize 运行 #5 收官入档：7 修改批+主档批全验收零回滚（批 7 一次返工），vitest 170/ctest 132 | 工作区待用户确认提交；生产重链与侧车重启待办见 T-124 块 |
 | 2026-12-04 22:30 | Agent_20261204200000 | 头部 / 快照(十三处刷新) / 历史(T-123) / 当前任务(T-123 块+四验证块归档) / 踩坑(P-113~P-115 补编+P-089~099 归档) / 台账(34 旧行剪 ledger-arch) / T-082 遗留行刷新 | /optimize 运行 #4 收官入档：十批+补丁批全验收（vitest 154 / ctest 119），归档三册+两验证块册原文剪切，主档预算复测见下 | 工作树待用户确认提交；生产重链与侧车重启待办见 T-123 块 |
 | 2026-12-04 22:4x | Agent_20261204200000 | 头部 / 快照(当前状态) / 当前任务(T-123 块) / 台账 / ledger(运行后记) | 用户令「推送」：单笔 d4ba4ca 提交运行 #4 全部改动（57 文件）+基线 4cba793 推上 origin/master（82d88b7..d4ba4ca）；文档口径随改 | 工作区干净；生产重链与侧车重启待办不变 |
 | 2026-12-04 23:3x | Agent_20261204200000 | 当前任务(T-123 生效口径) / 本机(生产重链 exe 23:31+拉起 18428+侧车 36592) / ledger(运行后记) | 用户托盘退出后生产重链：0 代码警告、exe 23:31>提交 23:27（P-103 口径）、mcp_todo 等 9 模块 exe 同批重链；拉起后侧车随启=TS 改动生效 | 运行 #4 全部改动生产生效；待用户真机验证清单不变 |

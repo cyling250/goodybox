@@ -208,10 +208,18 @@ export class AgentLoop {
         };
       }
 
+      // 工具调用事件先发后执行（T-114 时间线全量可见）：执行前按 calls 序
+      // 逐个 emit tool-call——长 shell 命令执行期间事件流不再静默，/run-events
+      // 时间线上「正在执行什么」即时可见。载荷字段不变（turn/name/arguments）；
+      // 成功路径每次调用仍恰好 1 条 tool-call + 1 条 tool-result（obs 统计按
+      // 事件条数结算，只动时序不动计数）。executeToolCalls 本身抛错时已发的
+      // tool-call 无对应 tool-result——更真实的在飞状态，有意为之
+      for (const call of calls) {
+        emit("tool-call", { turn, name: call.function.name, arguments: call.function.arguments });
+      }
       // 并行执行全部工具调用，结果按调用序回填 tool 消息
       const results = await executeToolCalls(calls, this.tools, enabledOf);
       for (let i = 0; i < calls.length; i++) {
-        emit("tool-call", { turn, name: calls[i].function.name, arguments: calls[i].function.arguments });
         emit("tool-result", { turn, name: calls[i].function.name, result: results[i] });
         working.push({
           role: "tool",

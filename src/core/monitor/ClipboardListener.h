@@ -46,6 +46,25 @@ public:
     // clipboard.jsonl，属已知行为
     void flushPendingRepeat();
 
+    // 防抖到点分发决策（onDebounce 抽纯，单测直测）：提取在途（busy 门卫）
+    // 或无挂起 seq 时不动；否则投递最近一次更新的 seq
+    struct DebounceDispatch
+    {
+        bool dispatch = false; // 是否投递提取
+        qint64 seq = 0;        // dispatch=true 时投递的 seq（= 待取的 pendingSeq）
+    };
+    static DebounceDispatch planDebounceDispatch(bool extracting, qint64 pendingSeq);
+
+    // 提取回包侧决策（onDebounce 的回包 lambda 抽纯，单测直测）：监控已停
+    // → 在途载荷整条丢弃；否则处理载荷，且提取期间又有更新（pendingSeq!=0）
+    // 时补一拍 50ms 防抖——busy 门卫期间新 seq 只留存最新值，由回包侧补拍
+    struct ExtractionCompletion
+    {
+        bool drop = false;     // true：载荷整条丢弃（监控已停）
+        bool followUp = false; // 处理后是否补一拍防抖（提取期间又有更新）
+    };
+    static ExtractionCompletion planExtractionCompletion(bool stopped, qint64 pendingSeq);
+
     // WM_CLIPBOARDUPDATE 落点（零耗时：只记 seq + 重启防抖）。public 仅因
     // 消息窗口的静态 wndProc（自由函数）经 g_listener 调入；勿在别处使用
     void noteUpdate();

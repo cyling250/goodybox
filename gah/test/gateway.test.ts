@@ -3,7 +3,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Feed } from "../src/feed/feed.ts";
 import { startGateway, type Gateway } from "../src/gateway/server.ts";
 import { ObsLog } from "../src/obs/obs.ts";
@@ -568,14 +568,14 @@ describe("gateway T-120 管理面", () => {
           return { ok: true };
         },
         mcpServerUpsert: async (name, data) => {
-          // 校验口径逐条对齐 main.ts upsertUserServer：name 形状 + command 必填，
-          // 不查路径存在性（连接失败由 hub 记 failed）；args/env 过滤非字符串项
+          // 校验口径逐条对齐 admin/mcpAdmin.ts upsertUserServer：name 形状 + command 必填，
+          // 不查路径存在性（连接失败由 hub 记 failed）；args/env 过滤非字符串与空串项
           const key = (name ?? "").trim();
           const command = typeof data.command === "string" ? data.command.trim() : "";
           if (!key || /[\\/:*?"<>|]/.test(key)) return { ok: false, error: "名称必填且不得含路径分隔符" };
           if (!command) return { ok: false, error: "command 必填（stdio 启动命令）" };
           const args = Array.isArray(data.args)
-            ? (data.args as unknown[]).filter((a): a is string => typeof a === "string")
+            ? (data.args as unknown[]).filter((a): a is string => typeof a === "string" && a.trim() !== "")
             : undefined;
           let env: Record<string, string> | undefined;
           if (data.env && typeof data.env === "object") {
@@ -688,6 +688,24 @@ describe("gateway T-120 管理面", () => {
     // 实际校验口径：不查路径存在性——不存在的命令路径照样接受（连接失败由 hub 记 failed）
     const ghost = await post(gw, "/mcp/servers", { name: "ghost", command: "C:\\no\\such\\tool.exe" }, gw.token);
     expect(((await ghost.json()) as { ok: boolean }).ok).toBe(true);
+  });
+
+  it("POST /mcp/servers 全空串 args：[\"\"] 过滤后存档读回 []（args 键省略，不落垃圾）", async () => {
+    const gw = await startT120();
+    const empty = await post(gw, "/mcp/servers", { name: "noargs", command: "C:\\x\\a.exe", args: [""] }, gw.token);
+    expect(((await empty.json()) as { ok: boolean }).ok).toBe(true);
+    const stored = (await getJson<{ servers: Array<Record<string, unknown>> }>(gw, "/mcp"))
+      .servers.find((s) => s.key === "noargs");
+    expect(stored?.args ?? []).toEqual([]);
+  });
+
+  it("POST /mcp/servers 混合空串 args：[\"-v\", \"\"] 只剔空项，读回 [\"-v\"]", async () => {
+    const gw = await startT120();
+    const mixed = await post(gw, "/mcp/servers", { name: "mixed", command: "C:\\x\\b.exe", args: ["-v", ""] }, gw.token);
+    expect(((await mixed.json()) as { ok: boolean }).ok).toBe(true);
+    const stored = (await getJson<{ servers: Array<Record<string, unknown>> }>(gw, "/mcp"))
+      .servers.find((s) => s.key === "mixed");
+    expect(stored?.args).toEqual(["-v"]);
   });
 
   it("enabled 切换 + POST /mcp/servers/delete 删除后 GET 不复现", async () => {
@@ -866,5 +884,121 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
     const noAuth = await fetch(`http://127.0.0.1:${gw.port}/schedule`);
     expect(noAuth.status).toBe(401);
     expect(((await noAuth.json()) as { error: string }).error).toBe("unauthorized");
+  });
+});
+
+// ---- 批 2 追加：通用分发器 headersSent 盲区收口。不新增注册路由
+//（注册表 43 条不动）：「写头后抛错」经 /events 注入 feed.recent 抛错复现
+//（SSE 先 writeHead 再迭代回放，正是工单点名的盲区形态）；「未写头抛错」
+// 经 /status 注入 handlers.status 抛错复现。----
+describe("gateway 批2：分发器错误收口（headersSent 盲区）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("handler 写头后抛错（/events 回放抛错）：留痕、连接收口、进程不崩、后续请求照常", async () => {
+    const feed = new Feed();
+    feed.recent = () => {
+      throw new Error("sse-boom");
+    };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const gw = await start(feed, await testInbox());
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/events?token=${gw.token}`);
+    expect(resp.status).toBe(200); // 头已发出状态定格，不得再尝试 400
+    expect(resp.headers.get("content-type")).toContain("text/event-stream");
+    expect(await resp.text()).toBe("retry: 3000\n\n"); // 抛错点即收口（旧实现此处悬挂）
+    expect(errSpy).toHaveBeenCalled(); // catch 内留痕
+    expect(String(errSpy.mock.calls.at(-1)?.[0])).toContain("写头后抛错");
+    // 进程存活：同 server 后续请求照常（旧实现此处已成 unhandled rejection 掀翻侧车）
+    const health = await fetch(`http://127.0.0.1:${gw.port}/health`);
+    expect(health.status).toBe(200);
+  });
+
+  it("handler 未写头抛错（/status 注入抛错）→ 仍回既有 400 形态", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-gwerr-"));
+    const tasks = new TaskStore(path.join(dir, "tasks.json"));
+    await tasks.load();
+    const questions = new QuestionStore(path.join(dir, "questions.json"));
+    await questions.load();
+    const gw = await startGateway({
+      port: 0,
+      feed: new Feed(),
+      inbox: await testInbox(),
+      tasks,
+      questions,
+      handlers: {
+        chat: async () => ({ reply: "", runId: "r" }),
+        enqueueWake: async () => ({ id: "w" }),
+        status: () => {
+          throw new Error("status-boom");
+        },
+        contextList: () => ({}),
+        contextDelete: () => ({ deleted: false }),
+        contextInject: () => ({ injected: false }),
+        skillsList: () => ({}),
+        skillsRefresh: async () => ({}),
+        skillContent: () => ({ content: "" }),
+        toggleSkill: () => ({ ok: false }),
+        mcpList: () => ({}),
+        toggleTool: () => ({ ok: false }),
+        mcpModuleSet: async () => ({ ok: false }),
+        mcpServerUpsert: async () => ({ ok: false }),
+        mcpServerDelete: async () => ({ ok: false }),
+        providerGet: () => ({}),
+        providerSet: () => ({ ok: false }),
+        providerTest: async () => ({ ok: false }),
+        modelConfigGet: () => ({}),
+        modelConfigSet: () => ({ ok: false }),
+        openDir: () => ({ ok: false }),
+        promptGet: () => ({}),
+        promptSave: () => ({ saved: false, bytes: 0 }),
+        runEvents: () => [],
+        deleteWakes: async () => 0,
+        queryRuns: () => [],
+        select: () => ({ columns: [], rows: [] }),
+        scheduleGet: () => ({ builtin: {}, custom: [] }),
+        builtinSet: (patch) => ({ written: false, builtin: { ...patch } }),
+        customAdd: () => ({ id: "" }),
+        customUpdate: () => undefined,
+        customDelete: () => undefined,
+      },
+    });
+    gateways.push(gw);
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/status?token=${gw.token}`);
+    expect(resp.status).toBe(400);
+    expect(((await resp.json()) as { error: string }).error).toContain("status-boom");
+  });
+});
+
+// ---- 批3 追加：优雅关停不再等 SSE 长连接。close 实现=先 server.close()（停
+// 接入）再立即 server.closeAllConnections()（node≥18.2，typeof 特性检测）——
+// 否则开着 /events 页面时 SIGINT/SIGTERM 的 gateway.close().finally(exit)
+// 永不落定。本用例起真实回环 server → 建 SSE 连接 → close → 断言限时 resolve
+// 且客户端连接被断开。----
+describe("gateway 批3：close 断开 SSE 长连接", () => {
+  it("SSE 连接在册时 close 在限时内 resolve，且客户端连接被断开", async () => {
+    const gw = await start(new Feed(), await testInbox());
+    gateways.splice(gateways.indexOf(gw), 1); // 本用例自行 close，afterEach 不重复收口
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/events?token=${gw.token}`);
+    expect(resp.headers.get("content-type")).toContain("text/event-stream");
+    const reader = resp.body!.getReader();
+    const decoder = new TextDecoder();
+    // 读完 retry 行确认 SSE 通道已建立（服务端长连接在册）
+    const first = await reader.read();
+    expect(decoder.decode(first.value)).toContain("retry");
+
+    // close 必须落定（旧实现：SSE 挂着，close 回调永不触发 → 永不 resolve）
+    const closeOutcome = await Promise.race([
+      gw.close().then(() => "resolved" as const),
+      new Promise((r) => setTimeout(() => r("timeout"), 2000)),
+    ]);
+    expect(closeOutcome).toBe("resolved");
+
+    // SSE 客户端连接被服务端断开：EOF（FIN）或读错误（RST）皆算断开
+    const end = await Promise.race([
+      reader.read().then((r) => (r.done ? "eof" : "data")).catch(() => "reset"),
+      new Promise((r) => setTimeout(() => r("timeout"), 2000)),
+    ]);
+    expect(end === "eof" || end === "reset").toBe(true);
   });
 });

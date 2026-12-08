@@ -168,3 +168,56 @@ describe("toolEnabled 钩子（T-115 工具开关）", () => {
     expect((resultEvt?.data as { result: string }).result).toContain("已被用户禁用");
   });
 });
+
+// ---- 批3 追加：tool-call 事件先发后执行（T-114「工作流时间线全量可见」）。
+// 工具执行期间事件流不再静默——长 shell 命令在 /run-events 时间线上
+// 「正在执行什么」即时可见；成功路径每次调用恰 1 条 call + 1 条 result
+//（obs 统计按事件条数结算，时序变化不动计数——本用例锁定该口径）。----
+describe("tool-call 事件先发后执行（批3）", () => {
+  it("工具执行期间 tool-call 已全部可见且无 tool-result；完成后每调用恰 1 call + 1 result，call 先于 result", async () => {
+    const provider = new FakeProvider([
+      assistant(null, [
+        { id: "c1", type: "function", function: { name: "slow", arguments: '{"n":1}' } },
+        { id: "c2", type: "function", function: { name: "slow", arguments: '{"n":2}' } },
+      ]),
+      assistant("干完了"),
+    ]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let entered = 0;
+    const slowTool: Tool = {
+      spec: { name: "slow", description: "fake slow tool", parameters: { type: "object" } },
+      execute: async (argsText: string) => {
+        entered++;
+        await gate; // 卡住不放行——模拟 60s shell 执行中
+        return `done-${(JSON.parse(argsText) as { n: number }).n}`;
+      },
+    };
+    const events: RunEvent[] = [];
+    const loop = new AgentLoop(provider, [slowTool], { onEvent: (e) => events.push(e) });
+    const runPromise = loop.run([], "干活", "run-batch3");
+
+    // 等两个工具都已开跑（emit 同步先于 executeToolCalls 进入执行）
+    while (entered < 2) await new Promise((r) => setTimeout(r, 5));
+    // 工具执行中：tool-call 已全部发出（先发后执行），tool-result 一条没有
+    expect(events.filter((e) => e.type === "tool-call")).toHaveLength(2);
+    expect(events.some((e) => e.type === "tool-result")).toBe(false);
+
+    release();
+    await runPromise;
+    const calls = events.filter((e) => e.type === "tool-call");
+    const results = events.filter((e) => e.type === "tool-result");
+    expect(calls).toHaveLength(2); // 每次调用恰 1 条 call 事件
+    expect(results).toHaveLength(2); // 成功时每调用恰 1 条 result 事件
+    // 载荷字段与改法前一致：call={turn,name,arguments}、result={turn,name,result}
+    expect(calls[0].data).toEqual({ turn: 1, name: "slow", arguments: '{"n":1}' });
+    expect(calls[1].data).toEqual({ turn: 1, name: "slow", arguments: '{"n":2}' });
+    expect(results[0].data).toEqual({ turn: 1, name: "slow", result: "done-1" });
+    expect(results[1].data).toEqual({ turn: 1, name: "slow", result: "done-2" });
+    // 时间线顺序：首个 call 事件先于首个 result 事件
+    expect(events.findIndex((e) => e.type === "tool-call"))
+      .toBeLessThan(events.findIndex((e) => e.type === "tool-result"));
+  });
+});

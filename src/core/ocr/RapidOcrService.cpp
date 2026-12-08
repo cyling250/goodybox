@@ -116,6 +116,25 @@ RapidOcrService::OcrResponseLine RapidOcrService::parseResponseLine(const QByteA
     return result;
 }
 
+// ---- 空闲回收/引擎启动判定（抽纯，单测直测）----
+
+// m_idleTimer 到点处理器抽纯：本函数无副作用，调用方按返回值决定是否 kill。
+// 分支语义与原内联实现逐条一致：忙态（请求在途）不回收；引擎进程不存在
+//（从未启动/已回收）无事可做；空闲且进程存活 → kill 子进程
+bool RapidOcrService::shouldRecycleIdleEngine(bool busy, bool hasProcess)
+{
+    return !busy && hasProcess;
+}
+
+// startEngine 入口早退分支抽纯：已有实例在途（Starting → started 后发送命令；
+// Running → started 已发过，暖引擎命令由 onTempImageReady 直接补发）不重启；
+// 无进程对象或已 NotRunning（含崩溃退出后）需要启动——CrashExit 后下次请求
+// 经此分支自动重启
+bool RapidOcrService::shouldRestartEngine(bool hasProcess, QProcess::ProcessState state)
+{
+    return !(hasProcess && state != QProcess::NotRunning);
+}
+
 // ---- RapidOcrService ----
 
 RapidOcrService::RapidOcrService(QObject *parent)
@@ -142,7 +161,7 @@ RapidOcrService::RapidOcrService(QObject *parent)
     m_idleTimer->setInterval(kOcrIdleRecycleMs);
     connect(m_idleTimer, &QTimer::timeout, this, [this]
     {
-        if (m_busy || !m_process)
+        if (!shouldRecycleIdleEngine(m_busy, m_process != nullptr))
             return;
         m_process->kill();
     });
@@ -196,7 +215,8 @@ bool RapidOcrService::available() const
 
 void RapidOcrService::startEngine()
 {
-    if (m_process && m_process->state() != QProcess::NotRunning)
+    if (!shouldRestartEngine(m_process != nullptr,
+                             m_process ? m_process->state() : QProcess::NotRunning))
         return; // 已有实例在途：Starting → started 后发送命令；Running →
                 // started 已发过（暖引擎命令由 onTempImageReady 直接补发）
 

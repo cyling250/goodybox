@@ -11,6 +11,20 @@ import type { SkillSummary } from "../skills/loader.ts";
 const AGENTS_CAP_BYTES = 32 * 1024;
 const MEMORY_LINES = 200; // 官方预算：MEMORY.md 前 200 行自动注入（always-on 计划 §3.4）
 
+/**
+ * 按字节截断到 capBytes 内且不切出半个 UTF-8 字符（口径修正=对齐保存侧
+ * Buffer.byteLength：AGENTS.md 的「32KB」按 UTF-8 字节计——纯 CJK 档按
+ * UTF-16 码元数判定会放行约 3 倍字节进提示词）。未超限原样返回。
+ * admin/contextAdmin 读侧共用本助手，保证两处口径一致。
+ */
+export function truncateUtf8Bytes(text: string, capBytes: number): string {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= capBytes) return text;
+  let end = capBytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--; // 退到字符边界（续字节 10xxxxxx）
+  return buf.subarray(0, end).toString("utf8");
+}
+
 export const DEFAULT_PERSONA =
   "你是 GoodyBox 管家——一台 Windows 工具箱应用里的 always-on 个人智能体。" +
   "你被事件唤醒工作，一次只处理交给你的事；回复用简体中文，简洁、直接、只说有用的。" +
@@ -53,7 +67,8 @@ export async function buildSystemPrompt(ctx: PromptContext): Promise<string> {
   const agentsPath = path.join(ctx.home, "AGENTS.md");
   try {
     const raw = await read(agentsPath);
-    const text = raw.length > AGENTS_CAP_BYTES ? raw.slice(0, AGENTS_CAP_BYTES) + "\n…[已截断]" : raw;
+    const capped = truncateUtf8Bytes(raw, AGENTS_CAP_BYTES);
+    const text = capped === raw ? raw : capped + "\n…[已截断]";
     parts.push(`# 工作区指令（AGENTS.md）\n\n${text}`);
   } catch {
     // 无 AGENTS.md = 无追加指令

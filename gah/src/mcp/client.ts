@@ -21,7 +21,10 @@ export type McpServerState = "connected" | "failed" | "disabled";
  * 自定义 server 环境白名单（工单批3-4）：此前自定义 server 以
  * {...process.env, ...spec.env} 整体继承父环境，DEEPSEEK_API_KEY/GLM_API_KEY
  * 等机密会泄漏给任意第三方子进程——改为只放行子进程启动所需的最小集
- *（node/cmd 类子进程常见仅需 SystemRoot+PATH，存在才带），spec.env 覆盖合并。
+ *（存在才带），spec.env 覆盖合并。批2 追加七枚身份类标准路径键
+ *（USERPROFILE/HOMEDRIVE/HOMEPATH/LOCALAPPDATA/APPDATA/PROGRAMFILES/
+ * PROGRAMDATA）：npx/uvx 型 server 定位用户目录/包缓存必需，均非机密；
+ * 凭据类变量绝不放行。
  * parentEnv 可注入（测试矩阵用）；内置九模块不走此路（自家 exe，保持 SDK
  * 缺省安全继承不变）。
  */
@@ -33,6 +36,13 @@ const CUSTOM_ENV_WHITELIST = [
   "PATH",
   "PATHEXT",
   "COMSPEC",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOCALAPPDATA",
+  "APPDATA",
+  "PROGRAMFILES",
+  "PROGRAMDATA",
 ];
 
 export function buildCustomServerEnv(

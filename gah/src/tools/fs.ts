@@ -11,6 +11,7 @@ import type { Tool } from "../loop/loop.ts";
 import type { ToolSpec } from "../provider/types.ts";
 
 const READ_CAP_BYTES = 256 * 1024;
+const WRITE_CAP_BYTES = 2 * 1024 * 1024; // 写入上限：write_file 内容 / str_replace 目标文件
 const LIST_CAP_ENTRIES = 500;
 
 export class FenceError extends Error {
@@ -91,9 +92,13 @@ export function createFsTool(rootDir: string): Tool {
       }
       case "write_file": {
         const content = typeof args.content === "string" ? args.content : "";
+        const bytes = Buffer.byteLength(content, "utf8");
+        if (bytes > WRITE_CAP_BYTES) {
+          return `错误：写入超限（${bytes} 字节 > 上限 ${WRITE_CAP_BYTES} 字节）；请缩小写入范围或分多次小写入`;
+        }
         await fs.mkdir(path.dirname(abs), { recursive: true });
         await fs.writeFile(abs, content, "utf8");
-        return `已写入 ${Buffer.byteLength(content, "utf8")} 字节 → ${args.path}`;
+        return `已写入 ${bytes} 字节 → ${args.path}`;
       }
       case "list_dir": {
         let entries: Array<{ isDirectory: () => boolean; name: string }>;
@@ -112,6 +117,17 @@ export function createFsTool(rootDir: string): Tool {
         const oldStr = typeof args.old === "string" ? args.old : "";
         const newStr = typeof args.new === "string" ? args.new : "";
         if (!oldStr) return "错误：str_replace 需要 old（被替换串）";
+        // 目标文件超限先拒（防全文读内存失控，read_file 256KB cap 同思路）；
+        // stat 失败=文件不存在/不可读，错误形态与 readFile 分支一致
+        let size: number;
+        try {
+          size = (await fs.stat(abs)).size;
+        } catch {
+          return `错误：文件不存在或不可读：${args.path}`;
+        }
+        if (size > WRITE_CAP_BYTES) {
+          return `错误：文件超限（${size} 字节 > 上限 ${WRITE_CAP_BYTES} 字节），str_replace 拒绝；请先缩小文件`;
+        }
         let before: string;
         try {
           before = await fs.readFile(abs, "utf8");

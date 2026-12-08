@@ -206,8 +206,8 @@ MainWindow::MainWindow(QObject *parent)
         // 构建时间用于辨别安装的是哪一版包（多轮修复期间包名相同易混淆）
         box.setText(QStringLiteral("GoodyBox v" GOODYBOX_VERSION "\n\n"
                                    "Windows 全局实用小工具箱：区域截图 + OCR + 划词翻译 + 贴图\n"
-                                   "+ 活动监控 + 桌面日历/代办 + 收纳盒 + 全盘秒搜\n\n"
-                                   "快捷键：F1 截图 · F3 贴图 · Ctrl+T 划词翻译 · Ctrl+G 桌面端 · Ctrl+Q 全盘秒搜\n"
+                                   "+ 活动监控 + 桌面日历/代办 + 收纳盒 + 全盘秒搜 + GAH 智能体管家\n\n"
+                                   "快捷键：F1 截图 · F3 贴图 · Ctrl+T 划词翻译 · Ctrl+G 智能体网页 · Ctrl+Q 全盘秒搜\n"
                                    "OCR 引擎：RapidOCR（本地离线）\n"
                                    "翻译：OpenAI 兼容 / Anthropic 双协议大模型 API（可配置）\n\n"
                                    "构建时间：%1 %2")

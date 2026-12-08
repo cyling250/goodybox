@@ -176,9 +176,25 @@ void AgentInboxModule::enqueue(const QString &source, const QString &text)
     e.status = QStringLiteral("pending");
     e.nextAttemptMs = kDueImmediateMs;
     m_inbox.events.prepend(e);
-    // 收件表上限 200（内存与档双控，蓝图性能红线）
-    while (m_inbox.events.size() > 200)
-        m_inbox.events.removeLast();
+    // 收件表上限 200（内存与档双控，蓝图性能红线）：超限走 planEviction 决策
+    // 淘汰（批4，替代原 removeLast 静默丢尾）——终态 done/dead 最旧优先，仍
+    // 超限才淘汰最旧 pending；下标降序移除保序。有 pending（未投递的活事件）
+    // 被淘汰即气泡+日志留痕，绝不静默消失
+    const QVector<int> evict = planEviction(m_inbox.events, kInboxMaxEvents);
+    int droppedPending = 0;
+    for (int idx : evict) {
+        if (!isTerminalEventStatus(m_inbox.events.at(idx).status))
+            ++droppedPending;
+    }
+    for (int i = evict.size() - 1; i >= 0; --i)
+        m_inbox.events.removeAt(evict.at(i));
+    if (droppedPending > 0) {
+        qWarning("AgentInboxModule: 收件表超限淘汰 %d 条 pending 事件", droppedPending);
+        if (m_services && m_services->notify)
+            m_services->notify(QStringLiteral("GAH 管家"),
+                               QStringLiteral("收件队列溢出，已丢弃 %1 条待投递事件")
+                                   .arg(droppedPending));
+    }
     persistLocked();
 }
 

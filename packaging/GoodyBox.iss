@@ -3,7 +3,11 @@
 ; 编译：ISCC.exe packaging\GoodyBox.iss
 
 #define MyAppName "GoodyBox"
+; 版本单源 = CMakeLists.txt project()：发版时用 ISCC /DMyAppVersion=x.y.z 传入
+; CMake 里的同一版本号，此处 #define 仅为缺省兜底（未传 /D 时编译用）
+#ifndef MyAppVersion
 #define MyAppVersion "0.6.1"
+#endif
 ; 构建时间戳进文件名：修复期间版本号未变，同名包易新旧混淆
 #define BuildStamp GetDateTimeString("yyyymmdd_hhnn", "", "")
 #define MyAppPublisher "GoodyBox"
@@ -13,7 +17,6 @@
 ; T-074 M3 的 dsh 运行时联网下载步骤已随 v0.6.0 摘除：T-078 起对话主界面
 ; 切换为官方 DeepSeek Harness 桌面端，node/dsh npm 运行时退役；桌面端改由
 ; GoodyBox 应用内安装向导按需下载静默装（T-083），本安装器不联网
-#define WebView2BootstrapperUrl "https://go.microsoft.com/fwlink/?linkid=2124701"
 
 [Setup]
 ; AppId 沿用发版历史 GUID：同产品升级链连续（安装过旧版的机器原地升级）
@@ -46,9 +49,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; 排除单元测试程序与开发运行残留：GoodyBox.ini（含本机 API Key，严禁打包；
 ; 数据身份与品牌解耦，配置文件名不随品牌改名）、
 ; webview2-data/tempGoodyBox/crash（用户数据与转储）、*.pdb/*.exp/*.lib（符号
-; 与链接产物）、*.log/dbg_run.txt/t_out.txt（调试残留）、dsh_poc.exe（已退役）
+; 与链接产物）、*.log/dbg_run.txt/t_out.txt（调试残留）
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "goodybox_domain_tests.exe,GoodyBox.ini,webview2-data,tempGoodyBox,crash,*.pdb,*.exp,*.lib,*.log,dbg_run.txt,t_out.txt,dsh_poc.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "goodybox_domain_tests.exe,GoodyBox.ini,webview2-data,tempGoodyBox,crash,*.pdb,*.exp,*.lib,*.log,dbg_run.txt,t_out.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "GoodyBox.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -57,50 +60,3 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-
-
-; ============================================================
-; T-074 M3：安装过程联网装配 WebView2。官方 DeepSeek Harness 桌面端不在
-; 安装器编排：由 GoodyBox 应用内安装向导按需下载静默装（T-083）。
-; ============================================================
-[Code]
-
-procedure ExecPs(const FileName: String; var ResultCode: Integer);
-begin
-  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' +
-       ExpandConstant(FileName) + '"', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
-end;
-
-// WebView2 运行时检测（Win11 自带；Win10 早期版本缺失时装 Evergreen 引导器）
-procedure EnsureWebView2();
-var
-  PsFile, Script: String;
-  ResultCode: Integer;
-begin
-  if RegKeyExists(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') or
-     RegKeyExists(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') then
-    exit;
-  WizardForm.StatusLabel.Caption := '正在安装 WebView2 运行时（约 2MB）...';
-  WizardForm.ProgressGauge.Style := npbstMarquee;
-  try
-    PsFile := ExpandConstant('{tmp}\install_webview2.ps1');
-    Script :=
-      '$ErrorActionPreference = "Stop";' + #13#10 +
-      'Invoke-WebRequest -Uri "' + ExpandConstant('{#WebView2BootstrapperUrl}') + '" -OutFile "' +
-      ExpandConstant('{tmp}\webview2setup.exe') + '";' + #13#10 +
-      'Start-Process -FilePath "' + ExpandConstant('{tmp}\webview2setup.exe') + '" -ArgumentList "/silent /install" -Wait;';
-    SaveStringToFile(ExpandConstant(PsFile), Script, False);
-    ExecPs(PsFile, ResultCode);
-  except
-    // WebView2 缺失不阻断（Win11 自带；失败机器首启 dsh 状态页会提示）
-  end;
-  WizardForm.ProgressGauge.Style := npbstNormal;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssInstall then
-  begin
-    EnsureWebView2();
-  end;
-end;

@@ -16,7 +16,7 @@ import { safeName } from "../gateway/server.ts";
 import type { JsonlSession } from "../session/store.ts";
 import type { SkillSummary } from "../skills/loader.ts";
 import { loadSkills } from "../skills/loader.ts";
-import { DEFAULT_PERSONA } from "../prompt/prompt.ts";
+import { DEFAULT_PERSONA, truncateUtf8Bytes } from "../prompt/prompt.ts";
 
 /** 最近一轮真实用量（运行时面板 T-114；main 闭包成员，经 getter 注入） */
 export interface RuntimeUsage {
@@ -70,7 +70,10 @@ export function createContextAdmin(deps: ContextAdminDeps): {
   const readAgentsMd = (): string => {
     try {
       const raw = readFileSync(path.join(home, "AGENTS.md"), "utf8");
-      return raw.length > AGENTS_CAP_BYTES ? raw.slice(0, AGENTS_CAP_BYTES) + "\n…[已截断]" : raw;
+      // 截断口径=保存侧：按 UTF-8 字节（Buffer.byteLength）判定并切片，
+      // 不切出半个字符（truncateUtf8Bytes；纯 CJK 档按码元数会放行 ~3 倍字节）
+      const capped = truncateUtf8Bytes(raw, AGENTS_CAP_BYTES);
+      return capped === raw ? raw : capped + "\n…[已截断]";
     } catch {
       return ""; // 无 AGENTS.md = 无个性化指令
     }
@@ -110,8 +113,11 @@ export function createContextAdmin(deps: ContextAdminDeps): {
       const messages = session.messages();
       if (!Number.isInteger(index) || index < 0 || index >= messages.length) return { deleted: false };
       messages.splice(index, 1);
-      // 复用压缩基线机制落账（追加式审计；tool 配对由 loop 装配净化兜底）
-      void session.appendCompacted(messages);
+      // 复用压缩基线机制落账（追加式审计；tool 配对由 loop 装配净化兜底）；
+      // 磁盘异常只留痕不外逸——无 catch 的 reject 会成 unhandled rejection 崩进程
+      session.appendCompacted(messages).catch((err) =>
+        console.error(`gah context: 删除消息落账失败：${String(err)}`),
+      );
       return { deleted: true };
     }
     const name = safeName(key);
@@ -128,7 +134,10 @@ export function createContextAdmin(deps: ContextAdminDeps): {
   const contextInject = (text: string): { injected: boolean } => {
     const trimmed = text.trim();
     if (!trimmed || Buffer.byteLength(trimmed, "utf8") > 64 * 1024) return { injected: false };
-    void session.appendMessage({ role: "user", content: trimmed });
+    // 同上：落账失败留痕，不崩进程（响应行为不变）
+    session.appendMessage({ role: "user", content: trimmed }).catch((err) =>
+      console.error(`gah context: 注入消息落账失败：${String(err)}`),
+    );
     return { injected: true };
   };
   const skillContent = (name: string): { content: string } => {

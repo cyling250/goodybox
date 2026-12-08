@@ -119,6 +119,15 @@ public:
     // onReadyRead，按 handled/ok/boxes/note 走原路径，逐分支等价
     static OcrResponseLine parseResponseLine(const QByteArray &line);
 
+    // 空闲回收判定（m_idleTimer 到点处理器抽纯，单测直测）：忙态或引擎进程
+    // 不存在时不回收；到点计时由 QTimer 承担，本函数只裁决到点该不该 kill
+    static bool shouldRecycleIdleEngine(bool busy, bool hasProcess);
+
+    // 引擎启动判定（startEngine 入口早退分支抽纯，单测直测）：已有实例在途
+    //（Starting/Running）不重启；无进程对象或已 NotRunning（含崩溃退出后）
+    // 需要启动——崩溃退出后下次请求经此分支自动重启
+    static bool shouldRestartEngine(bool hasProcess, QProcess::ProcessState state);
+
 signals:
     void ocrBoxesFinished(bool ok, const QVector<OcrBox> &boxes, const QString &error);
 

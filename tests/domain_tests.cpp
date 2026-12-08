@@ -37,6 +37,7 @@
 #include "core/hotkey/HotKeyNames.h"
 #include "core/monitor/ActivityStore.h"
 #include "core/monitor/ClipboardCodec.h"
+#include "core/monitor/ClipboardListener.h" // 批1：防抖分发/回包补拍决策纯函数直测
 #include "core/monitor/ImeCommitDetector.h"
 #include "core/monitor/InputActivityMonitor.h"
 #include "core/monitor/OwnWriteGuard.h"
@@ -48,7 +49,10 @@
 #include "core/settings/Settings.h"
 #include "core/update/UpdateChecker.h"
 #include "core/update/DshDesktopSetupService.h"
+#include "core/update/UpdateDownloader.h" // 批1：下载收尾判定纯函数直测
 #include "app/CaptureHistoryJob.h"
+#include "app/modules/AgentInboxModule.h" // 批4：收件表超限淘汰序纯函数直测
+#include "app/modules/GahModule.h"        // 批4：DSH 清场一次性判定纯函数直测
 #include "core/translation/Languages.h"
 #include "core/translation/Translator.h"
 #include "core/translation/SelectionTranslator.h" // 批 R3-3：decidePoll 纯函数直测
@@ -75,6 +79,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkReply> // 批1：UpdateDownloader 错误码枚举用例
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -4533,6 +4538,203 @@ private slots:
         const QDateTime five(QDate(2026, 12, 2), QTime(5, 0));
         QVERIFY(dueScheduledTasks(six.toMSecsSinceEpoch(), {}, true, ev2).monthly);
         QVERIFY(!dueScheduledTasks(five.toMSecsSinceEpoch(), {}, true, ev2).monthly);
+    }
+
+    // ---- 批1 测试保护网：四处抽纯决策直测（OCR 空闲回收/剪贴板防抖/下载收尾） ----
+
+    // ---- T1 OCR 空闲回收判定（RapidOcrService::shouldRecycleIdleEngine） ----
+    void ocr_idle_recycle_decision()
+    {
+        using R = goodybox::RapidOcrService;
+        // 忙态（请求在途）：到点不回收——CrashExit 处理器靠 m_busy=false
+        // 区分误报，busy 门卫必须保住
+        QVERIFY(!R::shouldRecycleIdleEngine(true, true));
+        // 引擎进程不存在（从未启动/已回收过）：无事可做
+        QVERIFY(!R::shouldRecycleIdleEngine(false, false));
+        QVERIFY(!R::shouldRecycleIdleEngine(true, false));
+        // 空闲且进程存活（3 分钟到点）：kill 子进程省内存
+        QVERIFY(R::shouldRecycleIdleEngine(false, true));
+    }
+
+    // ---- T1 引擎启动判定（RapidOcrService::shouldRestartEngine）：在途不重启 ----
+    void ocr_engine_restart_decision()
+    {
+        using R = goodybox::RapidOcrService;
+        // 已有实例在途：Starting/Running 不重启（Starting → started 后发送
+        // 命令；Running → 暖引擎命令由 onTempImageReady 补发）
+        QVERIFY(!R::shouldRestartEngine(true, QProcess::Starting));
+        QVERIFY(!R::shouldRestartEngine(true, QProcess::Running));
+        // 无进程对象（首次请求）：冷启动
+        QVERIFY(R::shouldRestartEngine(false, QProcess::NotRunning));
+        QVERIFY(R::shouldRestartEngine(false, QProcess::Starting));
+        QVERIFY(R::shouldRestartEngine(false, QProcess::Running));
+    }
+
+    // ---- T1 崩溃态应重启（NotRunning 复用对象冷启动；空闲回收 kill 同出口） ----
+    void ocr_engine_restart_after_crash()
+    {
+        using R = goodybox::RapidOcrService;
+        // 崩溃退出后：进程对象仍在但状态 NotRunning——下次请求经此分支
+        // 自动重启
+        QVERIFY(R::shouldRestartEngine(true, QProcess::NotRunning));
+        // 空闲回收 kill 后走同一出口：回收与崩溃共用「NotRunning → 重启」
+        QVERIFY(R::shouldRecycleIdleEngine(false, true)); // 到点 kill
+        QVERIFY(R::shouldRestartEngine(true, QProcess::NotRunning)); // 之后请求重启
+    }
+
+    // ---- T2 防抖到点分发决策（ClipboardListener::planDebounceDispatch） ----
+    void clip_debounce_dispatch_decision()
+    {
+        using CD = goodybox::ClipboardListener;
+        // busy 门卫：提取在途时到点不取 seq（防堆积，提取完成后回包侧补拍）
+        const auto busy = CD::planDebounceDispatch(true, 42);
+        QVERIFY(!busy.dispatch);
+        // 无挂起更新（上一次提取已覆盖本次）：无事可做
+        const auto none = CD::planDebounceDispatch(false, 0);
+        QVERIFY(!none.dispatch);
+        // 到点取走最近一次更新的 seq
+        const auto take = CD::planDebounceDispatch(false, 42);
+        QVERIFY(take.dispatch);
+        QCOMPARE(take.seq, qint64(42));
+    }
+
+    // ---- T2 提取回包丢弃决策（planExtractionCompletion：监控已停整条丢弃） ----
+    void clip_extraction_completion_drop()
+    {
+        using CD = goodybox::ClipboardListener;
+        // T-047-FIX(P3-2) 口径：监控已关 → 在途载荷整条丢弃，不落任何一行，
+        // 也不补拍（不管挂起 seq 是否残留）
+        const auto stopped = CD::planExtractionCompletion(true, 7);
+        QVERIFY(stopped.drop);
+        QVERIFY(!stopped.followUp);
+        const auto stoppedNone = CD::planExtractionCompletion(true, 0);
+        QVERIFY(stoppedNone.drop);
+        QVERIFY(!stoppedNone.followUp);
+    }
+
+    // ---- T2 busy 门卫期间新 seq 排队（回包侧补一拍 50ms 防抖判定） ----
+    void clip_extraction_completion_followup()
+    {
+        using CD = goodybox::ClipboardListener;
+        // 提取完成、期间无新更新：处理载荷，不补拍
+        const auto quiet = CD::planExtractionCompletion(false, 0);
+        QVERIFY(!quiet.drop);
+        QVERIFY(!quiet.followUp);
+        // busy 门卫期间新 seq 排队口径：noteUpdate 只覆写 pendingSeq 留最新值，
+        // 回包侧发现挂起 seq 时补一拍
+        const auto queued = CD::planExtractionCompletion(false, 9);
+        QVERIFY(!queued.drop);
+        QVERIFY(queued.followUp);
+    }
+
+    // ---- T4 网络错误→用户文案映射（UpdateDownloader::downloadFailureMessage） ----
+    void update_download_failure_message()
+    {
+        using UD = goodybox::UpdateDownloader;
+        // NoError：无失败文案（调用方按原 NoError 门卫不会进入失败分支）
+        QVERIFY(UD::downloadFailureMessage(QNetworkReply::NoError, QString()).isEmpty());
+        // 其余错误码统一「下载失败：<errorString>」透传
+        QCOMPARE(UD::downloadFailureMessage(QNetworkReply::ConnectionRefusedError,
+                                            QStringLiteral("Connection refused")),
+                 QStringLiteral("下载失败：Connection refused"));
+        QCOMPARE(UD::downloadFailureMessage(QNetworkReply::HostNotFoundError,
+                                            QStringLiteral("Host not found")),
+                 QStringLiteral("下载失败：Host not found"));
+        QCOMPARE(UD::downloadFailureMessage(QNetworkReply::OperationCanceledError,
+                                            QStringLiteral("operation canceled")),
+                 QStringLiteral("下载失败：operation canceled"));
+    }
+
+    // ---- T4 残包判定（UpdateDownloader::isIncompleteInstaller：<5MB 拒装） ----
+    void update_incomplete_installer_verdict()
+    {
+        using UD = goodybox::UpdateDownloader;
+        // 残包拒装（临时文件整包删除、下次下载全量重来——本下载器无断点续传）
+        QVERIFY(UD::isIncompleteInstaller(0));
+        QVERIFY(UD::isIncompleteInstaller(5 * 1024 * 1024 - 1)); // 阈值差一字节：拒
+        QVERIFY(!UD::isIncompleteInstaller(5 * 1024 * 1024)); // 恰达阈值：放行
+        QVERIFY(!UD::isIncompleteInstaller(60 * 1024 * 1024)); // 正常安装包体量
+    }
+
+    // ---- T4 收尾分支先后（网络错误分支先行，残包分支其后；调用点同序） ----
+    void update_download_finish_decision_order()
+    {
+        using goodybox::UpdateDownloader;
+        // 分支一命中（网络错误）：文案已定，残包判定不参与收尾
+        QVERIFY(!UpdateDownloader::downloadFailureMessage(
+            QNetworkReply::TimeoutError, QStringLiteral("timeout")).isEmpty());
+        // 无网络错误时才轮到分支二（残包）
+        QVERIFY(UpdateDownloader::isIncompleteInstaller(1024));
+        QVERIFY(!UpdateDownloader::isIncompleteInstaller(50 * 1024 * 1024));
+    }
+
+    // ---- 批4 测试保护网：收件表超限淘汰序（planEviction 纯函数直测） ----
+
+    // E1 全 pending 超限：淘汰最旧（末下标）恰好一条，其余原序保留
+    void agent_inbox_eviction_all_pending_oldest()
+    {
+        using goodybox::planEviction;
+        // 按收件表现序构造（enqueue prepend：下标 0 最新、越大越旧）
+        QVector<goodybox::agentharness::AgentEvent> events;
+        for (int i = 0; i < 201; ++i) {
+            goodybox::agentharness::AgentEvent e;
+            e.status = QStringLiteral("pending");
+            e.createdAtMs = 1000 + i;
+            events.prepend(e); // prepend 后下标 200 = createdAt 1000（最旧）
+        }
+        const QVector<int> evict = planEviction(events, goodybox::kInboxMaxEvents);
+        QCOMPARE(evict.size(), 1);
+        QCOMPARE(evict.front(), 200); // 淘汰最旧一条
+        QCOMPARE(events.at(evict.front()).createdAtMs, qint64(1000));
+    }
+
+    // E2 终态先于活事件：done/dead 无论下标新旧一律先进淘汰名单，名额有
+    // 富余才轮到最旧 pending
+    void agent_inbox_eviction_terminal_first()
+    {
+        using goodybox::planEviction;
+        QVector<goodybox::agentharness::AgentEvent> events;
+        for (int i = 0; i < 205; ++i) { // 下标 0 最新（createdAtMs 递减）
+            goodybox::agentharness::AgentEvent e;
+            e.status = QStringLiteral("pending");
+            e.createdAtMs = 10000 - i;
+            events.append(e);
+        }
+        events[150].status = QStringLiteral("done"); // 较旧终态
+        events[60].status = QStringLiteral("dead");  // 较新终态
+        const QVector<int> evict = planEviction(events, goodybox::kInboxMaxEvents);
+        QCOMPARE(evict.size(), 5); // 超 5 条
+        QVERIFY(evict.contains(150)); // 终态全在列（即便比多数 pending 新）
+        QVERIFY(evict.contains(60));
+        QVERIFY(evict.contains(204)); // 剩余名额给最旧 pending
+        QVERIFY(evict.contains(203));
+        QVERIFY(evict.contains(202));
+        for (int i = 1; i < evict.size(); ++i) // 升序输出约定（调用方降序移除）
+            QVERIFY(evict.at(i - 1) < evict.at(i));
+    }
+
+    // E3 恰 200 不淘汰（上界边界；含终态混布同样不淘汰）
+    void agent_inbox_eviction_at_limit_boundary()
+    {
+        using goodybox::planEviction;
+        QVector<goodybox::agentharness::AgentEvent> events;
+        for (int i = 0; i < goodybox::kInboxMaxEvents; ++i) {
+            goodybox::agentharness::AgentEvent e;
+            e.status = QStringLiteral("pending");
+            events.append(e);
+        }
+        QVERIFY(planEviction(events, goodybox::kInboxMaxEvents).isEmpty());
+        events.last().status = QStringLiteral("done");
+        QVERIFY(planEviction(events, goodybox::kInboxMaxEvents).isEmpty());
+    }
+
+    // ---- 批4：DSH 清场一次性判定（GahModule::dshSweepNeeded 纯函数直测） ----
+    void gah_dsh_sweep_one_shot_decision()
+    {
+        // 完成标记缺失 → 执行扫描；标记已在 → 跳过（清场目标 @deepseek-ai
+        // 已绝迹，清完一次即永久免扫；标记写入失败不阻断，下次启动重扫）
+        QVERIFY(goodybox::dshSweepNeeded(false));
+        QVERIFY(!goodybox::dshSweepNeeded(true));
     }
 };
 

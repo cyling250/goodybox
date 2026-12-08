@@ -79,13 +79,29 @@ static LRESULT CALLBACK MsgWndProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK DefViewProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 static LRESULT CALLBACK ListViewProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 
-// 追加一行到 %TEMP%\GoodyBoxCalendarHook.log（诊断用，失败静默）
+// 日志上限（批4）：诊断日志无轮转，超限先截断一次再追加，防 %TEMP% 永久膨胀
+static const unsigned long long kHookLogMaxBytes = 1024 * 1024;
+
+// 追加一行到 %TEMP%\GoodyBoxCalendarHook.log（诊断用，失败静默）；写入前查
+// 尺寸，超 kHookLogMaxBytes 先截断一次（CREATE_ALWAYS 重建空档）再追加
 static void Log(const wchar_t* fmt, ...)
 {
     wchar_t path[MAX_PATH];
     DWORD n = GetTempPathW(MAX_PATH, path);
     if (n == 0 || n + 40 >= MAX_PATH) return;
     lstrcatW(path, L"GoodyBoxCalendarHook.log");
+    WIN32_FILE_ATTRIBUTE_DATA attr;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &attr)) {
+        const unsigned long long size =
+            ((unsigned long long)attr.nFileSizeHigh << 32) | attr.nFileSizeLow;
+        if (size > kHookLogMaxBytes) {
+            HANDLE t = CreateFileW(path, GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (t != INVALID_HANDLE_VALUE)
+                CloseHandle(t);
+        }
+    }
     HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return;

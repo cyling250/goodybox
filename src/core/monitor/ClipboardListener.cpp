@@ -181,6 +181,38 @@ ClipboardCodec::ClipboardPayload readClipboardPayload()
 
 } // namespace
 
+// ---- 防抖分发/提取回包决策（抽纯，单测直测）----
+
+// onDebounce 入口抽纯：本函数无副作用，调用方按 dispatch 取走 seq 再落
+// m_pendingSeq=0 / m_extracting=true。分支语义与原内联实现逐条一致：
+// 提取在途（busy 门卫，防堆积）或无挂起更新时不动，否则投递 pendingSeq
+ClipboardListener::DebounceDispatch
+ClipboardListener::planDebounceDispatch(bool extracting, qint64 pendingSeq)
+{
+    DebounceDispatch d;
+    if (extracting || pendingSeq == 0)
+        return d; // busy 门卫 / 上一次提取已覆盖本次：无事可做
+    d.dispatch = true;
+    d.seq = pendingSeq;
+    return d;
+}
+
+// onDebounce 回包 lambda 抽纯：drop/followUp 裁决与原内联实现逐条一致——
+// 监控已停在途载荷整条丢弃；处理载荷后提取期间又有更新（提取期间
+// noteUpdate 只覆写 m_pendingSeq 留最新值）补一拍 50ms 防抖
+ClipboardListener::ExtractionCompletion
+ClipboardListener::planExtractionCompletion(bool stopped, qint64 pendingSeq)
+{
+    ExtractionCompletion c;
+    if (stopped)
+    {
+        c.drop = true; // 监控已关：不再落任何一行
+        return c;
+    }
+    c.followUp = pendingSeq != 0; // 提取期间又有更新：补一拍
+    return c;
+}
+
 // 防抖定时器随本对象；store 指针由模块保证先建后用
 ClipboardListener::ClipboardListener(ActivityStore *store, QObject *parent)
     : QObject(parent)
@@ -286,13 +318,13 @@ void ClipboardListener::stop()
 // m_pendingSeq==0 说明上一次提取已覆盖本次，无事可做
 void ClipboardListener::onDebounce()
 {
-    if (m_extracting || m_pendingSeq == 0)
+    const DebounceDispatch d = planDebounceDispatch(m_extracting, m_pendingSeq);
+    if (!d.dispatch)
         return;
-    const qint64 seq = m_pendingSeq;
     m_pendingSeq = 0;
     m_extracting = true; // busy 门卫：提取在途时新触发丢弃（防堆积）
     const QPointer<ClipboardListener> self(this);
-    QThreadPool::globalInstance()->start([self, seq] {
+    QThreadPool::globalInstance()->start([self, seq = d.seq] {
         const ClipboardCodec::ClipboardPayload p = readClipboardPayload();
         // 注（T-062 B-4 登记）：下方 if(!self) 与 invokeMethod 解引用之间存在
         // 极窄竞争窗口（销毁恰撞回包投递），代码库已接受同款模式
@@ -306,11 +338,14 @@ void ClipboardListener::onDebounce()
                     return;
                 self->m_extracting = false;
                 // T-047-FIX(P3-2)：监控已关 → 在途载荷整条丢弃（GUI 线程
-                // 判定，无跨线程读取）
-                if (self->m_stopped)
+                // 判定，无跨线程读取）；补拍判定抽纯（planExtractionCompletion
+                // 单测直测），drop/followUp 与原内联实现逐分支等价
+                const ExtractionCompletion completion =
+                    planExtractionCompletion(self->m_stopped, self->m_pendingSeq);
+                if (completion.drop)
                     return;
                 self->handlePayload(p, seq);
-                if (self->m_pendingSeq != 0)
+                if (completion.followUp)
                     self->m_debounce->start(50); // 提取期间又有更新：补一拍
             },
             Qt::QueuedConnection);

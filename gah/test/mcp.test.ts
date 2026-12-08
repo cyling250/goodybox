@@ -138,9 +138,9 @@ describe("McpHub（假 echo/fail server）", () => {
   }, 20000);
 });
 
-// ---- 自定义 server 环境白名单（工单批3-4）：父环境机密不外泄 ----
+// ---- 自定义 server 环境白名单（工单批3-4；批2 追加七枚身份键）：父环境机密不外泄 ----
 describe("buildCustomServerEnv 白名单矩阵", () => {
-  /** 模拟父环境：含两家机密 + 白名单全集 + 大小写混排 */
+  /** 模拟父环境：含三家机密 + 白名单全集（含批2 身份键） + 大小写混排 */
   const parent = {
     DEEPSEEK_API_KEY: "sk-deepseek-secret",
     GLM_API_KEY: "glm-secret",
@@ -152,6 +152,13 @@ describe("buildCustomServerEnv 白名单矩阵", () => {
     TMP: "C:\\Users\\u\\AppData\\Local\\Temp",
     PATHEXT: ".COM;.EXE",
     COMSPEC: "C:\\Windows\\system32\\cmd.exe",
+    USERPROFILE: "C:\\Users\\u",
+    HOMEDRIVE: "C:",
+    HOMEPATH: "\\Users\\u",
+    LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local",
+    APPDATA: "C:\\Users\\u\\AppData\\Roaming",
+    PROGRAMFILES: "C:\\Program Files",
+    PROGRAMDATA: "C:\\ProgramData",
   };
 
   it("父环境含 API_KEY 机密 → 结果不含任何 *API_KEY 键", () => {
@@ -159,7 +166,7 @@ describe("buildCustomServerEnv 白名单矩阵", () => {
     for (const key of Object.keys(env)) {
       expect(key.toUpperCase().includes("API_KEY"), `${key} 不应外泄`).toBe(false);
     }
-    expect(Object.keys(env)).toHaveLength(7); // 恰好白名单全集
+    expect(Object.keys(env)).toHaveLength(14); // 恰好白名单全集（七系统键 + 批2 七身份键）
   });
 
   it("白名单键透传（值原样）；白名单外父键不带", () => {
@@ -168,6 +175,20 @@ describe("buildCustomServerEnv 白名单矩阵", () => {
     expect(env.SystemRoot).toBe("C:\\WINDOWS");
     expect(env.COMSPEC).toBe("C:\\Windows\\system32\\cmd.exe");
     expect(env.TEMP).toBe("C:\\Users\\u\\AppData\\Local\\Temp");
+  });
+
+  it("批2 追加七枚身份键放行（值原样）；机密类变量仍拒", () => {
+    const env = buildCustomServerEnv({ env: { OPENAI_API_KEY: "sk-leak-attempt" } }, parent);
+    expect(env.USERPROFILE).toBe("C:\\Users\\u");
+    expect(env.HOMEDRIVE).toBe("C:");
+    expect(env.HOMEPATH).toBe("\\Users\\u");
+    expect(env.LOCALAPPDATA).toBe("C:\\Users\\u\\AppData\\Local");
+    expect(env.APPDATA).toBe("C:\\Users\\u\\AppData\\Roaming");
+    expect(env.PROGRAMFILES).toBe("C:\\Program Files");
+    expect(env.PROGRAMDATA).toBe("C:\\ProgramData");
+    // 机密类绝不放行：白名单外父键不带（凭据只许走 spec.env 私有通道，此处仅证父环境隔离）
+    expect(buildCustomServerEnv({}, { ...parent, OPENAI_API_KEY: "sk-openai-secret" }).OPENAI_API_KEY).toBeUndefined();
+    expect(env.OPENAI_API_KEY).toBe("sk-leak-attempt"); // spec.env 覆盖合并语义不变
   });
 
   it("spec.env 覆盖合并（可加新键、可覆盖白名单键）", () => {
@@ -184,8 +205,8 @@ describe("buildCustomServerEnv 白名单矩阵", () => {
   });
 
   it("spec.env 为空/缺省时仍返回白名单集（不再整体继承父环境）", () => {
-    expect(Object.keys(buildCustomServerEnv({}, parent))).toHaveLength(7);
-    expect(Object.keys(buildCustomServerEnv({ env: undefined }, parent))).toHaveLength(7);
+    expect(Object.keys(buildCustomServerEnv({}, parent))).toHaveLength(14);
+    expect(Object.keys(buildCustomServerEnv({ env: undefined }, parent))).toHaveLength(14);
   });
 });
 

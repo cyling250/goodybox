@@ -82,6 +82,53 @@ bool pidIsNode(qint64 pid)
 #endif
 }
 
+// 孤儿收口命令行核验（批4，第三道闸；只服务 pidfile 读出的陈旧 pid 的收口
+// 决策——自家刚拉起的子进程管理路径（看门狗补拉/正常退出链）不走此处）：
+// 映像名是 node.exe 仍不够——pid 重用窗口内可能恰是别的 node.exe（开发机上
+// ZCode 本身就可能是 node），taskkill /T /F 是整树强杀。Get-CimInstance 取
+// CommandLine（QProcess 启动，5s 超时预算；DSH 清场 PowerShell 先例同风格），
+// 命中本机 GAH 源根的 src/main.ts 指纹才认自家——GAH 家路径走 GAH_HOME 环境
+// 变量不在命令行里，源根+入口脚本才是命令行唯一稳定指纹。查询失败/超时/
+// 空值一律 false 跳过不杀并留痕（保守口径：宁可不收，不误杀）
+bool pidCommandLineIsGah(qint64 pid, const QString &gahRoot)
+{
+#ifdef Q_OS_WIN
+    if (gahRoot.isEmpty())
+        return false;
+    QProcess proc;
+    proc.start(QStringLiteral("powershell.exe"),
+               {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                QStringLiteral("Get-CimInstance Win32_Process "
+                               "-Filter 'ProcessId=%1' | Select-Object "
+                               "-ExpandProperty CommandLine").arg(pid)});
+    if (!proc.waitForFinished(5000)) {
+        if (proc.state() == QProcess::Running) { // 5s 预算内未回：杀查询进程兜底
+            proc.kill();
+            proc.waitForFinished(1000);
+        }
+        return false;
+    }
+    if (proc.exitCode() != 0)
+        return false;
+    // 输出按系统码页解码（指纹路径 ASCII，编码无关判定）；斜杠统一——GAH
+    // 拉起参数恒为正斜杠，历史孤儿命令行同源构造
+    const QString cmdline =
+        QString::fromLocal8Bit(proc.readAllStandardOutput())
+            .replace(QLatin1Char('\\'), QLatin1Char('/'))
+            .trimmed();
+    if (cmdline.isEmpty())
+        return false;
+    const QString marker =
+        QString(gahRoot).replace(QLatin1Char('\\'), QLatin1Char('/'))
+        + QStringLiteral("/src/main.ts");
+    return cmdline.contains(marker, Qt::CaseInsensitive);
+#else
+    Q_UNUSED(pid);
+    Q_UNUSED(gahRoot);
+    return false;
+#endif
+}
+
 // sidecar stdout 里的网关地址行（src/main.ts：gah gateway: http://127.0.0.1:
 // <port>/?token=<token>）；token 每次启动随机，裸路径 401，必须整串捕获
 const QRegularExpression kGatewayUrlRegex(
@@ -133,16 +180,33 @@ void GahModule::init(AppServices &services)
 {
     m_services = &services;
 
-    // DSH 退役清场（T-108 M3，一次性后台分离执行）：上一代遗留的 tools/dsh
-    // web sidecar 收口（@deepseek-ai 标记认亲——我们的 GAH node 无此标记不
-    // 误伤）。幂等，每次启动扫一遍把退役进程清干净
-    QTimer::singleShot(5000, this, [] {
-        QProcess::startDetached(QStringLiteral("powershell.exe"),
-            {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
-             QStringLiteral("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
-                            "Where-Object { $_.CommandLine -like '*@deepseek-ai*' } | "
-                            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")});
-    });
+    // DSH 退役清场（T-108 M3，一次性后台执行）：上一代遗留的 tools/dsh web
+    // sidecar 收口（@deepseek-ai 标记认亲——我们的 GAH node 无此标记不误伤）。
+    // 清场目标已绝迹（批4）：首轮扫描进程确认成功结束后写一次性完成标记
+    //（dataRoot/dsh-sweep-done），此后启动见标记即跳过；扫描未确认成功或
+    // 标记写入失败不写/不阻断（仅 qWarning，下次启动自然重扫）
+    const QString dshSweepDoneMarker =
+        Paths::dataRoot() + QStringLiteral("/dsh-sweep-done");
+    if (dshSweepNeeded(QFileInfo::exists(dshSweepDoneMarker))) {
+        QTimer::singleShot(5000, this, [this, dshSweepDoneMarker] {
+            auto *sweep = new QProcess(this);
+            connect(sweep, &QProcess::finished, this,
+                    [sweep, dshSweepDoneMarker](int code, QProcess::ExitStatus st) {
+                sweep->deleteLater();
+                if (st != QProcess::NormalExit || code != 0)
+                    return; // 未确认成功：不写标记，下次启动重扫（保守口径）
+                QDir().mkpath(Paths::dataRoot());
+                QSaveFile f(dshSweepDoneMarker);
+                if (!f.open(QIODevice::WriteOnly) || !f.commit())
+                    qWarning("GahModule: DSH 清场完成标记写入失败——下次启动重扫");
+            });
+            sweep->start(QStringLiteral("powershell.exe"),
+                {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                 QStringLiteral("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
+                                "Where-Object { $_.CommandLine -like '*@deepseek-ai*' } | "
+                                "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")});
+        });
+    }
 
     // Ctrl+G 唤起智能体网页（T-087 热键保留，T-108 M3 语义切 GAH；键位沿用 dsh
     // 配置键与注册名，快捷键设置卡 rebind 兼容不变）
@@ -394,11 +458,16 @@ void GahModule::ensureGah()
             f.close();
             if (ok && pid > 0 && pid != QCoreApplication::applicationPid()
                 && pidAlive(pid)) {
-                // 杀前验映像名（批4）：pid 重用窗口内 pidfile 可能指向无关
-                // 进程，taskkill /T /F 是整树强杀，宁可不收不可误杀
+                // 杀前双核验（批4）：pid 重用窗口内 pidfile 可能指向无关进程，
+                // taskkill /T /F 是整树强杀，宁可不收不可误杀——第一道验映像
+                // 名 node.exe，第二道验命令行指纹（本机 GAH 源根 src/main.ts）
                 if (!pidIsNode(pid)) {
                     qWarning("GahModule: pidfile pid %lld 已退出或映像名非 "
                              "node.exe（疑 pid 重用），跳过孤儿收口",
+                             pid);
+                } else if (!pidCommandLineIsGah(pid, root)) {
+                    qWarning("GahModule: pidfile pid %lld 命令行非本机 GAH 源根"
+                             "（node.exe 重用/查询失败），跳过孤儿收口",
                              pid);
                 } else {
                     qInfo("GahModule: 收掉孤儿 GAH（pid %lld），下拍重建", pid);

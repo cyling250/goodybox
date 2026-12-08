@@ -14,8 +14,7 @@
 namespace goodybox {
 
 namespace {
-constexpr int kTimeoutMs = 600000;    // 安装包 ~60MB，10 分钟上限
-constexpr qint64 kMinInstallerBytes = 5 * 1024 * 1024; // <5MB 视为残包拒装
+constexpr int kTimeoutMs = 600000; // 安装包 ~60MB，10 分钟上限
 } // namespace
 
 bool UpdateDownloader::canAutoInstall()
@@ -24,6 +23,26 @@ bool UpdateDownloader::canAutoInstall()
     // 自更新会直接覆盖源码树构建产物，必须门控
     return QFileInfo::exists(QCoreApplication::applicationDirPath()
                              + QStringLiteral("/unins000.exe"));
+}
+
+// ---- 下载收尾判定（抽纯，单测直测）----
+
+// finished 处理器网络错误分支抽纯：本函数无副作用，调用方按原 NoError 门卫
+// 进入本分支后取文案。映射与原内联实现逐条一致：NoError 无文案；其余错误码
+// 统一「下载失败：<errorString>」
+QString UpdateDownloader::downloadFailureMessage(int errorCode, const QString &errorString)
+{
+    if (errorCode == QNetworkReply::NoError)
+        return QString();
+    return QStringLiteral("下载失败：%1").arg(errorString);
+}
+
+// finished 处理器残包分支抽纯：<5MB 视为残包拒装。阈值即原 kMinInstallerBytes
+//（原常量随分支搬入本函数），调用方按原门卫进入本分支后清残留、发失败
+bool UpdateDownloader::isIncompleteInstaller(qint64 installerBytes)
+{
+    constexpr qint64 kMinInstallerBytes = 5 * 1024 * 1024; // <5MB 视为残包拒装
+    return installerBytes < kMinInstallerBytes;
 }
 
 UpdateDownloader::UpdateDownloader(QObject *parent)
@@ -65,10 +84,10 @@ void UpdateDownloader::downloadAndInstall(const QString &installerUrl)
         const auto cleanup = [path] { QFile::remove(path); };
         if (r->error() != QNetworkReply::NoError) {
             cleanup();
-            emit failed(QStringLiteral("下载失败：%1").arg(r->errorString()));
+            emit failed(downloadFailureMessage(r->error(), r->errorString()));
             return;
         }
-        if (QFileInfo(path).size() < kMinInstallerBytes) {
+        if (isIncompleteInstaller(QFileInfo(path).size())) {
             cleanup();
             emit failed(QStringLiteral("下载的安装包不完整，已取消自动安装"));
             return;

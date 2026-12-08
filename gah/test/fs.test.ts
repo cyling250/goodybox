@@ -1,5 +1,6 @@
 // fs 围栏工具用例：越界拒绝/大小写不敏感/建父目录/截断/坏入参
-import { mkdtemp } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -99,5 +100,42 @@ describe("fs 工具 execute", () => {
     expect(
       await tool.execute(JSON.stringify({ action: "str_replace", path: "doc.md", old: "", new: "x" })),
     ).toContain("需要 old");
+  });
+});
+
+// ---- 批 2 追加：写入上限（write_file 内容 / str_replace 目标文件 >2MB
+// 拒绝，防内存失控；read 256KB cap 同思路）。≤上限行为逐字节不变。----
+describe("fs 工具写入上限（批2）", () => {
+  const CAP = 2 * 1024 * 1024;
+
+  it("write_file 3MB 拒写返回错误文案且不落盘；恰等于 2MB 上限成功", async () => {
+    const root = await tmpRoot();
+    const tool = createFsTool(root);
+    const over = await tool.execute(
+      JSON.stringify({ action: "write_file", path: "big.txt", content: "a".repeat(3 * 1024 * 1024) }),
+    );
+    expect(over).toContain("错误");
+    expect(over).toContain("写入超限");
+    expect(existsSync(path.join(root, "big.txt"))).toBe(false); // 拒写不落盘
+    const boundary = await tool.execute(
+      JSON.stringify({ action: "write_file", path: "edge.txt", content: "a".repeat(CAP) }),
+    );
+    expect(boundary).toBe(`已写入 ${CAP} 字节 → edge.txt`); // 边界值放行
+    expect(existsSync(path.join(root, "edge.txt"))).toBe(true);
+  });
+
+  it("str_replace 目标文件 >2MB 拒绝；文件不存在错误形态不变", async () => {
+    const root = await tmpRoot();
+    const tool = createFsTool(root);
+    await writeFile(path.join(root, "huge.txt"), "x".repeat(3 * 1024 * 1024), "utf8");
+    const out = await tool.execute(
+      JSON.stringify({ action: "str_replace", path: "huge.txt", old: "x", new: "y" }),
+    );
+    expect(out).toContain("错误");
+    expect(out).toContain("文件超限");
+    const missing = await tool.execute(
+      JSON.stringify({ action: "str_replace", path: "no-such.txt", old: "x", new: "y" }),
+    );
+    expect(missing).toContain("文件不存在或不可读"); // stat 失败回落既有错误形态
   });
 });

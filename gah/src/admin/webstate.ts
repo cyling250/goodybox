@@ -6,7 +6,7 @@
 // 批 6 自 main.ts 按域拆出（行为等价，基准 = 既有全部用例）。
 // ============================================================
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { normalizeToolName } from "../mcp/modules.ts";
 
 export type WebState = { disabledSkills: string[]; disabledTools: string[] };
@@ -42,7 +42,11 @@ export function createWebStateStore(webStatePath: string): {
   };
   const write = (state: WebState): boolean => {
     try {
-      writeFileSync(webStatePath, JSON.stringify(state, null, 2) + "\n", "utf8");
+      // tmp+rename 两行式原子替换（admin/overrides.ts 同款）：半写档不会以
+      // 正式名可见（崩溃/断电安全），读侧坏档兜底不背新锅
+      const tmp = webStatePath + ".tmp";
+      writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", "utf8");
+      renameSync(tmp, webStatePath);
       webStateCache = null; // 立即失效：同毫秒内的后续读直达新档
       return true;
     } catch {

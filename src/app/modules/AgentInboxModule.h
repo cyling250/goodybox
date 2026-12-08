@@ -3,6 +3,8 @@
 #include "../IFeatureModule.h"
 #include "core/agentharness/AgentHarness.h"
 
+#include <algorithm>
+
 #include <QObject>
 #include <QSet>
 #include <QVector>
@@ -12,6 +14,40 @@ class QNetworkReply;
 class QTimer;
 
 namespace goodybox {
+
+// ---- 收件表上限与超限淘汰决策（批4 抽纯函数，单测与 enqueue 共用；
+//      CaptureHistoryJob.h 头部 inline 纯函数先例）----
+constexpr int kInboxMaxEvents = 200; // 收件表上限（蓝图性能红线：内存与档双控）
+
+// 终态判定：done（已投递）/ dead（3 次退避后死信）不再投递，超限时可先
+// 淘汰；其余（pending/failed 及未知扩展）按活事件保守对待
+inline bool isTerminalEventStatus(const QString &status)
+{
+    return status == QStringLiteral("done") || status == QStringLiteral("dead");
+}
+
+// 收件表超限淘汰决策：events 为收件表现序（enqueue prepend——下标 0 最新、
+// 越大越旧）。超过 maxEvents 的名额先给终态 done/dead（其中再按最旧优先），
+// 仍不足才淘汰最旧的非终态（pending）；返回待淘汰下标集（升序，至多
+// size-maxEvents 个）。未超限返回空集；调用方按下标从大到小移除即保序
+inline QVector<int> planEviction(const QVector<agentharness::AgentEvent> &events,
+                                 int maxEvents = kInboxMaxEvents)
+{
+    QVector<int> evict;
+    const int over = events.size() - maxEvents;
+    if (over <= 0)
+        return evict; // 恰在限内（含恰 200）：不淘汰
+    for (int i = events.size() - 1; i >= 0 && evict.size() < over; --i) {
+        if (isTerminalEventStatus(events.at(i).status))
+            evict.append(i); // 第一轮：终态最旧优先
+    }
+    for (int i = events.size() - 1; i >= 0 && evict.size() < over; --i) {
+        if (!evict.contains(i))
+            evict.append(i); // 第二轮：仍超限才动活事件（最旧优先）
+    }
+    std::sort(evict.begin(), evict.end()); // 升序输出（调用方降序移除不错位）
+    return evict;
+}
 
 class ManualCommandCard;
 

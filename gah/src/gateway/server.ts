@@ -767,9 +767,18 @@ export async function startGateway(opts: {
           route.bodyLimit == null ? undefined : JSON.parse(await readBody(req, route.bodyLimit));
         await route.handler({ req, res, url, body });
       } catch (err) {
+        // handler 已写头后抛错（如 SSE /events 先 writeHead 再订阅）时再
+        // writeHead 会 ERR_HTTP_HEADERS_SENT，在本已 void 的 IIFE 里成
+        // unhandled rejection 崩侧车——此时只留痕并收口连接，不回 400；
+        // 未写头保持既有 400 形态逐字节不变
+        if (res.headersSent) {
+          console.error(`gah gateway: ${route.method} ${route.path} 写头后抛错：${String(err)}`);
+          res.end();
+          return;
+        }
         json(res, 400, { error: String(err) });
       }
-    })();
+    })().catch(() => {}); // 兜底：catch 内自身异常（如收口失败）不再外逸成 unhandled rejection
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -782,9 +791,13 @@ export async function startGateway(opts: {
     url: `http://127.0.0.1:${addr.port}/?token=${token}`,
     port: addr.port,
     token,
+    // 优雅关停：先 close（停接入）再立即断开全部既有连接（node≥18.2 API，
+    // typeof 特性检测防御）。官方推荐时序——closeAllConnections 紧随 close，
+    // 避免网页 /events SSE 长连接令回调（含 SIGINT 关停链的 exit）永不落定
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
+        if (typeof server.closeAllConnections === "function") server.closeAllConnections();
       }),
   };
 }

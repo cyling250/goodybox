@@ -10,6 +10,16 @@ class QTimer;                // 同上
 
 namespace goodybox {
 
+// DSH 清场一次性判定（批4 抽纯函数，单测与 init 共用；CaptureHistoryJob.h
+// 头部 inline 纯函数先例）：完成标记（dataRoot/dsh-sweep-done）已存在 →
+// 跳过本轮扫描（清场目标 @deepseek-ai 已绝迹，清完一次即永久免扫）；缺失
+// → 执行扫描。标记写入失败不阻断——文件缺失时本判定自然回到「扫」，下次
+// 启动重扫
+inline bool dshSweepNeeded(bool markerExists)
+{
+    return !markerExists;
+}
+
 // ============================================================
 // GAH 宿主模块（T-108 M0 行走骨架；蓝图 docs/design/20261202-agent-harness-
 // blueprint.md）：拉起/保活我们的自研智能体侧车 gah/（Node/TS，代码大量照抄

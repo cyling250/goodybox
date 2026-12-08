@@ -20,13 +20,13 @@
 <style>
   /* T-120 批二：配色对齐原生软件设置的 FluentTheme 暗色 token（两处同步改：
      src/ui/theming/FluentTheme.cpp dark 段——改色先改那边）。--accent-strong
-     系（主按钮 AA 深档）、--accent-soft、--err-strong、--err-soft、--code-bg、
-     --dot-off 为页内语义衍生 token，不对应 Fluent 键，全站色值单一出处即此块 */
+     系（主按钮 AA 深档）、--accent-soft、--err-strong、--err-soft、--err-border、
+     --code-bg、--dot-off 为页内语义衍生 token，不对应 Fluent 键，全站色值单一出处即此块 */
   :root { --bg:#202020; --panel:#2a2a2a; --line:#383838; --divider:#333333;
     --fg:#ffffff; --dim:#969696; --dim2:#cbcbcb; --accent:#5b93ff; --accent-hover:#79a6ff;
     --accent-strong:#416fdc; --accent-strong-hover:#3d6ce0; --accent-soft:rgba(91,147,255,.18);
     --hover:#313131; --ctrl:#323232; --ctrl-border:#454545; --subtle:#1c1c1c; --code-bg:#12161b;
-    --err:#ff6b6b; --err-strong:#ff7f7f; --err-soft:#2a1414; --ok:#4cc38a; --dot-off:#5c5c5c; }
+    --err:#ff6b6b; --err-strong:#ff7f7f; --err-soft:#2a1414; --err-border:rgba(255,107,107,.35); --ok:#4cc38a; --dot-off:#5c5c5c; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; } /* 修复 T-116：display:flex 等作者样式不得压过 hidden */
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
@@ -91,7 +91,7 @@
      选中态/指示类 */
   button.act { background:var(--accent-strong); color:var(--fg); border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
   button.act:hover { background:var(--accent-strong-hover); }
-  button.danger { background:var(--err-soft); color:var(--err); border:1px solid rgba(255,107,107,.35); border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
+  button.danger { background:var(--err-soft); color:var(--err); border:1px solid var(--err-border); border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
   button.danger:disabled { opacity:.4; cursor:default; }
   .task { padding:8px 0; border-bottom:1px solid var(--line); }
   .item-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
@@ -116,6 +116,9 @@
   select.f { background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:7px 8px; font:inherit; }
   button.pg { background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:6px 12px; font:inherit; cursor:pointer; }
   button.pg:disabled { opacity:.4; cursor:default; }
+  /* 按压回弹（八项⑧）：三类操作按钮按下即沉 1px；位移是即时反馈非动画，
+     不入 .switch 的 160ms 过渡体系，reduced-motion 下保留（无 transition 可清） */
+  button.act:active, button.danger:active, button.pg:active { transform:translateY(1px); }
   .ctx-row { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .ctx-row .grow { flex:1; min-width:0; }
   .ctx-row .txt { white-space:pre-wrap; word-break:break-word; }
@@ -177,7 +180,6 @@
     </div>
   </section>
   <section id="view-inbox" hidden>
-    <div class="panel"><div class="muted">工作状态</div><div id="statusStrip" class="muted">加载中…</div></div>
     <div class="panel" id="askPanel" hidden>
       <div class="muted">待你回答（agent 提问——回答后自动回注续跑）</div>
       <div id="askList"></div>
@@ -1396,7 +1398,7 @@ $("srvSave").onclick = async () => {
   const name = ($("srvName").value || "").trim();
   const command = ($("srvCommand").value || "").trim();
   if (!name || !command) { $("srvFormStatus").textContent = "名称与启动命令必填"; return; }
-  const args = ($("srvArgs").value || "").trim ? $("srvArgs").value.trim().split(/\s+/) : [];
+  const args = $("srvArgs").value.trim() ? $("srvArgs").value.trim().split(/\s+/) : [];
   const env = {};
   for (const line of ($("srvEnv").value || "").split("\n")) {
     const i = line.indexOf("=");

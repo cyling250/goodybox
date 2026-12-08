@@ -102,7 +102,7 @@ export function createMcpAdmin(deps: McpAdminDeps): {
     const command = typeof data.command === "string" ? data.command.trim() : "";
     if (!key || /[\\/:*?"<>|]/.test(key)) return { ok: false, error: "名称必填且不得含路径分隔符" };
     if (!command) return { ok: false, error: "command 必填（stdio 启动命令）" };
-    const args = Array.isArray(data.args) ? (data.args as unknown[]).filter((a): a is string => typeof a === "string") : undefined;
+    const args = Array.isArray(data.args) ? (data.args as unknown[]).filter((a): a is string => typeof a === "string" && a.trim() !== "") : undefined;
     let env: Record<string, string> | undefined;
     if (data.env && typeof data.env === "object") {
       env = {};

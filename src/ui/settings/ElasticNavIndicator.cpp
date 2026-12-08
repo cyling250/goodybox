@@ -22,6 +22,10 @@ constexpr double kSubstepSec = 1.0 / 240.0; // 半隐式欧拉子步（网页口
 constexpr int kFrameMs = 16;                // 帧节拍（~60fps）
 constexpr int kBarWidth = 3;                // 条宽（网页 .eti-bar 同款 3px）
 
+// 豁免留痕：原生弹簧参数（前沿 300/20、后沿 90/17，~850ms 收敛）与网页侧
+//（gah/web/index.html 头部豁免留痕）同源，系有意物理签名交互，属八项原则②
+//「过渡 ≤300ms」预算的显式豁免——后续审阅勿改（两侧参数仍需同步改）。
+
 } // namespace
 
 ElasticNavIndicator::ElasticNavIndicator(QListWidget *nav)
