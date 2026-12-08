@@ -45,7 +45,10 @@ export function createAskUserTool(questions: QuestionStore): Tool {
   return { spec, execute };
 }
 
-export function createScheduleWakeTool(inbox: WakeInbox): Tool {
+export function createScheduleWakeTool(
+  inbox: WakeInbox,
+  opts?: { stateless?: () => boolean },
+): Tool {
   const spec: ToolSpec = {
     name: "schedule_wake",
     description:
@@ -76,7 +79,15 @@ export function createScheduleWakeTool(inbox: WakeInbox): Tool {
     if (!args.text || !args.text.trim()) return "错误：缺少 text";
     const clamped = Math.min(Math.max(delayMinutes, MIN_DELAY_MINUTES), MAX_DELAY_MINUTES);
     const deliverAtMs = Date.now() + clamped * 60_000;
-    const item = await inbox.enqueue("schedule", args.text.trim(), deliverAtMs);
+    // 无历史模式继承（T-127 批 1-2）：stateless 回调由 main 注入（读当前
+    // run 的模式）——无历史 run 排定的后续唤醒继续无历史，不回主时间线
+    const item = await inbox.enqueue(
+      "schedule",
+      args.text.trim(),
+      deliverAtMs,
+      undefined,
+      opts?.stateless?.(),
+    );
     return (
       `已排定唤醒（id ${item.id.slice(0, 8)}，约 ${clamped} 分钟后）：${args.text.trim()}`
     );

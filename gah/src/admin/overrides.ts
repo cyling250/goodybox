@@ -1,5 +1,6 @@
 // ============================================================
-// admin/overrides：内置三件套间隔覆盖读写（digest/monthly/todo 的 CRON）。
+// admin/overrides：内置两件套 CRON 覆盖读写（T-127 批 2 改口径：归纳+待办
+// 合并 digest 每 2 小时、月报 monthly 每晚；原 todo 独立键退役）。
 // 跨进程文件协议：GAH 写、GoodyBox AgentInboxModule 读，对齐
 // ExternalSyncWatcher dirty 先例；路径由 GoodyBox 经环境变量注入
 // （GAH_OVERRIDES_FILE），tmp+rename 原子替换。
@@ -11,9 +12,8 @@ import path from "node:path";
 import { cronValid } from "../schedule/cron.ts";
 
 export const BUILTIN_DEFAULTS = {
-  digestCron: "0 * * * *",
-  monthlyCron: "0 4 * * *",
-  todoCron: "0 * * * *",
+  digestCron: "0 */2 * * *",
+  monthlyCron: "0 21 * * *",
 };
 
 export type BuiltinOverrides = typeof BUILTIN_DEFAULTS;
@@ -23,14 +23,13 @@ export function createOverrides(overridesPath: string): {
   write(patch: Record<string, string>): boolean;
 } {
   // 旧数字键兼容（T-116 改口径前的遗留档）：N 小时→"0 */N * * *"、H 点→"0 H * * *"
+  //（todoIntervalHours 旧键随待办任务退役忽略，T-127 批 2）
   const legacyCron = (raw: Record<string, unknown>): Partial<BuiltinOverrides> => {
     const out: Partial<BuiltinOverrides> = {};
     const n = raw.digestIntervalHours;
     if (typeof n === "number" && n > 0 && n <= 23) out.digestCron = `0 */${n} * * *`;
     const h = raw.monthlyHour;
     if (typeof h === "number" && h >= 0 && h <= 23) out.monthlyCron = `0 ${h} * * *`;
-    const t = raw.todoIntervalHours;
-    if (typeof t === "number" && t > 0 && t <= 23) out.todoCron = `0 */${t} * * *`;
     return out;
   };
   const read = (): BuiltinOverrides => {

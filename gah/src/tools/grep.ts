@@ -31,6 +31,8 @@ function runGrepWorker(req: GrepRequest): Promise<GrepWorkerResult> {
     const worker = new Worker(new URL("./grepWorker.ts", import.meta.url));
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
+    // 重入护栏（工单批C 核对补述）：超时/message/error/异常退出四路只许
+    // 先到者结算一次，防二次 resolve/reject 与重复 terminate
     const finish = (fn: () => void): void => {
       if (settled) return;
       settled = true;

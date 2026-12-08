@@ -1,4 +1,7 @@
 // loop 用例：回合推进/并行工具/事件序列/回合上限/轮次超时（provider 用假实现）
+import { mkdtemp, readFile, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AgentLoop, LoopError, type RunEvent, type Tool } from "../src/loop/loop.ts";
 import { createFsTool } from "../src/tools/fs.ts";
@@ -169,11 +172,11 @@ describe("toolEnabled 钩子（T-115 工具开关）", () => {
   });
 });
 
-// ---- 批3 追加：tool-call 事件先发后执行（T-114「工作流时间线全量可见」）。
+// ---- 批3 追加（T-128）：tool-call 事件先发后执行（T-114「工作流时间线全量可见」）。
 // 工具执行期间事件流不再静默——长 shell 命令在 /run-events 时间线上
 // 「正在执行什么」即时可见；成功路径每次调用恰 1 条 call + 1 条 result
 //（obs 统计按事件条数结算，时序变化不动计数——本用例锁定该口径）。----
-describe("tool-call 事件先发后执行（批3）", () => {
+describe("tool-call 事件先发后执行（T-128 批3）", () => {
   it("工具执行期间 tool-call 已全部可见且无 tool-result；完成后每调用恰 1 call + 1 result，call 先于 result", async () => {
     const provider = new FakeProvider([
       assistant(null, [
@@ -219,5 +222,96 @@ describe("tool-call 事件先发后执行（批3）", () => {
     // 时间线顺序：首个 call 事件先于首个 result 事件
     expect(events.findIndex((e) => e.type === "tool-call"))
       .toBeLessThan(events.findIndex((e) => e.type === "tool-result"));
+  });
+});
+
+// ---- 主动闸（T-127 批 1-4 toolResultCapChars）：大结果不进上下文 ----
+
+function sizedTool(chars: number, ch = "X"): Tool {
+  return {
+    spec: { name: "big", description: "fake", parameters: { type: "object" } },
+    execute: async () => ch.repeat(chars),
+  };
+}
+
+describe("主动闸（批 1-4 toolResultCapChars）", () => {
+  it(">8K 工具结果：模型只见 stub、全文落盘 spill/、发 proactive spill 事件", async () => {
+    const spillDir = await mkdtemp(path.join(tmpdir(), "gah-gate-"));
+    const provider = new FakeProvider([
+      assistant(null, [{ id: "c1", type: "function", function: { name: "big", arguments: "{}" } }]),
+      assistant("已读摘要"),
+    ]);
+    const events: RunEvent[] = [];
+    const loop = new AgentLoop(provider, [sizedTool(20_000)], {
+      spillDir,
+      onEvent: (e) => events.push(e),
+    });
+    const outcome = await loop.run([], "查大文件", "run-gate");
+
+    const toolMsg = outcome.newMessages.find((m) => m.role === "tool")!;
+    expect(toolMsg.content).toContain("已落盘 spill/gate-");
+    expect(toolMsg.content).toContain("start_line/max_lines 分段读取");
+    expect(toolMsg.content!.length, "模型侧只见 stub 不是全文").toBeLessThan(3000);
+    // 全文在 spill 文件里
+    const files = await readdir(spillDir);
+    const gateFile = files.find((f) => f.startsWith("gate-"));
+    expect(gateFile).toBeTruthy();
+    const full = await readFile(path.join(spillDir, gateFile!), "utf8");
+    expect(full).toHaveLength(20_000);
+    // 事件：proactive spill + tool-result 携带闸后内容（网页所见=模型所见）
+    const spillEvt = events.find((e) => e.type === "spill");
+    expect((spillEvt?.data as { proactive?: boolean }).proactive).toBe(true);
+    const resultEvt = events.find((e) => e.type === "tool-result");
+    expect((resultEvt?.data as { result: string }).result).toBe(toolMsg.content);
+  });
+
+  it("落盘失败（无 spillDir）降级硬截断到阈值，不原样放行", async () => {
+    const provider = new FakeProvider([
+      assistant(null, [{ id: "c1", type: "function", function: { name: "big", arguments: "{}" } }]),
+      assistant("好"),
+    ]);
+    const loop = new AgentLoop(provider, [sizedTool(500, "Y")], { toolResultCapChars: 100 });
+    const outcome = await loop.run([], "x", "run-gate2");
+    const toolMsg = outcome.newMessages.find((m) => m.role === "tool")!;
+    expect(toolMsg.content!.startsWith("Y".repeat(100))).toBe(true);
+    expect(toolMsg.content).toContain("硬截断");
+    expect(toolMsg.content!.length, "截断到阈值而非全文").toBeLessThan(200);
+  });
+
+  it("阈值内原样返回；toolResultCapChars=0 关闸", async () => {
+    const provider = new FakeProvider([
+      assistant(null, [{ id: "c1", type: "function", function: { name: "big", arguments: "{}" } }]),
+      assistant("好"),
+    ]);
+    const events: RunEvent[] = [];
+    const loop = new AgentLoop(provider, [sizedTool(50, "Z")], {
+      toolResultCapChars: 0,
+      onEvent: (e) => events.push(e),
+    });
+    const outcome = await loop.run([], "x", "run-gate3");
+    const toolMsg = outcome.newMessages.find((m) => m.role === "tool")!;
+    expect(toolMsg.content).toBe("Z".repeat(50));
+    expect(events.some((e) => e.type === "spill")).toBe(false);
+  });
+});
+
+describe("lastPromptTokens（批 1-5：末轮真实用量）", () => {
+  it("取末轮 promptTokens；usage 仍为整轮累计", async () => {
+    const provider = new FakeProvider([
+      {
+        finishReason: "tool_calls",
+        usage: { promptTokens: 10, completionTokens: 5 },
+        message: { role: "assistant", content: null, tool_calls: [
+          { id: "c1", type: "function", function: { name: "fs", arguments: '{"action":"list_dir","path":"."}' } },
+        ] },
+      },
+      { finishReason: "stop", usage: { promptTokens: 500, completionTokens: 9 }, message: { role: "assistant", content: "完" } },
+    ]);
+    const root = await tmpRoot();
+    const loop = new AgentLoop(provider, [createFsTool(root)]);
+    const outcome = await loop.run([], "x", "run-lpt");
+    expect(outcome.lastPromptTokens).toBe(500);
+    expect(outcome.usage.promptTokens).toBe(510);
+    expect(outcome.usage.completionTokens).toBe(14);
   });
 });

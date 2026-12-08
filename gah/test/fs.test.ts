@@ -56,6 +56,35 @@ describe("fs 工具 execute", () => {
     expect(read.length).toBeLessThan(300 * 1024);
   });
 
+  it("read_file 行区间（批 1-4）：start_line/max_lines 分段读取，首行标注区间", async () => {
+    const root = await tmpRoot();
+    const tool = createFsTool(root);
+    const content = Array.from({ length: 30 }, (_, i) => `第${i + 1}行`).join("\n");
+    await tool.execute(JSON.stringify({ action: "write_file", path: "rows.txt", content }));
+
+    const window = await tool.execute(
+      JSON.stringify({ action: "read_file", path: "rows.txt", start_line: 5, max_lines: 3 }),
+    );
+    const lines = window.split("\n");
+    expect(lines[0]).toBe("第 5–7 行 / 共 30 行");
+    expect(lines.slice(1)).toEqual(["第5行", "第6行", "第7行"]);
+    expect(window).not.toContain("第8行");
+
+    // 只有 max_lines：从头读；只有 start_line：读到尾
+    const head = await tool.execute(
+      JSON.stringify({ action: "read_file", path: "rows.txt", max_lines: 2 }),
+    );
+    expect(head.split("\n")[0]).toBe("第 1–2 行 / 共 30 行");
+    const tail = await tool.execute(
+      JSON.stringify({ action: "read_file", path: "rows.txt", start_line: 29 }),
+    );
+    expect(tail.split("\n")[0]).toBe("第 29–30 行 / 共 30 行");
+
+    // 不给行参：行为不变（无区间头）
+    const full = await tool.execute(JSON.stringify({ action: "read_file", path: "rows.txt" }));
+    expect(full.split("\n")[0]).toBe("第1行");
+  });
+
   it("list_dir 列条目与空目录语义", async () => {
     const root = await tmpRoot();
     const tool = createFsTool(root);

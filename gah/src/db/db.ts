@@ -1,8 +1,9 @@
 // ============================================================
 // 本地数据库（T-109 第二批，用户批注「本地化数据库+类 SQL 按字段查询」）：
 // node:sqlite（Node 24 内置，零依赖）。runs=每次 run 一行（含 wake 与 chat），
-// events=逐事件流水（runId 外键语义）。全量持久化——工作流查询不再有保留期。
-// 只读查询白名单：SELECT-only、单语句、仅 runs/events 两表、硬行数上限。
+// events=逐事件流水（runId 外键语义），usage_log=每次模型调用一行（T-127 批 3
+// 全量记账）。全量持久化——工作流查询不再有保留期。
+// 只读查询白名单：SELECT-only、单语句、仅 runs/events/usage_log 三表、硬行数上限。
 // ============================================================
 
 import { DatabaseSync } from "node:sqlite";
@@ -25,6 +26,29 @@ export interface EventRow {
   data: string | null;
 }
 
+/** usage_log 单行（批 3 记账）：kind ∈ run/run-auto/chat/compact-save/
+ *  compact-summary/dream-plan/dream-apply/test；未命中输入 = prompt − 命中 */
+export interface UsageRow {
+  seq: number;
+  tsMs: number;
+  runId: string;
+  kind: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  cacheHitTokens: number;
+}
+
+/** usageDaily 聚合行（本地日 × kind） */
+export interface UsageDailyRow {
+  day: string;
+  kind: string;
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  cacheHitTokens: number;
+}
+
 export interface RunsFilter {
   source?: string;
   status?: string;
@@ -34,7 +58,9 @@ export interface RunsFilter {
   limit?: number; // 默认 200，上限 1000
 }
 
-/** events.data 入库截断上限（对齐 obs.ts PAYLOAD_CAP=4000 口径）：assistant
+/** events.data 入库截断上限（R5-09 起截断前移到入库前的对象级：captureRunEvent
+ *  以 capValue(data, EVENT_DATA_CAP) 封顶后再 stringify——对 stringify 产物做
+ *  字符串切片必产非法 JSON，动态页 /run-events 解析整 run 400。assistant
  *  全文/256KB fs 读结果直写入库会把 events 表撑成磁盘无界——全文以会话 JSONL
  *  为准，DB 流水只留工作流视图所需摘要 */
 export const EVENT_DATA_CAP = 4000;
@@ -47,6 +73,7 @@ export class RunDb {
   private readonly upsertStmt;
   private readonly insertIfAbsentStmt;
   private readonly eventStmt;
+  private readonly usageStmt;
 
   constructor(dbPath: string) {
     this.db = new DatabaseSync(dbPath);
@@ -67,6 +94,17 @@ export class RunDb {
       data TEXT)`);
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_events_run ON events(runId, seq)`);
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_created ON runs(createdAtMs)`);
+    // 全量记账（批 3，蓝图原则⑤）：每次模型调用一行；未命中 = prompt − 命中
+    this.db.exec(`CREATE TABLE IF NOT EXISTS usage_log (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      tsMs INTEGER NOT NULL,
+      runId TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      model TEXT NOT NULL,
+      promptTokens INTEGER NOT NULL,
+      completionTokens INTEGER NOT NULL,
+      cacheHitTokens INTEGER NOT NULL DEFAULT 0)`);
+    this.db.exec(`CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_log(tsMs)`);
     this.upsertStmt = this.db.prepare(
       `INSERT INTO runs (id, source, text, status, createdAtMs, finishedAtMs, reply, error)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -80,6 +118,10 @@ export class RunDb {
     );
     this.eventStmt = this.db.prepare(
       `INSERT INTO events (runId, tsMs, type, data) VALUES (?, ?, ?, ?)`,
+    );
+    this.usageStmt = this.db.prepare(
+      `INSERT INTO usage_log (tsMs, runId, kind, model, promptTokens, completionTokens, cacheHitTokens)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
   }
 
@@ -118,17 +160,54 @@ export class RunDb {
   }
 
   appendEvent(e: EventRow): void {
-    // 入库前统一截断（收口在 DB 层而非调用方各自记忆，超限尾标同 obs 口径）
-    const data =
-      e.data !== null && e.data.length > EVENT_DATA_CAP
-        ? e.data.slice(0, EVENT_DATA_CAP) + "…[截断]"
-        : e.data;
-    this.eventStmt.run(e.runId, e.tsMs, e.type, data ?? null);
+    // DB 层不再动 data（R5-09）：对象级截断已前移到调用方（captureRunEvent，
+    // capValue 口径见 util/cap.ts），此处原字符串切片会产出非法 JSON。超限
+    // 原样入库而非换成 {truncated:true}——data 恒为调用方 stringify 产物，
+    // 封顶对象整体略超阈（多字段各 4000）是常态，整条丢弃损失更大；DB 层只
+    // 守「不产出非法 JSON」一条底线，上限口径由调用方持 EVENT_DATA_CAP 保证
+    this.eventStmt.run(e.runId, e.tsMs, e.type, e.data ?? null);
   }
 
   /** events 保留期清理：删 beforeMs 之前的流水行，返回删除数（调用方按日志口径告警） */
   pruneEvents(beforeMs: number): number {
     return Number(this.db.prepare(`DELETE FROM events WHERE tsMs < ?`).run(beforeMs).changes);
+  }
+
+  appendUsage(u: Omit<UsageRow, "seq">): void {
+    this.usageStmt.run(
+      u.tsMs,
+      u.runId,
+      u.kind,
+      u.model,
+      u.promptTokens,
+      u.completionTokens,
+      u.cacheHitTokens,
+    );
+  }
+
+  /** 逐行读记账（估价按单次调用的时刻分高峰/闲时，逐行算再聚合） */
+  usageRows(fromMs: number, toMs: number): UsageRow[] {
+    return this.db
+      .prepare(
+        `SELECT seq, tsMs, runId, kind, model, promptTokens, completionTokens, cacheHitTokens
+         FROM usage_log WHERE tsMs >= ? AND tsMs < ? ORDER BY tsMs`,
+      )
+      .all(fromMs, toMs) as unknown as UsageRow[];
+  }
+
+  /** 按本地日 × kind 聚合（面板与对账快路径；估价仍走 usageRows 逐行） */
+  usageDaily(fromMs: number, toMs: number): UsageDailyRow[] {
+    return this.db
+      .prepare(
+        `SELECT date(tsMs/1000, 'unixepoch', 'localtime') AS day, kind,
+                COUNT(*) AS requests,
+                SUM(promptTokens) AS promptTokens,
+                SUM(completionTokens) AS completionTokens,
+                SUM(cacheHitTokens) AS cacheHitTokens
+         FROM usage_log WHERE tsMs >= ? AND tsMs < ?
+         GROUP BY day, kind ORDER BY day DESC, kind`,
+      )
+      .all(fromMs, toMs) as unknown as UsageDailyRow[];
   }
 
   queryRuns(filter: RunsFilter = {}): RunRow[] {
@@ -174,8 +253,8 @@ export class RunDb {
     if (!/^SELECT\s/i.test(trimmed) || /;/i.test(trimmed)) {
       throw new Error("仅允许单条 SELECT 语句");
     }
-    if (!/\bFROM\s+(runs|events)\b/i.test(trimmed)) {
-      throw new Error("仅允许查询 runs / events 表");
+    if (!/\bFROM\s+(runs|events|usage_log)\b/i.test(trimmed)) {
+      throw new Error("仅允许查询 runs / events / usage_log 表");
     }
     const stmt = this.db.prepare(trimmed);
     const columns = stmt.columns().map((c) => c.name);
@@ -190,4 +269,27 @@ export class RunDb {
   close(): void {
     this.db.close();
   }
+}
+
+/** 工作流时间线条目（/run-events 响应形态，gateway handlers.runEvents 消费） */
+export interface TimelineEvent {
+  tsMs: number;
+  type: string;
+  data?: unknown;
+}
+
+/** events 行 → 时间线条目（R5-09 存量容错）：data 由 JSON.parse 还原；坏行
+ *  （历史字符串切片残留等非法 JSON）不再让 handler 抛错、整条响应 400——该条
+ *  data 缺省、type 加「[损坏]」后缀（网页 TYPE_LABEL[e.type] ?? e.type 对未知
+ *  type 本就原样回显，损坏可见且不牵连其余条目），读回放这里与 queryEvents
+ *  同居一层，main.ts 接线与单测共用同一实现 */
+export function toTimelineEvents(rows: EventRow[]): TimelineEvent[] {
+  return rows.map((r) => {
+    if (r.data == null) return { tsMs: r.tsMs, type: r.type };
+    try {
+      return { tsMs: r.tsMs, type: r.type, data: JSON.parse(r.data) as unknown };
+    } catch {
+      return { tsMs: r.tsMs, type: r.type + "[损坏]" };
+    }
+  });
 }

@@ -44,6 +44,27 @@ export interface McpConfig {
   args?: string[];
 }
 
+/** 估价价表覆盖（批 3；缺省同 usage/cost.ts DEFAULT_PRICES，元/百万 token） */
+export interface PricingConfig {
+  inputMiss?: number;
+  inputHit?: number;
+  output?: number;
+  peakMultiplier?: number;
+}
+
+/** 日预算（批 3）：dailyCny 缺省 2，0=关；只拦定时类 run（usage/budget.ts） */
+export interface BudgetConfig {
+  dailyCny?: number;
+}
+
+/** 做梦（批 4）：夜间离线记忆整备。enabled 默认 false——先网页手动验收、
+ *  看过报告无误后再改 config.json 开夜间 CRON（上线步骤①②③） */
+export interface DreamSettings {
+  enabled?: boolean;
+  cron?: string;
+  maxChunks?: number;
+}
+
 export interface GahConfig {
   /** 网关端口；0 = 临时端口（默认，免与 DSH 等冲突，地址走 stdout 捕获） */
   gatewayPort: number;
@@ -55,6 +76,12 @@ export interface GahConfig {
   skillsRoot?: string;
   /** 对话分集空闲分钟数（架构核对 A-1）：idle 超此值即归档上一集开新集 */
   chatIdleMinutes?: number;
+  /** 估价价表（批 3）：换商只改这里 */
+  pricing?: PricingConfig;
+  /** 日预算熔断（批 3）：dailyCny 缺省 2，0=关 */
+  budget?: BudgetConfig;
+  /** 做梦（批 4）：夜间记忆整备调度 */
+  dream?: DreamSettings;
 }
 
 function defaultConfig(): GahConfig {
@@ -76,9 +103,10 @@ function defaultConfig(): GahConfig {
 
 export async function loadConfig(home: string): Promise<GahConfig> {
   const config = defaultConfig();
+  const file = path.join(home, "config.json");
   let raw: string;
   try {
-    raw = await fs.readFile(path.join(home, "config.json"), "utf8");
+    raw = await fs.readFile(file, "utf8");
   } catch {
     return config; // 无配置文件 = 全默认
   }
@@ -87,11 +115,24 @@ export async function loadConfig(home: string): Promise<GahConfig> {
     overrides = JSON.parse(raw) as Partial<GahConfig>;
   } catch (err) {
     // 坏档兜底（与 session/inbox/tasks「坏档跳过」口径一致）：config.json 写半截
-    // 或手改坏掉时回全默认继续起服，不再让 main fatal——日志带路径与简讯供排查
-    console.error(
-      `gah config: config.json 解析失败，已回默认配置：` +
-        `${path.join(home, "config.json")}（${String(err).slice(0, 200)}）`,
-    );
+    // 或手改坏掉时回全默认继续起服，不再让 main fatal——日志带路径与简讯供排查。
+    // R5-03：回默认前先把坏档改名 .bad 留证（TodoProposal/CalendarTaskStore 的
+    // .bad 纪律同款）——否则后续 persistConfig / C++ migrateProviderFromIni 写回
+    // 会把 provider 节（API Key）无证覆盖。Node rename 默认覆盖同名旧 .bad，
+    // 只留最近一份证据；改名失败不阻断启动，坏档原地保留下次 load 再试。
+    try {
+      await fs.rename(file, `${file}.bad`);
+      console.error(
+        `gah config: config.json 解析失败，坏档已改名 config.json.bad 留证，已回默认配置：` +
+          `${file}（${String(err).slice(0, 200)}）`,
+      );
+    } catch (renameErr) {
+      console.error(
+        `gah config: config.json 解析失败且改名 .bad 留证失败（坏档原地保留），已回默认配置：` +
+          `${file}（parse: ${String(err).slice(0, 200)}；rename: ` +
+          `${String(renameErr).slice(0, 200)}）`,
+      );
+    }
     return config;
   }
   if (typeof overrides.gatewayPort === "number") config.gatewayPort = overrides.gatewayPort;
@@ -106,6 +147,15 @@ export async function loadConfig(home: string): Promise<GahConfig> {
   }
   if (typeof overrides.skillsRoot === "string") config.skillsRoot = overrides.skillsRoot;
   if (typeof overrides.chatIdleMinutes === "number") config.chatIdleMinutes = overrides.chatIdleMinutes;
+  if (overrides.pricing && typeof overrides.pricing === "object") {
+    config.pricing = { ...overrides.pricing };
+  }
+  if (overrides.budget && typeof overrides.budget === "object") {
+    config.budget = { ...overrides.budget };
+  }
+  if (overrides.dream && typeof overrides.dream === "object") {
+    config.dream = { ...overrides.dream };
+  }
   // T-120 迁移：T-120 前的单 server 配置 {command,args} → servers.custom
   //（只读不写回，下次保存 provider/MCP 时自然落成新结构）
   if (config.mcp.command && (!config.mcp.servers || Object.keys(config.mcp.servers).length === 0)) {

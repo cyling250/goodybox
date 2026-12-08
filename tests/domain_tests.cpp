@@ -2732,6 +2732,113 @@ private slots:
         QCOMPARE(r.isError, true);
     }
 
+    // activity_daily 时间窗（T-127 批 2，P-121 根修）：since 过滤、尾部语义、
+    // 单行截断、总量预算、非法 since、无时间戳行跳过
+    void mcp_activity_daily_since_tail_budget()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString monitor = dir.filePath("monitor");
+        const QString date = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+        QVERIFY(QDir(monitor + "/" + date).mkpath("."));
+        const QDateTime base(QDate::currentDate(), QTime(8, 0));
+        {
+            QFile f(monitor + "/" + date + "/timeline.jsonl");
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            // 10:00/11:00/12:00 三段 + 一条无时间戳行（since 下必须跳过）
+            for (int h : {10, 11, 12}) {
+                const qint64 ms = QDateTime(QDate::currentDate(), QTime(h, 0)).toMSecsSinceEpoch();
+                f.write(QStringLiteral("{\"start\":%1,\"end\":%2,\"app\":\"a%3\"}")
+                            .arg(ms).arg(ms + 600'000).arg(h).toUtf8());
+                f.write("\n");
+            }
+            f.write("{\"app\":\"no-time\"}\n");
+            f.close();
+        }
+
+        // since=10:30 → 只留 11:00/12:00（尾部语义取最近，10:00 被滤掉、
+        // 无时间戳行跳过）；first_ts/last_ts/count 回显
+        goodybox::McpToolResult r = goodybox::runActivityDaily(
+            monitor, QJsonObject{{"stream", QStringLiteral("timeline")},
+                                 {"date", date},
+                                 {"since", QStringLiteral("%1 10:30").arg(date)}});
+        QCOMPARE(r.isError, false);
+        const QJsonObject stream = r.payload.value(QStringLiteral("streams"))
+                                       .toObject().value(QStringLiteral("timeline")).toObject();
+        const QJsonArray lines = stream.value(QStringLiteral("lines")).toArray();
+        QCOMPARE(lines.size(), 2);
+        QVERIFY(lines.at(0).toString().contains(QStringLiteral("\"a11\"")));
+        QVERIFY(lines.at(1).toString().contains(QStringLiteral("\"a12\"")));
+        QCOMPARE(stream.value(QStringLiteral("count")).toInt(), 2);
+        QCOMPARE(stream.value(QStringLiteral("truncated")).toBool(), false);
+        const QString firstTs = stream.value(QStringLiteral("first_ts")).toString();
+        QVERIFY(firstTs.contains(QStringLiteral(" 11:10"))); // 行时刻取 end（start+10min）
+        QVERIFY(stream.value(QStringLiteral("last_ts")).toString().contains(QStringLiteral(" 12:10")));
+
+        // 尾部语义：max_lines=1 → 只留最近一条（12:00），并标 truncated
+        r = goodybox::runActivityDaily(
+            monitor, QJsonObject{{"stream", QStringLiteral("timeline")},
+                                 {"date", date},
+                                 {"since", QStringLiteral("%1 08:00").arg(date)},
+                                 {"max_lines", 1}});
+        QCOMPARE(r.isError, false);
+        const QJsonObject tail = r.payload.value(QStringLiteral("streams"))
+                                     .toObject().value(QStringLiteral("timeline")).toObject();
+        QCOMPARE(tail.value(QStringLiteral("lines")).toArray().size(), 1);
+        QVERIFY(tail.value(QStringLiteral("lines")).toArray().at(0).toString()
+                    .contains(QStringLiteral("\"a12\"")));
+        QCOMPARE(tail.value(QStringLiteral("truncated")).toBool(), true);
+
+        // 非法 since → err
+        r = goodybox::runActivityDaily(
+            monitor, QJsonObject{{"stream", QStringLiteral("timeline")},
+                                 {"date", date},
+                                 {"since", QStringLiteral("2026-12-06T10:30")}});
+        QCOMPARE(r.isError, true);
+
+        // 单行截断 400 字符（批 2 收紧自 2000）
+        {
+            QFile f(monitor + "/" + date + "/keys.jsonl");
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            const QString big = QStringLiteral("{\"ts\":%1,\"text\":\"%2\"}")
+                                    .arg(QDateTime(QDate::currentDate(), QTime(9, 0)).toMSecsSinceEpoch())
+                                    .arg(QString(1000, QChar('k')));
+            f.write(big.toUtf8());
+            f.write("\n");
+            f.close();
+        }
+        r = goodybox::runActivityDaily(
+            monitor, QJsonObject{{"stream", QStringLiteral("keys")}, {"date", date}});
+        QCOMPARE(r.isError, false);
+        const QString keyLine = r.payload.value(QStringLiteral("streams"))
+                                    .toObject().value(QStringLiteral("keys")).toObject()
+                                    .value(QStringLiteral("lines")).toArray().at(0).toString();
+        QVERIFY(keyLine.size() <= 400 + 8); // 截断上限（容截断标记）
+
+        // 总量预算：同流写入 80 行 × 400 字符 ≈ 32K > 20K → 掐最早的并标 truncated
+        {
+            QFile f(monitor + "/" + date + "/textlog.jsonl");
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            for (int i = 0; i < 80; ++i) {
+                const qint64 ms = QDateTime(QDate::currentDate(), QTime(0, 0)).toMSecsSinceEpoch()
+                    + i * 60'000;
+                f.write(QStringLiteral("{\"ts\":%1,\"text\":\"%2\"}")
+                            .arg(ms).arg(QString(380, QChar('t'))).toUtf8());
+                f.write("\n");
+            }
+            f.close();
+        }
+        r = goodybox::runActivityDaily(
+            monitor, QJsonObject{{"stream", QStringLiteral("textlog")}, {"date", date}});
+        QCOMPARE(r.isError, false);
+        const QJsonObject budgeted = r.payload.value(QStringLiteral("streams"))
+                                         .toObject().value(QStringLiteral("textlog")).toObject();
+        const QJsonArray budgetLines = budgeted.value(QStringLiteral("lines")).toArray();
+        QVERIFY(budgetLines.size() < 80);
+        QVERIFY(budgetLines.size() > 0);
+        QCOMPARE(budgeted.value(QStringLiteral("truncated")).toBool(), true);
+    }
+
     void mcp_digest_daily_monthly_roundtrip()
     {
         QTemporaryDir dir;
@@ -4382,13 +4489,101 @@ private slots:
         QCOMPARE(back.events[0].lastError, e.lastError);
         QCOMPARE(back.bookmarks.value(QStringLiteral("download")), qint64(999));
 
-        // 坏档容错：空版不抛（调用方保内存版不回写覆盖）
+        // 坏 JSON：空版不抛（盘上坏档的 .bad 留证在 loadInboxDocument，见下）
         const InboxDocument bad = InboxDocument::fromJson(QByteArray("not-json"));
         QVERIFY(bad.events.isEmpty());
         // 无 id 残条丢弃
         const InboxDocument partial = InboxDocument::fromJson(
             QByteArrayLiteral("{\"version\":1,\"events\":[{\"source\":\"manual\"}]}"));
         QVERIFY(partial.events.isEmpty());
+    }
+
+    void agentHarnessInboxBadDocEvidence()
+    {
+        // R5-02：坏 inbox.json 改名 .bad 留证后空载——此前坏档原地不动，任一
+        // persist（含 shutdown）都会用空档把它无证覆写掉。目录注入临时目录，
+        // 绝不触碰真实 agentDataDir（CalendarTaskStore 坏档自愈同法）；
+        // 三场景各自独立临时目录（.bad 按先例「留证后不删」，跨场景会串扰）
+        using namespace goodybox::agentharness;
+
+        // 场景①：坏 JSON 档 → .bad 留证 + 空档返回
+        {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString path = dir.path() + QStringLiteral("/inbox.json");
+            // 前置：文件缺失（首次使用）空载，不留 .bad
+            bool badRenamed = true;
+            const InboxDocument missing = loadInboxDocument(dir.path(), &badRenamed);
+            QVERIFY(missing.events.isEmpty());
+            QVERIFY(!badRenamed);
+            QVERIFY(!QFileInfo::exists(path + QStringLiteral(".bad")));
+            // 坏档：留证改名，证 = 原文
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("{ broken json !!");
+            f.close();
+            badRenamed = false;
+            const InboxDocument recovered = loadInboxDocument(dir.path(), &badRenamed);
+            QVERIFY(recovered.events.isEmpty());
+            QVERIFY(recovered.bookmarks.isEmpty());
+            QVERIFY(badRenamed);
+            QVERIFY(!QFileInfo::exists(path)); // 原档已改名，后续 persist 不再覆写它
+            QFile evidence(path + QStringLiteral(".bad"));
+            QVERIFY(evidence.open(QIODevice::ReadOnly));
+            QCOMPARE(evidence.readAll(), QByteArray("{ broken json !!"));
+            evidence.close();
+            // 再来一份坏档：先删旧证再改名——只留最近一份（先例 remove+rename 口径）
+            QFile f2(path);
+            QVERIFY(f2.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f2.write("still broken");
+            f2.close();
+            badRenamed = false;
+            const InboxDocument again = loadInboxDocument(dir.path(), &badRenamed);
+            QVERIFY(again.events.isEmpty());
+            QVERIFY(badRenamed);
+            QFile evidence2(path + QStringLiteral(".bad"));
+            QVERIFY(evidence2.open(QIODevice::ReadOnly));
+            QCOMPARE(evidence2.readAll(), QByteArray("still broken")); // 旧证被顶替
+            evidence2.close();
+        }
+
+        // 场景②：合法空对象 {}——不算坏档，原地保留、空载、不产生 .bad
+        {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString path = dir.path() + QStringLiteral("/inbox.json");
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("{}");
+            f.close();
+            bool badRenamed = true;
+            const InboxDocument empty = loadInboxDocument(dir.path(), &badRenamed);
+            QVERIFY(empty.events.isEmpty());
+            QVERIFY(!badRenamed);
+            QVERIFY(QFileInfo::exists(path));
+            QVERIFY(!QFileInfo::exists(path + QStringLiteral(".bad")));
+        }
+
+        // 场景③：正常档——原样解析（events/bookmarks 往返），无 .bad
+        {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString path = dir.path() + QStringLiteral("/inbox.json");
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QStringLiteral(
+                        "{\"version\":1,\"events\":[{\"id\":\"evt-1\",\"source\":\"manual\","
+                        "\"text\":\"检查日历\",\"status\":\"pending\"}],"
+                        "\"bookmarks\":{\"digest\":123}}")
+                        .toUtf8());
+            f.close();
+            const InboxDocument doc = loadInboxDocument(dir.path());
+            QCOMPARE(doc.events.size(), 1);
+            QCOMPARE(doc.events[0].id, QStringLiteral("evt-1"));
+            QCOMPARE(doc.bookmarks.value(QStringLiteral("digest")), qint64(123));
+            QVERIFY(QFileInfo::exists(path));
+            QVERIFY(!QFileInfo::exists(path + QStringLiteral(".bad")));
+        }
     }
 
     void agentHarnessQueueCounts()
@@ -4422,6 +4617,36 @@ private slots:
         const AgentQueueCounts empty = queueCounts(InboxDocument{}, now);
         QCOMPARE(empty.queued, 0);
         QCOMPARE(empty.scheduled, 0);
+    }
+
+    void agentHarnessCountReview()
+    {
+        // R5-05：状态行「待确认」计数收编纯函数（原 GahModule::queueSummary
+        // 内联遍历）。三形态计数与内联版逐分支一致：正常档只数
+        // status=="review"（精确匹配，无 title 也计）；坏 JSON 解析得空根
+        // 计 0（内联版 fromJson(bad).object()["tasks"].toArray() 同为空数组）；
+        // 空档 {} / tasks 键缺失 / tasks 非数组 / 非 object 条目一律 0
+        using namespace goodybox::agentharness;
+        const QJsonArray tasks = {
+            QJsonObject{{QStringLiteral("title"), QStringLiteral("甲")},
+                        {QStringLiteral("status"), QStringLiteral("review")}},
+            QJsonObject{{QStringLiteral("title"), QStringLiteral("乙")},
+                        {QStringLiteral("status"), QStringLiteral("pending")}},
+            QJsonObject{{QStringLiteral("title"), QStringLiteral("丙")},
+                        {QStringLiteral("status"), QStringLiteral("review")}},
+            QJsonObject{{QStringLiteral("status"), QStringLiteral("review")}}, // 无 title 也计
+            QJsonObject{{QStringLiteral("title"), QStringLiteral("丁")}},     // 无 status 不计
+            QJsonValue(5), // 非 object 条目不计
+        };
+        QJsonObject normal;
+        normal[QStringLiteral("tasks")] = tasks;
+        QCOMPARE(countReview(normal), 3);
+        // 坏 JSON：QJsonDocument::fromJson 失败档的 .object() 即空根 → 0
+        QCOMPARE(countReview(QJsonDocument::fromJson(QByteArrayLiteral("{bad json")).object()), 0);
+        // 空档 / tasks 缺失 / tasks 非数组 → 0
+        QCOMPARE(countReview(QJsonObject{}), 0);
+        QCOMPARE(countReview(QJsonObject{{QStringLiteral("other"), 1}}), 0);
+        QCOMPARE(countReview(QJsonObject{{QStringLiteral("tasks"), QStringLiteral("not-array")}}), 0);
     }
 
     void agentHarnessBackoff()
@@ -4503,41 +4728,127 @@ private slots:
         QVERIFY(cronMatches(QStringLiteral("0 15 1 * 3"), t));  // dom=1 或 周三 → 命中
         QVERIFY(!cronMatches(QStringLiteral("0 15 1 * 4"), t)); // dom=1 且非周四 → 不命中
 
-        // ---- 三件套到期（CRON 口径）：命中分钟触发、同分钟桶防重、开关闸 ----
-        const qint64 now = t.toMSecsSinceEpoch(); // 15:00 整
-        const ScheduleCrons crons;                 // 0 * * * * / 0 4 * * * / 0 * * * *
-        const auto first = dueScheduledTasks(now, QHash<QString, qint64>{}, true, crons);
-        QVERIFY(first.digest && first.todo);
-        QVERIFY(!first.monthly); // 每日 4 点，15:00 不命中
+        // ---- 两件套到期（T-127 批 2 改口径）：命中分钟触发、同分钟桶防重 ----
+        const qint64 now = t.toMSecsSinceEpoch(); // 15:00 整（奇数小时，归纳不发）
+        const ScheduleCrons crons;                 // 0 */2 * * * / 0 21 * * *
+        const auto first = dueScheduledTasks(now, QHash<QString, qint64>{}, crons);
+        QVERIFY(!first.digest);
+        QVERIFY(!first.monthly);
 
+        // 归纳：偶数整点命中（14:00 发、15:00 不发）；同分钟桶防重
+        const QDateTime evenHour(QDate(2026, 12, 2), QTime(14, 0));
+        QVERIFY(dueScheduledTasks(evenHour.toMSecsSinceEpoch(), {}, crons).digest);
         QHash<QString, qint64> firedNow;
-        firedNow.insert(QStringLiteral("digest"), now);
-        firedNow.insert(QStringLiteral("todo"), now);
-        const auto idle = dueScheduledTasks(now, firedNow, true, crons);
-        QVERIFY(!idle.digest && !idle.todo); // 同分钟桶防重
+        firedNow.insert(QStringLiteral("digest"), evenHour.toMSecsSinceEpoch());
+        QVERIFY(!dueScheduledTasks(evenHour.toMSecsSinceEpoch(), firedNow, crons).digest);
 
-        // 待办开关关：todo 不到期，其余不受影响
-        const auto todoOff = dueScheduledTasks(now, {}, false, crons);
-        QVERIFY(!todoOff.todo && todoOff.digest);
+        // 月报：每晚 21 点（21 非偶数，归纳同分钟不误发）
+        const QDateTime nine(QDate(2026, 12, 2), QTime(21, 0));
+        QVERIFY(dueScheduledTasks(nine.toMSecsSinceEpoch(), {}, crons).monthly);
+        QVERIFY(!dueScheduledTasks(nine.toMSecsSinceEpoch(), {}, crons).digest);
 
-        // 月报每日 4 点：4:00 命中（15:00 不命中；分钟桶防重替代旧 ranToday 闸）
-        const QDateTime four(QDate(2026, 12, 2), QTime(4, 0));
-        QVERIFY(dueScheduledTasks(four.toMSecsSinceEpoch(), {}, true, crons).monthly);
-        QVERIFY(!dueScheduledTasks(t.toMSecsSinceEpoch(), {}, true, crons).monthly);
-
-        // 自定义 CRON：digest "0 9-17/2 * * *" → 14:00 不发、16:00 发；
+        // 自定义 CRON：digest "0 16 * * *" → 14:00 不发、16:00 发；
         // 月报改 6 点 → 6:00 发、5:00 不发
         ScheduleCrons ev2;
         ev2.digest = QStringLiteral("0 16 * * *");
         ev2.monthly = QStringLiteral("0 6 * * *");
         const QDateTime twoPm(QDate(2026, 12, 2), QTime(14, 0));
         const QDateTime fourPm(QDate(2026, 12, 2), QTime(16, 0));
-        QVERIFY(!dueScheduledTasks(twoPm.toMSecsSinceEpoch(), {}, true, ev2).digest);
-        QVERIFY(dueScheduledTasks(fourPm.toMSecsSinceEpoch(), {}, true, ev2).digest);
+        QVERIFY(!dueScheduledTasks(twoPm.toMSecsSinceEpoch(), {}, ev2).digest);
+        QVERIFY(dueScheduledTasks(fourPm.toMSecsSinceEpoch(), {}, ev2).digest);
         const QDateTime six(QDate(2026, 12, 2), QTime(6, 0));
         const QDateTime five(QDate(2026, 12, 2), QTime(5, 0));
-        QVERIFY(dueScheduledTasks(six.toMSecsSinceEpoch(), {}, true, ev2).monthly);
-        QVERIFY(!dueScheduledTasks(five.toMSecsSinceEpoch(), {}, true, ev2).monthly);
+        QVERIFY(dueScheduledTasks(six.toMSecsSinceEpoch(), {}, ev2).monthly);
+        QVERIFY(!dueScheduledTasks(five.toMSecsSinceEpoch(), {}, ev2).monthly);
+    }
+
+    // ---- 内置任务 prompt 生成（T-127 批 2）：字面任务头 / 上次归纳时刻
+    // 今日与跨日两分支 / 待办开关附加段与收尾裁剪 / 识别词与禁词契约 ----
+    void agentHarnessBuiltinTaskText()
+    {
+        using namespace goodybox::agentharness;
+        const QDateTime now(QDate(2026, 12, 6), QTime(21, 0));
+        const qint64 nowMs = now.toMSecsSinceEpoch();
+        QHash<QString, qint64> lastFired;
+        lastFired.insert(QStringLiteral("digest"),
+                         QDateTime(QDate(2026, 12, 6), QTime(19, 0)).toMSecsSinceEpoch());
+
+        const QString digest = builtinTaskText(BuiltinTask::Digest, true, nowMs, lastFired);
+        // 任务头字面值（P-109：零推理）
+        QVERIFY(digest.contains(QStringLiteral("今天是 2026-12-06（当地时间，下同），不是任何其他日期。")));
+        QVERIFY(digest.contains(QStringLiteral("当前时刻 21:00")));
+        QVERIFY(digest.contains(QStringLiteral("上次归纳时刻：2026-12-06 19:00（本次只归纳此后的活动）")));
+        QVERIFY(digest.contains(QStringLiteral("since 参数传上文「上次归纳时刻」")));
+        // 开关开：待办附加段 + 收尾待办短语在；两小时口径与 memory 禁写在
+        QVERIFY(digest.contains(QStringLiteral("每两小时一次")));
+        QVERIFY(digest.contains(QStringLiteral("另外请顺手整理待办")));
+        QVERIFY(digest.contains(QStringLiteral("提案制规则")));
+        QVERIFY(digest.contains(QStringLiteral("≤10 个汉字")));
+        QVERIFY(digest.contains(QStringLiteral("提交了哪些待办提案及 reason 要点")));
+        QVERIFY(digest.contains(QStringLiteral("不写 memory/ 文件")));
+        // TS scheduleKind 契约：识别词在、禁词不在
+        QVERIFY(digest.contains(QStringLiteral("定时归纳")));
+        QVERIFY(!digest.contains(QStringLiteral("待办自动管理")));
+        QVERIFY(!digest.contains(QStringLiteral("月报探查")));
+
+        // 开关关：附加段与待办收尾裁剪，归纳收尾保留
+        const QString digestOff = builtinTaskText(BuiltinTask::Digest, false, nowMs, lastFired);
+        QVERIFY(!digestOff.contains(QStringLiteral("另外请顺手整理待办")));
+        QVERIFY(!digestOff.contains(QStringLiteral("提案制规则")));
+        QVERIFY(!digestOff.contains(QStringLiteral("提交了哪些待办提案")));
+        QVERIFY(digestOff.contains(QStringLiteral("核对后无需变更的事项")));
+        QVERIFY(digestOff.contains(QStringLiteral("不写 memory/ 文件")));
+
+        // 跨日分支：旧 bookmark 是昨天 → 今天 00:00
+        QHash<QString, qint64> yesterday;
+        yesterday.insert(QStringLiteral("digest"),
+                         QDateTime(QDate(2026, 12, 5), QTime(23, 0)).toMSecsSinceEpoch());
+        const QString digestCross = builtinTaskText(BuiltinTask::Digest, false, nowMs, yesterday);
+        QVERIFY(digestCross.contains(QStringLiteral("上次归纳时刻：2026-12-06 00:00")));
+
+        // 无 bookmark（首跑）→ 今天 00:00
+        const QString digestFresh = builtinTaskText(BuiltinTask::Digest, false, nowMs, {});
+        QVERIFY(digestFresh.contains(QStringLiteral("上次归纳时刻：2026-12-06 00:00")));
+
+        // 月报：字面头在、原文锚点在、无归纳增量行与待办段
+        const QString monthly = builtinTaskText(BuiltinTask::Monthly, true, nowMs, lastFired);
+        QVERIFY(monthly.contains(QStringLiteral("当前时刻 21:00")));
+        QVERIFY(monthly.contains(QStringLiteral("每天晚上一次")));
+        QVERIFY(monthly.contains(QStringLiteral("当月月报无缺漏")));
+        QVERIFY(!monthly.contains(QStringLiteral("上次归纳时刻")));
+        QVERIFY(!monthly.contains(QStringLiteral("另外请顺手整理待办")));
+    }
+
+    // ---- CRON 镜像清单（R5-T06，运行 #5 批 D）：与 TS 侧
+    // gah/test/cron-mirror.test.ts 逐字对齐（合法 9 + 非法 13），同一组
+    // 表达式字面量两侧判定必须一致，改清单须双侧同步 ----
+    void agentHarnessCronMirror()
+    {
+        using namespace goodybox::agentharness;
+        // 合法 9 条
+        QVERIFY(cronValid(QStringLiteral("* * * * *")));     // 全星：每分钟
+        QVERIFY(cronValid(QStringLiteral("*/5 * * * *")));   // 步进
+        QVERIFY(cronValid(QStringLiteral("0 9 * * 1-5")));   // 工作日区间
+        QVERIFY(cronValid(QStringLiteral("0 4 1,15 * *")));  // 列表
+        QVERIFY(cronValid(QStringLiteral("59 23 31 12 7"))); // 五段边界极值 + 周日 7（归一 0）
+        QVERIFY(cronValid(QStringLiteral("0 0 * * 0")));     // 周日 0 形态（0/7 双写口径的另一侧）
+        QVERIFY(cronValid(QStringLiteral("1-10,20 */2 * * *"))); // 区间列表 + 步进混合
+        QVERIFY(cronValid(QStringLiteral("1-30/5 * * * *"))); // 区间步进（a-b/n）
+        QVERIFY(cronValid(QStringLiteral("  0 9 * * *  "))); // 前后空白容错（两侧都按 \s+ 切段）
+        // 非法 13 条
+        QVERIFY(!cronValid(QStringLiteral("60 * * * *")));   // 分越界（0-59）
+        QVERIFY(!cronValid(QStringLiteral("* 24 * * *")));  // 时越界（0-23）
+        QVERIFY(!cronValid(QStringLiteral("* * 0 * *")));   // 日越界（1-31）
+        QVERIFY(!cronValid(QStringLiteral("* * * 13 *")));  // 月越界（1-12）
+        QVERIFY(!cronValid(QStringLiteral("* * * * 8")));   // 周越界（0-7）
+        QVERIFY(!cronValid(QStringLiteral("* * * * 8-10"))); // 周越界区间
+        QVERIFY(!cronValid(QStringLiteral("* * * *")));     // 缺段（四段）
+        QVERIFY(!cronValid(QStringLiteral("* * * * * *"))); // 多段（六段）
+        QVERIFY(!cronValid(QStringLiteral("@daily")));      // 简写不支持（零依赖五段解析器）
+        QVERIFY(!cronValid(QStringLiteral("@hourly")));     // 简写不支持（同上）
+        QVERIFY(!cronValid(QStringLiteral("")));            // 空串
+        QVERIFY(!cronValid(QStringLiteral("a * * * *")));   // 非数字
+        QVERIFY(!cronValid(QStringLiteral("*/0 * * * *"))); // 步进非正
     }
 
     // ---- 批1 测试保护网：四处抽纯决策直测（OCR 空闲回收/剪贴板防抖/下载收尾） ----

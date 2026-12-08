@@ -4,7 +4,7 @@
 // 队列排空）保证——本类只负责单次 run 的回合推进。
 // ============================================================
 
-import { isContextOverflow, spillLargeToolResults } from "../compaction/spill.ts";
+import { gateToolResult, isContextOverflow, PROACTIVE_GATE_CHARS, spillLargeToolResults } from "../compaction/spill.ts";
 import { sanitizeToolPairing } from "../session/sanitize.ts";
 import type {
   ChatMessage,
@@ -43,8 +43,12 @@ export interface LoopOptions {
   turnTimeoutMs?: number;
   /** 稳定前缀（persona+AGENTS.md+记忆索引，蓝图 §2.5 第①②层），每轮装配在最前 */
   systemPrompt?: string;
-  /** spill 兜底目录（蓝图 §2.5：单轮超窗→大工具结果落盘+同轮重试；缺省关闭） */
+  /** spill 兜底目录（蓝图 §2.5：单轮超窗→大工具结果落盘+同轮重试；缺省关闭）。
+   *  也是主动闸的落盘目录（批 1-4）：结果超 toolResultCapChars 落盘回引用 */
   spillDir?: string;
+  /** 主动闸阈值（T-127 批 1-4，默认 8192，0 关）：工具结果超过阈值不再原样
+   *  进上下文——全文落盘 spillDir、模型只见 stub；大结果不进历史（R2 根修） */
+  toolResultCapChars?: number;
   /** 工具开关（T-115 MCP 页逐项开关）：返回 false 的工具不进模型工具面；
    *  模型点名调用已禁用工具以文本回告（模型可自纠改道），每次 run 现查 */
   toolEnabled?: (name: string) => boolean;
@@ -55,6 +59,9 @@ export interface RunOutcome {
   reply: string;
   turns: number;
   usage: Usage;
+  /** 末轮真实 promptTokens（T-127 批 1-5，P-120 根修）：压缩判据读「当前
+   *  真实占用」而非整轮累计流量——2~3 轮的 run 不再在三分之一线就触发 */
+  lastPromptTokens: number;
   /** 本次 run 追加的全部消息（按序，供会话 JSONL 追加落盘） */
   newMessages: ChatMessage[];
 }
@@ -98,6 +105,7 @@ export class AgentLoop {
   private readonly turnTimeoutMs: number;
   private readonly systemPrompt?: string;
   private readonly spillDir?: string;
+  private readonly toolResultCapChars: number;
   private readonly toolEnabled?: (name: string) => boolean;
   private readonly onEvent: (e: RunEvent) => void;
 
@@ -108,6 +116,7 @@ export class AgentLoop {
     this.turnTimeoutMs = opts.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     this.systemPrompt = opts.systemPrompt;
     this.spillDir = opts.spillDir;
+    this.toolResultCapChars = opts.toolResultCapChars ?? PROACTIVE_GATE_CHARS;
     this.toolEnabled = opts.toolEnabled;
     this.onEvent = opts.onEvent ?? (() => {});
   }
@@ -153,6 +162,7 @@ export class AgentLoop {
       { role: "user", content: userText },
     ];
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
+    let lastPromptTokens = 0;
     let reply = "";
 
     for (let turn = 1; turn <= this.maxTurns; turn++) {
@@ -193,6 +203,10 @@ export class AgentLoop {
 
       usage.promptTokens += result.usage?.promptTokens ?? 0;
       usage.completionTokens += result.usage?.completionTokens ?? 0;
+      // 缓存三分累计（批 3 记账）：字段缺失按 0，有报即累加
+      usage.cacheHitTokens = (usage.cacheHitTokens ?? 0) + (result.usage?.cacheHitTokens ?? 0);
+      usage.cacheMissTokens = (usage.cacheMissTokens ?? 0) + (result.usage?.cacheMissTokens ?? 0);
+      lastPromptTokens = result.usage?.promptTokens ?? 0;
       working.push(result.message);
       emit("assistant-message", { turn, message: result.message });
 
@@ -204,29 +218,47 @@ export class AgentLoop {
           reply,
           turns: turn,
           usage,
+          lastPromptTokens,
           newMessages: working.slice(safeBase.length + prefixOffset),
         };
       }
 
-      // 工具调用事件先发后执行（T-114 时间线全量可见）：执行前按 calls 序
-      // 逐个 emit tool-call——长 shell 命令执行期间事件流不再静默，/run-events
-      // 时间线上「正在执行什么」即时可见。载荷字段不变（turn/name/arguments）；
-      // 成功路径每次调用仍恰好 1 条 tool-call + 1 条 tool-result（obs 统计按
-      // 事件条数结算，只动时序不动计数）。executeToolCalls 本身抛错时已发的
-      // tool-call 无对应 tool-result——更真实的在飞状态，有意为之
+      // 工具调用事件先发后执行（T-114 时间线全量可见，T-128 批 3）：执行前按
+      // calls 序逐个 emit tool-call——长 shell 命令执行期间事件流不再静默，
+      // /run-events 时间线上「正在执行什么」即时可见。载荷字段不变
+      //（turn/name/arguments）；成功路径每次调用仍恰好 1 条 tool-call + 1 条
+      // tool-result（obs 统计按事件条数结算，只动时序不动计数）。
+      // executeToolCalls 本身抛错时已发的 tool-call 无对应 tool-result——更
+      // 真实的在飞状态，有意为之
       for (const call of calls) {
         emit("tool-call", { turn, name: call.function.name, arguments: call.function.arguments });
       }
-      // 并行执行全部工具调用，结果按调用序回填 tool 消息
+      // 并行执行全部工具调用，结果按调用序回填 tool 消息；回填前过主动闸
+      //（T-127 批 1-4）：超阈值结果全文落盘、模型只见 stub（大结果不进历史）
       const results = await executeToolCalls(calls, this.tools, enabledOf);
+      const gatedFiles: string[] = [];
       for (let i = 0; i < calls.length; i++) {
-        emit("tool-result", { turn, name: calls[i].function.name, result: results[i] });
+        let content = results[i];
+        if (this.toolResultCapChars > 0) {
+          const g = gateToolResult(
+            content,
+            this.spillDir,
+            `${runId.slice(0, 8)}-${turn}-${i}`,
+            this.toolResultCapChars,
+          );
+          if (g.file) gatedFiles.push(g.file);
+          content = g.content;
+        }
+        emit("tool-result", { turn, name: calls[i].function.name, result: content });
         working.push({
           role: "tool",
           tool_call_id: calls[i].id,
           name: calls[i].function.name,
-          content: results[i],
+          content,
         });
+      }
+      if (gatedFiles.length > 0) {
+        emit("spill", { proactive: true, turn, files: gatedFiles });
       }
     }
     emit("run-error", { error: `超过回合上限 ${this.maxTurns}` });

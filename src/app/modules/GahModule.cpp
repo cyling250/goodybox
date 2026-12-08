@@ -324,13 +324,15 @@ void GahModule::shutdown()
         m_keepAliveTimer->stop(); // parent=this，本体随模块析构
         m_keepAliveTimer = nullptr;
     }
+    // 槽撤销必须先于收口与模块析构（R5-08）：槽 lambda 捕获 this、本体存在
+    // AppServices（活得比本模块久），反装配后若不撤，设置页 1s 轮询照旧调用
+    // 即悬垂 UAF——此处先撤槽，此后任何槽调用都被 SettingsDialog 的判空守卫
+    // 拦下；m_keepAliveTimer 已先行置 nullptr，gahSetKeepAlive 内的
+    // `if (!m_keepAliveTimer) return;` 悬垂防护保持双保险语义
+    revokeSlots();
     shutdownSidecar();
 }
 
-// 连带收口自家 sidecar：JSONL 追加式存储强杀安全（对齐 DSH 口径）；撤销
-// 设置页双槽防悬垂。退出路径与总开关关停共用；**/T 杀进程树**——node 的
-// 子进程 mcp_server 随树收口（架构核对 2026-12-02：QProcess::kill 只杀
-// node 本体，mcp_server 会成孤儿）。退出后无看门狗，不会有机制复活 GAH
 // INI 旧 API 键一次性迁移（T-120）：模型 API 编辑口移驻网页后，config.json
 // provider 节成为唯一真源。仅当 config 缺 apiKey 且 INI translate/apiKey 有值
 // 时迁入（key/baseURL/model + id 按 baseURL 逐商映射 + apiKeyEnv/contextTokens
@@ -338,11 +340,21 @@ void GahModule::shutdown()
 void GahModule::migrateProviderFromIni()
 {
     const QString cfgPath = Paths::gahHome() + QStringLiteral("/config.json");
+    bool cfgBad = false; // config.json 存在但坏档（解析失败/根非 object）
     QJsonObject root;
     {
         QFile f(cfgPath);
-        if (f.open(QIODevice::ReadOnly))
-            root = QJsonDocument::fromJson(f.readAll()).object();
+        if (f.open(QIODevice::ReadOnly)) {
+            const QByteArray raw = f.readAll();
+            // 坏档判定口径与 agentharness::loadInboxDocument 一致（批B验收补充）：
+            // 解析失败或根非 object 为坏；合法空对象 {} 与空数组 [] 不算坏
+            QJsonParseError parseError;
+            const QJsonDocument parsed = QJsonDocument::fromJson(raw, &parseError);
+            const bool legalEmptyArray = parsed.isArray() && parsed.array().isEmpty();
+            cfgBad = parseError.error != QJsonParseError::NoError
+                     || (!parsed.isObject() && !legalEmptyArray);
+            root = parsed.object();
+        }
     }
     QJsonObject provider = root.value(QStringLiteral("provider")).toObject();
     if (!provider.value(QStringLiteral("apiKey")).toString().isEmpty())
@@ -378,6 +390,16 @@ void GahModule::migrateProviderFromIni()
     if (provider.value(QStringLiteral("contextTokens")).toDouble(0) <= 0)
         provider[QStringLiteral("contextTokens")] = 131072;
     root[QStringLiteral("provider")] = provider;
+    // 坏档留证（批B验收补充，.bad 纪律）：走到这里即将用新档覆写 config.json，此前坏档（可能
+    // 含用户手改配置）无证丢失——与批 B TS 侧 loadConfig 的 .bad 口径对齐、
+    // 判定同 loadInboxDocument。置此而非迁移入口：INI 无 key 的早退分支必须
+    // 维持「不动任何文件」现状。先删旧证再改名（只留最近一份证），改名失败
+    // 不阻塞迁移——原档原地保留，将被覆写（与 loadInboxDocument 同取舍）
+    if (cfgBad) {
+        const QString bad = cfgPath + QStringLiteral(".bad");
+        QFile::remove(bad);
+        QFile::rename(cfgPath, bad);
+    }
     QDir().mkpath(Paths::gahHome());
     QSaveFile f(cfgPath);
     if (f.open(QIODevice::WriteOnly)) {
@@ -400,15 +422,16 @@ void GahModule::openGatewayView(const QString &view)
     QDesktopServices::openUrl(url);
 }
 
+// 连带收口自家 sidecar：JSONL 追加式存储强杀安全（对齐 DSH 口径）。退出
+// 路径与总开关关停共用；**/T 杀进程树**——node 的子进程 mcp_server 随树
+// 收口（架构核对 2026-12-02：QProcess::kill 只杀 node 本体，mcp_server 会
+// 成孤儿）。退出后无看门狗，不会有机制复活 GAH。
+// R5-08：槽撤销已拆至 revokeSlots（仅 shutdown 反装配路径调用），开关关停
+// 不再撤销槽位——否则「关→再开」后 SettingsDialog 判空守卫直接跳过
+// gahSetKeepAlive(true)，看门狗不重启、侧车不拉起，状态行与对话入口卡死
+// 到重启 GoodyBox
 void GahModule::shutdownSidecar()
 {
-    if (m_services) {
-        m_services->gahSetKeepAlive = nullptr;
-        m_services->gahEngineStatus = nullptr;
-        m_services->gahGatewayUrl = nullptr;
-        m_services->gahOpenChat = nullptr;
-        m_services->gahOpenView = nullptr;
-    }
     if (m_gah && m_gah->state() != QProcess::NotRunning) {
         const qint64 pid = m_gah->processId();
         m_gah->kill();
@@ -418,6 +441,22 @@ void GahModule::shutdownSidecar()
                            QStringLiteral("/T"), QStringLiteral("/F")});
     }
     m_gatewayUrl.clear();
+}
+
+// 撤销五个 AppServices 槽（总开关/状态行/网关地址/对话入口/栏目直达），
+// 只在模块 shutdown() 反装配路径调用（R5-08 自 shutdownSidecar 拆出）：
+// 槽 lambda 捕获 this 而本体在 AppServices（随应用壳存活），模块析构后不撤
+// 即悬垂；反装配先撤槽再析构成员，后续槽调用一律被调用方判空守卫拦下。
+// 总开关「关」路径只收口进程不撤槽，槽位原样保留供「再开」直接复用
+void GahModule::revokeSlots()
+{
+    if (!m_services)
+        return;
+    m_services->gahSetKeepAlive = nullptr;
+    m_services->gahEngineStatus = nullptr;
+    m_services->gahGatewayUrl = nullptr;
+    m_services->gahOpenChat = nullptr;
+    m_services->gahOpenView = nullptr;
 }
 
 // ---- sidecar 拉起与保活看门狗 ----
@@ -675,8 +714,9 @@ QString GahModule::queueSummary()
     int pending = 0;
     int scheduled = 0;
     int review = 0;
-    // 解析容错与计数委托 agentharness 单一实现（queueCounts 纯函数，可单测；
-    // 排定 = nextAttemptMs>now 的未到期条目）
+    // 解析容错与计数全数委托 agentharness 单一实现（queueCounts/countReview
+    // 纯函数，可单测；排定 = nextAttemptMs>now 的未到期条目；坏 JSON 空
+    // 返回 0——两函数容错分支均与原内联实现逐分支等价，R5-05 收编）
     QFile inboxFile(Paths::agentDataDir() + QStringLiteral("/inbox.json"));
     if (inboxFile.open(QIODevice::ReadOnly)) {
         const agentharness::AgentQueueCounts counts = agentharness::queueCounts(
@@ -685,16 +725,9 @@ QString GahModule::queueSummary()
         scheduled = counts.scheduled;
     }
     QFile tasksFile(Paths::gahHome() + QStringLiteral("/tasks.json"));
-    if (tasksFile.open(QIODevice::ReadOnly)) {
-        const QJsonArray tasks = QJsonDocument::fromJson(tasksFile.readAll())
-                                     .object()[QStringLiteral("tasks")]
-                                     .toArray();
-        for (const auto &v : tasks) {
-            if (v.toObject()[QStringLiteral("status")].toString()
-                == QStringLiteral("review"))
-                review++;
-        }
-    }
+    if (tasksFile.open(QIODevice::ReadOnly))
+        review = agentharness::countReview(
+            QJsonDocument::fromJson(tasksFile.readAll()).object());
     m_summaryCache = QStringLiteral("队列 %1 · 排定 %2 · 待确认 %3")
                          .arg(pending)
                          .arg(scheduled)

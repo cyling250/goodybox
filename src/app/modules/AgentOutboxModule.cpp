@@ -57,14 +57,13 @@ void AgentOutboxModule::init(AppServices &services)
     processOutbox(); // 冷启动存量（上一代进程遗漏的文件）补发
 }
 
+// 收口：只停重查定时器。无发布槽可撤（watcher/防抖 timer 均随模块析构，
+// R5-06 删原空 if 壳、注释上移至此）
 void AgentOutboxModule::shutdown()
 {
     if (m_retryTimer) {
         m_retryTimer->stop();
         m_retryTimer = nullptr;
-    }
-    if (m_services) {
-        // 无发布槽可撤（watcher 随模块析构）
     }
 }
 

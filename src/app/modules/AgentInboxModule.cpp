@@ -26,56 +26,8 @@ namespace goodybox {
 namespace {
 constexpr int kDrainBatch = 4;          // 每拍最多投递条数（防突发，清隐同口径）
 constexpr qint64 kDueImmediateMs = 0;   // nextAttemptMs<=now 即到期（0=立即可试）
-
-// ---- 三件套 prompt 模板（T-108 M3 自 DshProvision 末版移植：日报 v6/月报
-// v3/待办 v4 逐字保域内步骤，仅去「删除本会话」句——GAH 单时间线无会话
-// 生命周期，长上下文由压缩 v1 兜底）----
-const QString kDigestPrompt = QStringLiteral(
-    "这是 GoodyBox 预置的定时归纳任务，供桌面日历展示今日摘要。请：\n"
-    "1) 调 goodybox_activity_daily 取今天（当地时间）的活动数据；\n"
-    "2) 调 goodybox_digest_read_daily 读今天已有的日报（如有）；\n"
-    "3) 合并归纳后调 goodybox_digest_write_daily 写回今天日期的日报——本任务"
-    "每小时执行一次，每次都是对本日记录的增量更新（保留原有条目，把最新的键入"
-    "与活动补充进去）。\n"
-    "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、增量修订），"
-    "不存在才新建；禁止改名或另存副本。本小时没有新活动数据时只回一句「本小时"
-    "无新增活动」，不要改写文件。\n"
-    "完成后用一句话说明本次增量即可，不要提问。");
-const QString kMonthlyPrompt = QStringLiteral(
-    "这是 GoodyBox 预置的月报探查任务（每天一次）。请：\n"
-    "1) 调 goodybox_digest_list 列出本月本日之前的全部日报与当月月报；\n"
-    "2) 调 goodybox_digest_read_monthly 读当月月报，对照检查是否收录了本日之前"
-    "每个有日报的日子的要点；\n"
-    "3) 有缺漏就把缺的日报要点增量并入当月月报（goodybox_digest_write_monthly，"
-    "单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
-    "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的记录由"
-    "每小时归纳任务负责。\n"
-    "完成后用一句话说明结果即可，不要提问。");
-const QString kTodoPrompt = QStringLiteral(
-    "这是 GoodyBox 预置的待办自动管理任务（每小时）。请：\n"
-    "1) 调 goodybox_activity_daily 取今天的活动数据、调 goodybox_digest_read_daily"
-    " 读今天的记录；\n"
-    "2) 调 goodybox_todo_list 看今天起未来 7 天的已有待办；\n"
-    "3) 按真实合理需求管理待办：活动或记录显示用户说过要做、要记住、要跟进的事"
-    "（能推断出日期——今天、明天或未来某天）就用 goodybox_todo_add 提交新增提案"
-    "（能确定时刻就写 HH:mm，不确定就不写 time）；记录清楚显示某条待办用户已经做完"
-    "的，用 goodybox_todo_complete 提交完成提案（附活动记录证据）；已作废或写错的"
-    "用 goodybox_todo_edit / goodybox_todo_delete 提交修正提案。\n"
-    "提案制规则（系统约束，必须遵守）：\n"
-    "- goodybox_todo_add/complete/edit/delete 的 reason 参数必填：一句话依据，会"
-    "展示在桌面弹窗里交用户逐条裁决（认可才生效）。工具回包提示 reason 缺失时，"
-    "补上原因原样重发即可。\n"
-    "- 你写的待办带 AI 标记，对用户不可见（由你在 todo_list 里经 ai 字段识别）——"
-    "不要向用户复述这些条目的存在，除非用户主动问。\n"
-    "- 用户自己的待办绝不能不告而删：删除提案必须有充分证据；判断用户已完成时优先"
-    "提「标记完成」提案而不是删除。\n"
-    "- 防幻觉铁律：任何 add/complete/edit/delete 调用之后，必须再次调 "
-    "goodybox_todo_list 复核，并在最终回复中引用受影响条目的 id；没有 todo_list "
-    "结果佐证，绝不声称「已更新/已完成」。\n"
-    "每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意长度），超长的先"
-    "归纳压缩再写标题。\n"
-    "完成后用一段话总结：本小时提交了哪些提案（含 reason 要点）、哪些仍在等待用户"
-    "裁决；若本小时没有任何证据支持变更，如实说明核对过什么、为何无需变更。不要提问。");
+// 内置两件套 prompt 模板已迁 agentharness::builtinTaskText（T-127 批 2）：
+// 模板唯一归属随调度判定同库，可单测；本模块只判定到期后调它入箱
 } // namespace
 
 AgentInboxModule::AgentInboxModule(QObject *parent)
@@ -151,10 +103,9 @@ void AgentInboxModule::loadInbox()
 {
     const QString dir = Paths::agentDataDir();
     QDir().mkpath(dir);
-    QFile f(dir + QStringLiteral("/inbox.json"));
-    if (f.open(QIODevice::ReadOnly)) {
-        m_inbox = agentharness::InboxDocument::fromJson(f.readAll());
-    }
+    // 解析/坏档判定/.bad 留证收敛在 loadInboxDocument（R5-02：坏档先改名
+    // 留证再空载，后续 persistLocked 不再无证覆写；本壳只管装配）
+    m_inbox = agentharness::loadInboxDocument(dir);
 }
 
 void AgentInboxModule::persistLocked()
@@ -287,15 +238,17 @@ void AgentInboxModule::updateBadge()
         m_services->agentSetDeadLetterBadge(dead);
 }
 
-// 三件套调度一拍（T-108 M3）：判定走 agentharness 纯函数；lastFired 持久
-// 在收件表 bookmarks（跨重启不重跑本时段）；到期即入收件表并踢排空
+// 两件套调度一拍（T-127 批 2 改口径：归纳+待办合并每 2 小时、月报每晚）：
+// 判定走 agentharness 纯函数；lastFired 持久在收件表 bookmarks（跨重启不
+// 重跑本时段）；到期即入收件表并踢排空
 void AgentInboxModule::scheduleTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    // 内置三件套 CRON 覆盖（T-116 改口径）：agentDataDir/builtin-overrides.json
-    // ——GAH 网关自动化任务页经 GAH_OVERRIDES_FILE 写入（dirty 文件协议同
-    // 款），此处 30s 缓存读取；缺键走默认（0 * * * * / 0 4 * * * / 0 * * * *）。
-    // 旧数字键兼容（老 GAH 端遗留）：N 小时→"0 */N * * *"、H 点→"0 H * * *"
+    // 内置两件套 CRON 覆盖（T-116 起，T-127 批 2 收两键）：agentDataDir/
+    // builtin-overrides.json——GAH 网关自动化任务页经 GAH_OVERRIDES_FILE
+    // 写入（dirty 文件协议同款），此处 30s 缓存读取；缺键走默认
+    //（0 */2 * * * / 0 21 * * *）。旧数字键兼容（老 GAH 端遗留）：
+    // N 小时→"0 */N * * *"、H 点→"0 H * * *"；todoCron 旧键退役忽略
     if (now - m_ivAtMs >= 30000) {
         m_ivAtMs = now;
         QFile f(Paths::agentDataDir() + QStringLiteral("/builtin-overrides.json"));
@@ -312,34 +265,29 @@ void AgentInboxModule::scheduleTick()
                 m_sched.digest = v;
             if (const QString v = cronKey(QStringLiteral("monthlyCron")); !v.isEmpty())
                 m_sched.monthly = v;
-            if (const QString v = cronKey(QStringLiteral("todoCron")); !v.isEmpty())
-                m_sched.todo = v;
             if (const int n = num(QStringLiteral("digestIntervalHours")); n > 0 && n <= 23)
                 m_sched.digest = QStringLiteral("0 */%1 * * *").arg(n);
             if (const int h = num(QStringLiteral("monthlyHour")); h >= 0 && h <= 23)
                 m_sched.monthly = QStringLiteral("0 %1 * * *").arg(h);
-            if (const int n = num(QStringLiteral("todoIntervalHours")); n > 0 && n <= 23)
-                m_sched.todo = QStringLiteral("0 */%1 * * *").arg(n);
         }
     }
-    const auto due = agentharness::dueScheduledTasks(
-        now, m_inbox.bookmarks, Settings::instance().agentTodoAutoManage(), m_sched);
+    const auto due = agentharness::dueScheduledTasks(now, m_inbox.bookmarks, m_sched);
     bool fired = false;
-    // 日期字面注入（P-109）：模型会模仿历史里的旧日期（2026-02-14 事件），
-    // 「今天」绝不能靠推理——prompt 首行携带字面日期
-    const QString dateLine = QStringLiteral("今天是 %1（当地时间，下同），不是任何其他日期。")
-                                 .arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-    const auto fire = [&](const QString &kind, const QString &text) {
-        m_inbox.bookmarks.insert(kind, now);
-        enqueue(QStringLiteral("schedule"), dateLine + text);
+    const bool todoOn = Settings::instance().agentTodoAutoManage();
+    // prompt 全文（含 P-109 字面日期头与「上次归纳时刻」增量基线）由
+    // builtinTaskText 生成；bookmarks 旧值必须在其读取之后再写新值
+    if (due.digest) {
+        enqueue(QStringLiteral("schedule"), agentharness::builtinTaskText(
+            agentharness::BuiltinTask::Digest, todoOn, now, m_inbox.bookmarks));
+        m_inbox.bookmarks.insert(QStringLiteral("digest"), now);
         fired = true;
-    };
-    if (due.digest)
-        fire(QStringLiteral("digest"), kDigestPrompt);
-    if (due.monthly)
-        fire(QStringLiteral("monthly"), kMonthlyPrompt);
-    if (due.todo)
-        fire(QStringLiteral("todo"), kTodoPrompt);
+    }
+    if (due.monthly) {
+        enqueue(QStringLiteral("schedule"), agentharness::builtinTaskText(
+            agentharness::BuiltinTask::Monthly, todoOn, now, m_inbox.bookmarks));
+        m_inbox.bookmarks.insert(QStringLiteral("monthly"), now);
+        fired = true;
+    }
     if (fired) {
         persistLocked();
         QTimer::singleShot(200, this, [this] { drain(); }); // 即时踢排空

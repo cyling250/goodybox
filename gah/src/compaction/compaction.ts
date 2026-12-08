@@ -7,7 +7,7 @@
 // 兜底（单轮超窗→工具结果落盘 spill+截断重试）随实测需要再接。
 // ============================================================
 
-import type { ChatMessage, ChatProvider } from "../provider/types.ts";
+import type { ChatMessage, ChatProvider, Usage } from "../provider/types.ts";
 import { executeToolCalls, type Tool } from "../loop/loop.ts";
 import { sanitizeToolPairing } from "../session/sanitize.ts";
 
@@ -31,8 +31,12 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   turnTimeoutMs: 120_000,
 };
 
-const SAVE_TURNS_MAX = 4;
-const MSG_SERIALIZE_CAP = 4000;
+// 落盘轮 1 轮（T-127 批 1-5，P-120）：一次机会把状态写进 memory/，4 轮
+// 时代的多次重写是输出费用大头之一；序列化单条上限同步收紧
+const SAVE_TURNS_MAX = 1;
+const MSG_SERIALIZE_CAP = 1200;
+/** 浓缩输入总量上限（字符）：超了省略最早的并标注，防大结果把浓缩轮喂爆 */
+const SERIALIZE_TOTAL_CAP = 60_000;
 const RETAIN_FLOOR = 4;
 
 export const SAVE_PROMPT =
@@ -51,17 +55,31 @@ export function promptTokenLimit(cfg: CompactionConfig): number {
 }
 
 function serializeMessages(messages: ChatMessage[]): string {
-  return messages
-    .map((m) => {
-      let content = m.content ?? "";
-      for (const c of m.tool_calls ?? []) {
-        content += `\n[调用 ${c.function.name} ${c.function.arguments.slice(0, 200)}]`;
-      }
-      if (m.role === "tool") content = `[${m.name ?? "tool"} 结果] ${content}`;
-      if (content.length > MSG_SERIALIZE_CAP) content = content.slice(0, MSG_SERIALIZE_CAP) + "…";
-      return `${m.role}: ${content}`;
-    })
-    .join("\n\n");
+  const parts = messages.map((m) => {
+    let content = m.content ?? "";
+    for (const c of m.tool_calls ?? []) {
+      content += `\n[调用 ${c.function.name} ${c.function.arguments.slice(0, 200)}]`;
+    }
+    if (m.role === "tool") content = `[${m.name ?? "tool"} 结果] ${content}`;
+    if (content.length > MSG_SERIALIZE_CAP) content = content.slice(0, MSG_SERIALIZE_CAP) + "…";
+    return `${m.role}: ${content}`;
+  });
+  // 总量上限（T-127 批 1-5）：从最新往回保留，预算内装不下最早的整批省略
+  // 并标注——压缩后/压缩前体积比最高 0.95 的教训：上限必须同时压单条和总量
+  let total = 0;
+  let startIdx = parts.length;
+  while (startIdx > 0) {
+    const len = parts[startIdx - 1].length;
+    if (total + len > SERIALIZE_TOTAL_CAP && startIdx < parts.length) break; // 至少保留最新一条
+    total += len;
+    startIdx--;
+  }
+  const kept = parts.slice(startIdx);
+  const omitted = parts.length - kept.length;
+  const body = kept.join("\n\n");
+  return omitted > 0
+    ? `（更早 ${omitted} 条已省略：超浓缩输入总量上限 ${SERIALIZE_TOTAL_CAP} 字符）\n\n${body}`
+    : body;
 }
 
 export interface CompactionResult {
@@ -86,21 +104,40 @@ export class Compactor {
   }
 
   shouldCompact(lastRunPromptTokens: number): boolean {
-    // usage.promptTokens 是整轮累计（≥末轮实际），触发略偏早可接受
+    // 入参是末轮真实 promptTokens（批 1-5 起，P-120 根修）：即「下一轮的
+    // 近似占用」；旧口径读整轮累计流量会在 2~3 轮的 run 上提前触发
     return lastRunPromptTokens > promptTokenLimit(this.cfg);
   }
 
   async compact(
     messages: ChatMessage[],
     provider: ChatProvider,
+    opts?: {
+      /** 本次 run 用过的 system 提示（批 1-5）：落盘轮以其开头——字节级
+       *  同串吃 DeepSeek 整单元缓存，压缩落盘轮从「缓存全未命中」转「命中」；
+       *  缺省沿用 messages 自带的 system 前缀（兼容旧调用） */
+      systemPrompt?: string;
+      /** 两轮用量回调（批 3 记账挂点）：compact-save / compact-summary */
+      onUsage?: (kind: "compact-save" | "compact-summary", usage: Usage) => void;
+    },
   ): Promise<CompactionResult> {
-    // system 前缀保留在原位，不参与浓缩
+    // system 前缀：给了本次 run 的 system 提示就整体替换（messages 自带的
+    // 可能是上次压缩时的陈旧前缀）；没给则保留原位前缀，均不参与浓缩
     let systemEnd = 0;
     while (systemEnd < messages.length && messages[systemEnd].role === "system") {
       systemEnd++;
     }
-    const systemPrefix = messages.slice(0, systemEnd);
+    const systemPrefix: ChatMessage[] = opts?.systemPrompt
+      ? [{ role: "system", content: opts.systemPrompt }]
+      : messages.slice(0, systemEnd);
     const body = messages.slice(systemEnd);
+
+    const mergeUsage = (acc: Usage, add: Usage | null): void => {
+      acc.promptTokens += add?.promptTokens ?? 0;
+      acc.completionTokens += add?.completionTokens ?? 0;
+    };
+    const saveUsage: Usage = { promptTokens: 0, completionTokens: 0 };
+    const summaryUsage: Usage = { promptTokens: 0, completionTokens: 0 };
 
     const retainCount = Math.min(
       body.length,
@@ -114,8 +151,13 @@ export class Compactor {
     const old = body.slice(0, start);
 
     if (old.length > 0) {
-      // ①落盘轮：agent 先把状态写进文件记忆（工具全走 fs 围栏）
-      const conversation: ChatMessage[] = [...messages, { role: "user", content: SAVE_PROMPT }];
+      // ①落盘轮：agent 先把状态写进文件记忆（工具全走 fs 围栏）；
+      // 对话以本次 run 用过的 system 提示开头（缓存整单元匹配）
+      const conversation: ChatMessage[] = [
+        ...systemPrefix,
+        ...body,
+        { role: "user", content: SAVE_PROMPT },
+      ];
       for (let turn = 0; turn < SAVE_TURNS_MAX; turn++) {
         // 每轮独立限时（同 loop 轮超时口径）：卡流 provider 由 AbortSignal
         // 掐断，串行链不再被压缩轮无限挂住
@@ -125,6 +167,7 @@ export class Compactor {
           undefined,
           AbortSignal.timeout(this.cfg.turnTimeoutMs ?? 120_000),
         );
+        mergeUsage(saveUsage, result.usage);
         conversation.push(result.message);
         const calls = result.message.tool_calls ?? [];
         if (calls.length === 0) break;
@@ -138,6 +181,7 @@ export class Compactor {
           });
         }
       }
+      opts?.onUsage?.("compact-save", saveUsage);
 
       // ②浓缩轮：老段 → 单条摘要 checkpoint（限时同①，卡流不挂串行链）
       const summary = await provider.turn(
@@ -146,6 +190,8 @@ export class Compactor {
         undefined,
         AbortSignal.timeout(this.cfg.turnTimeoutMs ?? 120_000),
       );
+      mergeUsage(summaryUsage, summary.usage);
+      opts?.onUsage?.("compact-summary", summaryUsage);
       const checkpoint =
         summary.message.content?.trim() || "（摘要生成失败；持久状态以 memory/ 文件为准）";
       const checkpointMsg: ChatMessage = {

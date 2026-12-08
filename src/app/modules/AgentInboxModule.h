@@ -60,10 +60,11 @@ class ManualCommandCard;
 //   * 死信每拍重试一次，成功即除名并减角标
 //   * 手动指令卡（事件源①）：全局热键 Ctrl+Alt+G 唤起小卡提交（A5：
 //     提交→入箱→即时踢排空→<60s 响应）
-//   * 三件套接管（T-108 M3，DSH 退役）：定时器权威回归 GoodyBox——记录
-//     归纳每小时/月报探查每日/待办自动管理每小时（开关 agentTodoAutoManage，
-//     旧 dsh 键迁移），prompt 模板移植自 DshProvision 末版（去会话指令）；
-//     判定=agentharness::dueScheduledTasks 纯函数，lastFired 持久 bookmarks
+//   * 两件套接管（T-108 M3 起，T-127 批 2 改口径；DSH 退役）：定时器权威
+//     回归 GoodyBox——归纳+待办合并每 2 小时（开关 agentTodoAutoManage 只
+//     控制附加段）/月报探查每晚 21 点，prompt 生成=agentharness::
+//     builtinTaskText（模板唯一归属，含 P-109 字面日期头）；判定=
+//     agentharness::dueScheduledTasks 纯函数，lastFired 持久 bookmarks
 // 模块零 include 他人，只走 AppServices 能力槽；跨模块纪律沿用。
 // ============================================================
 class AgentInboxModule : public QObject, public IFeatureModule
@@ -76,7 +77,7 @@ public:
     void shutdown() override;
 
 private:
-    void loadInbox();                  // inbox.json 冷恢复（坏档保内存版不回写）
+    void loadInbox();                  // inbox.json 冷恢复（坏档 .bad 留证+空载，逻辑在 loadInboxDocument）
     void persistLocked();              // QSaveFile 原子落盘（调用方持锁语义）
     void enqueue(const QString &source, const QString &text);
     void drain();                      // 60s 排空一拍（回调毫秒级，网络全异步）

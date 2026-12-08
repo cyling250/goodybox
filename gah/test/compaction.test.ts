@@ -67,7 +67,8 @@ describe("Compactor.compact", () => {  it("落盘轮真实写 memory 文件，�
     const home = await mkdtemp(path.join(tmpdir(), "gah-comp-"));
     const fsTool = createFsTool(home);
     const provider = new ScriptedProvider([
-      // 落盘轮：模型调 fs 写 memory，然后收口
+      // 落盘轮（批 1-5 起 1 轮封顶）：模型调 fs 写 memory——写完即收，
+      // 下一轮就是浓缩轮（旧 4 轮口径的「已保存」收尾轮已不存在）
       turn({
         message: {
           role: "assistant",
@@ -88,7 +89,6 @@ describe("Compactor.compact", () => {  it("落盘轮真实写 memory 文件，�
           ],
         },
       }),
-      turn({ message: assistant("已保存") }),
       // 浓缩轮
       turn({ message: assistant("摘要：完成了 A 与 B，待办 C。") }),
     ]);
@@ -124,6 +124,77 @@ describe("Compactor.compact", () => {  it("落盘轮真实写 memory 文件，�
     const result = await compactor.compact([user("唯一一条")], provider);
     expect(result.droppedCount).toBe(0);
     expect(result.messages).toHaveLength(1);
+  });
+
+  // ---- T-127 批 1-5：落盘轮限 1 轮 / system 前缀 / 用量回调 ----
+
+  it("落盘轮限 1 轮、以本次 run 的 system 提示开头、onUsage 两轮回报", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "gah-comp-"));
+    const fsTool = createFsTool(home);
+    const provider = new ScriptedProvider([
+      // 落盘轮（1 轮封顶）：模型调 fs 写 memory——旧口径会再给它 3 轮重写
+      turn({
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "c1",
+              type: "function",
+              function: {
+                name: "fs",
+                arguments: JSON.stringify({
+                  action: "write_file",
+                  path: "memory/state.md",
+                  content: "续命状态",
+                }),
+              },
+            },
+          ],
+        },
+      }),
+      turn({ message: assistant("摘要正文") }),
+    ]);
+    const compactor = new Compactor({ contextTokens: 131072 }, [fsTool]);
+    const usages: Array<{ kind: string; usage: Usage }> = [];
+    const messages: ChatMessage[] = [
+      sys("上次压缩时的陈旧 system"),
+      ...Array.from({ length: 10 }, (_, i) => user(`历史消息 ${i + 1}`)),
+    ];
+    const result = await compactor.compact(messages, provider, {
+      systemPrompt: "本次 run 的 system 提示",
+      onUsage: (kind, usage) => usages.push({ kind, usage }),
+    });
+
+    expect(provider.calls, "落盘 1 轮 + 浓缩 1 轮 = 共 2 次（4 轮时代会是 5 次）").toHaveLength(2);
+    // 落盘轮对话以本次 run 的 system 提示开头（字节级同串吃整单元缓存），
+    // messages 自带的陈旧前缀被替换
+    expect(provider.calls[0][0]).toEqual({ role: "system", content: "本次 run 的 system 提示" });
+    // 基线同样带新前缀
+    expect(result.messages[0]).toEqual({ role: "system", content: "本次 run 的 system 提示" });
+    // fs 真实写入仍生效
+    expect(await readFile(path.join(home, "memory", "state.md"), "utf8")).toBe("续命状态");
+    // onUsage：save 轮与浓缩轮分开回报
+    expect(usages.map((u) => u.kind)).toEqual(["compact-save", "compact-summary"]);
+    expect(usages[0].usage).toEqual({ promptTokens: 1, completionTokens: 1 });
+    expect(usages[1].usage).toEqual({ promptTokens: 1, completionTokens: 1 });
+  });
+
+  it("序列化总量上限：老段超 60K 时省略最早的并标注，浓缩输入不再无界", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "gah-comp-"));
+    const provider = new ScriptedProvider([
+      turn({ message: assistant("已保存") }),
+      turn({ message: assistant("摘要") }),
+    ]);
+    const compactor = new Compactor({}, [createFsTool(home)]);
+    // 100 条 × ~2K：单条被 MSG_SERIALIZE_CAP 压到 ~1.2K 后总量仍约 100K，
+    // 远超 60K 上限——老段（100−16 保留）必须在浓缩前省略 earliest
+    const big = Array.from({ length: 100 }, (_, i) => user(`长消息${i}：${"长".repeat(2000)}`));
+    await compactor.compact([sys("s"), ...big], provider);
+
+    const summaryInput = provider.calls[1][0].content!;
+    expect(summaryInput.length, "浓缩输入被总量上限压住").toBeLessThan(62_000);
+    expect(summaryInput).toContain("已省略");
   });
 
   // 工单批3-7：压缩轮限时——永挂卡流的 provider（仅在 abort 时按 fetch 口径

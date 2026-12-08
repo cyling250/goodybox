@@ -17,8 +17,9 @@ namespace goodybox {
 
 namespace {
 
-constexpr int kMaxLinesCap = 500;      // 单流行数上限（防上下文爆炸）
-constexpr int kLineCharCap = 2000;     // 单行截断（防刷屏）
+constexpr int kMaxLinesCap = 200;      // 单流行数上限（防上下文爆炸；批 2 收紧自 500）
+constexpr int kLineCharCap = 400;      // 单行截断（防刷屏；批 2 收紧自 2000）
+constexpr int kStreamBudgetChars = 20'000; // 单流总量预算（批 2）：超了停并标 truncated
 
 QJsonObject err(const QString &message)
 {
@@ -78,10 +79,13 @@ QJsonArray mcpToolDescriptors(const QString &moduleId)
     QJsonObject activityProps;
     activityProps.insert(QStringLiteral("date"),
                          strProp(QStringLiteral("日期 YYYY-MM-DD，默认今天")));
+    activityProps.insert(QStringLiteral("since"),
+                         strProp(QStringLiteral("可选：只取该时刻之后的记录（YYYY-MM-DD HH:mm），"
+                                              "返回其中最近的 max_lines 条。写日报请传 since 只取增量")));
     activityProps.insert(QStringLiteral("stream"),
                          strProp(QStringLiteral("timeline/keys/textlog/ocrtext/clipboard/all，默认 all")));
     activityProps.insert(QStringLiteral("max_lines"),
-                         intProp(QStringLiteral("每流最多行数，默认 200，上限 500")));
+                         intProp(QStringLiteral("每流最多行数，默认 60，上限 200")));
 
     QJsonObject writeDailyProps;
     writeDailyProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
@@ -111,7 +115,8 @@ QJsonArray mcpToolDescriptors(const QString &moduleId)
                        "点击）、keys（键入文本历史流）、textlog（文本镜像，拼音→汉字 replace 全程）、"
                        "ocrtext（中文上屏识别）、clipboard（剪贴板记录）。"
                        "回答「今天干了什么」或写日报时用本工具取数。"
-                       "stream 传 all 一次取全部（默认）。"),
+                       "stream 传 all 一次取全部（默认）。写日报请传 since 只取增量，"
+                       "不要重复读全天数据。"),
         objectSchema(activityProps));
     // T-120 拆分改名：write/read_daily|monthly_digest → goodybox_digest_*（摘要模块；
     // 旧名经 mcpNormalizeToolName 别名兼容，CRON 提示词已同步换新名）
@@ -160,6 +165,21 @@ QJsonArray mcpToolDescriptors(const QString &moduleId)
     return tools;
 }
 
+// 行时刻提取（批 2 时间窗）：ts > end > start（epoch ms 数字）；
+// 都没有返回 false（调用方在 since 过滤下跳过该行）
+bool activityRowTimeMs(const QJsonObject &row, qint64 *outMs)
+{
+    const char *keys[] = {"ts", "end", "start"};
+    for (const char *k : keys) {
+        const QJsonValue v = row.value(QLatin1String(k));
+        if (v.isDouble()) {
+            *outMs = static_cast<qint64>(v.toDouble());
+            return true;
+        }
+    }
+    return false;
+}
+
 McpToolResult runActivityDaily(const QString &monitorBaseDir, const QJsonObject &args)
 {
     const QString date = args.value(QStringLiteral("date")).toString();
@@ -170,39 +190,104 @@ McpToolResult runActivityDaily(const QString &monitorBaseDir, const QJsonObject 
 
     const QString stream = args.value(QStringLiteral("stream")).toString(QStringLiteral("all"));
     QStringList streams;
-    if (stream == QLatin1String("all"))
-        streams << QStringLiteral("timeline") << QStringLiteral("keys")
-                << QStringLiteral("textlog") << QStringLiteral("ocrtext")
-                << QStringLiteral("clipboard");
-    else if (QStringList{QStringLiteral("timeline"), QStringLiteral("keys"),
+    if (stream == QLatin1String("all")) {
+        // 流顺序（T-127 批 2）：keys 最不值钱放最后——总量预算先掐它
+        streams << QStringLiteral("timeline") << QStringLiteral("textlog")
+                << QStringLiteral("ocrtext") << QStringLiteral("clipboard")
+                << QStringLiteral("keys");
+    } else if (QStringList{QStringLiteral("timeline"), QStringLiteral("keys"),
                          QStringLiteral("textlog"), QStringLiteral("ocrtext"),
                          QStringLiteral("clipboard")}
-                 .contains(stream))
+                 .contains(stream)) {
         streams << stream;
-    else
+    } else {
         return {err(QStringLiteral("stream 仅支持 timeline/keys/textlog/ocrtext/clipboard/all")),
                 true};
+    }
 
-    const int maxLines = qBound(1, args.value(QStringLiteral("max_lines")).toInt(200), kMaxLinesCap);
+    // since（可选，批 2）：只保留该时刻之后的记录，取最近 max_lines 条
+    //（尾部语义——旧口径读文件头对增量任务等于失明，P-121）
+    qint64 sinceMs = 0;
+    bool hasSince = false;
+    const QString since = args.value(QStringLiteral("since")).toString();
+    if (!since.isEmpty()) {
+        const QDateTime t =
+            QDateTime::fromString(since, QStringLiteral("yyyy-MM-dd HH:mm"));
+        if (!t.isValid())
+            return {err(QStringLiteral("since 格式应为 YYYY-MM-DD HH:mm")), true};
+        sinceMs = t.toMSecsSinceEpoch();
+        hasSince = true;
+    }
+    const int maxLines = qBound(1, args.value(QStringLiteral("max_lines")).toInt(60), kMaxLinesCap);
 
     QJsonObject result{{"ok", true}, {"date", dateArg}};
+    if (hasSince)
+        result.insert(QStringLiteral("since"), since);
     QJsonObject perStream;
     for (const QString &s : streams) {
         QFile f(monitorBaseDir + QLatin1Char('/') + dateArg + QLatin1Char('/') + s
                 + QStringLiteral(".jsonl"));
-        QStringList lines;
-        bool truncated = false;
+        // (timeMs, text)；hasSince=false 时 timeMs 无效（不参与过滤与 ts 回显）
+        struct Row
+        {
+            qint64 timeMs = 0;
+            bool timed = false;
+            QString text;
+        };
+        QVector<Row> kept;
         if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            while (!f.atEnd() && lines.size() < maxLines) {
-                const QByteArray line = f.readLine().trimmed();
-                if (line.isEmpty())
+            while (!f.atEnd()) {
+                const QByteArray raw = f.readLine().trimmed();
+                if (raw.isEmpty())
                     continue;
-                lines << QString::fromUtf8(line.left(kLineCharCap));
+                Row row;
+                row.text = QString::fromUtf8(raw.left(kLineCharCap));
+                if (hasSince) {
+                    const QJsonObject o =
+                        QJsonDocument::fromJson(raw).object();
+                    qint64 t = 0;
+                    if (!activityRowTimeMs(o, &t) || t <= sinceMs)
+                        continue; // 无时刻或早于 since → 跳过（增量窗口外）
+                    row.timeMs = t;
+                    row.timed = true;
+                }
+                kept.append(row);
             }
-            truncated = !f.atEnd();
         }
-        perStream.insert(s, QJsonObject{{"lines", QJsonArray::fromStringList(lines)},
-                                        {"truncated", truncated}});
+        bool truncated = false;
+        // 尾部语义：只留最近 max_lines 条
+        if (kept.size() > maxLines) {
+            kept = kept.mid(kept.size() - maxLines);
+            truncated = true;
+        }
+        // 单流总量预算：从最新往回保留，预算外掐掉最早的（keys 流兜底）
+        qsizetype startIdx = 0;
+        qsizetype budget = kStreamBudgetChars;
+        for (qsizetype i = kept.size() - 1; i >= 0; --i) {
+            const qsizetype len = kept.at(i).text.size();
+            if (budget - len < 0 && i < kept.size() - 1) {
+                startIdx = i + 1;
+                truncated = true;
+                break;
+            }
+            budget -= len;
+        }
+        const QVector<Row> rows = kept.mid(startIdx);
+        QJsonArray lines;
+        for (const Row &r : rows)
+            lines.append(r.text);
+        const auto tsOf = [&rows](qsizetype idx) -> QJsonValue {
+            if (idx < 0 || idx >= rows.size() || !rows.at(idx).timed)
+                return QJsonValue();
+            return QDateTime::fromMSecsSinceEpoch(rows.at(idx).timeMs)
+                .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+        };
+        QJsonObject streamOut{{"lines", lines},
+                              {"count", static_cast<int>(rows.size())},
+                              {"truncated", truncated}};
+        streamOut.insert(QStringLiteral("first_ts"), tsOf(0));
+        streamOut.insert(QStringLiteral("last_ts"), tsOf(rows.size() - 1));
+        perStream.insert(s, streamOut);
     }
     result.insert(QStringLiteral("streams"), perStream);
     return {result, false};

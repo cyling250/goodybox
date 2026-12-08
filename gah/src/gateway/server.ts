@@ -92,6 +92,15 @@ export interface GatewayHandlers {
   customAdd(name: string, cron: string, prompt: string): { id: string };
   customUpdate(id: string, patch: Record<string, unknown>): void;
   customDelete(id: string): void;
+  /** 用量与费用面板（批 3）：days 天逐日 token 三分+估价+按 kind 占比、
+   *  今日已用与预算、现行价表（GET /usage/daily?days=N） */
+  usageDaily(days: number): Record<string, unknown>;
+  /** 做梦（批 4）：手动触发一轮记忆整备（串行链后台跑，报告经 status 看） */
+  dreamRun(): { ok: boolean; error?: string };
+  /** 做梦状态：开关/游标/上次运行/积压/最近报告 */
+  dreamStatus(): Record<string, unknown>;
+  /** 做梦报告全文（文件名过 safeName） */
+  dreamReport(file: string): { ok: boolean; report?: unknown; error?: string };
 }
 
 export interface Gateway {
@@ -117,8 +126,13 @@ async function readBody(req: http.IncomingMessage, capBytes: number): Promise<st
     req.on("data", (c: Buffer) => {
       size += c.length;
       if (size > capBytes) {
+        // 超限只 pause 不销毁（R5-12）：此前 destroy() 使分发器 catch 里的
+        // json(res,400) 写在已断 socket 上，客户端只见连接重置拿不到结构化
+        // 400。pause 后 socket 仍可写，由 dispatch catch 写出 400；未消费完
+        // 的请求体让 Node 在响应结束后自行关闭连接（不进 keep-alive 复用）。
+        // SSE 路由不受影响——bodyLimit==null 根本不经 readBody
+        req.pause();
         reject(new Error("body too large"));
-        req.destroy();
         return;
       }
       chunks.push(c);
@@ -137,9 +151,13 @@ function tokenMatches(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-// ---- 文件名白名单（批 5 加固）：单段纯名字，既有放行行为不变。在既有
-// 「拒 / \ ..」之上补：①含冒号一律拒（盘符 C:name / NTFS ADS file:stream
-// 形态）；②Windows 保留设备名拒（按扩展名前的主干判断，大小写不敏感）。
+// ---- 文件名白名单（批 5 加固，R5-11 再加固）：单段纯名字。在既有「拒
+// / \ ..」之上拒：①含冒号一律拒（盘符 C:name / NTFS ADS file:stream 形态）；
+// ②Windows 保留设备名拒（按扩展名前的主干判断，大小写不敏感）；③控制符
+// （\u0000-\u001f，含 \t \n 等）——落在 Windows 文件名合法集外，落盘后在
+// 资源管理器里不可见不可操作；④尾点/尾空格结尾——Win32 命名空间落盘时剥
+// 除尾点尾空格（"a." 实得 "a"），登记名与实得名不对称，且可借「合法后缀+尾
+// 空格」绕扩展名黑名单；⑤trim 后为空（纯空白名，同落不进合法文件名）。
 // 注：main.ts 装配侧同名校验批 6 拆分时收敛到此实现，本批不动 main.ts。----
 const WINDOWS_RESERVED_STEMS = new Set([
   "CON", "PRN", "AUX", "NUL",
@@ -151,6 +169,9 @@ export function safeName(name: string): string | null {
   if (!name || name.includes("/") || name.includes("\\") || name.includes("..")) return null;
   if (name.includes(":")) return null; // 盘符（C:name）/ NTFS ADS（file:stream）
   if (WINDOWS_RESERVED_STEMS.has(name.split(".")[0].toUpperCase())) return null;
+  if (/[\u0000-\u001f]/.test(name)) return null; // 控制符：Windows 文件名合法集外
+  if (/([. ]+)$/.test(name)) return null; // 尾点/尾空格：Win32 落盘剥除，登记名≠实得名
+  if (!name.trim()) return null; // 纯空白
   return name;
 }
 
@@ -219,6 +240,39 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
       method: "GET", path: "/status", auth: true, bodyLimit: null,
       handler: ({ res }) => {
         json(res, 200, handlers.status());
+      },
+    },
+    // 用量与费用面板（批 3）：逐日 token 三分+估价+按 kind 占比、今日与预算
+    {
+      method: "GET", path: "/usage/daily", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 30);
+        json(res, 200, handlers.usageDaily(days));
+      },
+    },
+    // ---- 做梦（批 4）：手动触发 / 状态 / 报告 ----
+    {
+      method: "POST", path: "/dream/run", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.dreamRun());
+      },
+    },
+    {
+      method: "GET", path: "/dream/status", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.dreamStatus());
+      },
+    },
+    {
+      method: "GET", path: "/dream/report", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        const file = url.searchParams.get("file") ?? "";
+        const safe = safeName(file);
+        if (!safe) {
+          json(res, 400, { error: "file 非法（须为单段纯文件名）" });
+          return;
+        }
+        json(res, 200, handlers.dreamReport(safe));
       },
     },
     // ---- 七栏目管理面（T-115）：上下文管理/技能/MCP/个性化提示词 ----

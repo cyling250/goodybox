@@ -17,7 +17,7 @@ import { ApprovalGate, withApproval } from "./approval/policy.ts";
 import { Compactor } from "./compaction/compaction.ts";
 import { loadConfig } from "./config/config.ts";
 import { Feed } from "./feed/feed.ts";
-import { EVENT_RETENTION_MS, RunDb } from "./db/db.ts";
+import { EVENT_DATA_CAP, EVENT_RETENTION_MS, RunDb, toTimelineEvents } from "./db/db.ts";
 import { cronMatches } from "./schedule/cron.ts";
 import { UserTaskStore } from "./schedule/usertasks.ts";
 import { startGateway } from "./gateway/server.ts";
@@ -27,24 +27,36 @@ import { MCP_MODULES } from "./mcp/modules.ts";
 import { ObsLog, scheduleKind } from "./obs/obs.ts";
 import { ensureAgentsSeed } from "./prompt/agents-seed.ts";
 import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
-import { writeOutboxFailure, writeOutboxReply } from "./outbox/reply.ts";
+import { writeOutboxFailure, writeOutboxNotice, writeOutboxReply } from "./outbox/reply.ts";
 import { QuestionStore } from "./questions/questions.ts";
 import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
 import { createGrepTool } from "./tools/grep.ts";
 import { createShellTool } from "./tools/shell.ts";
 import { TaskStore } from "./tasks/tasks.ts";
-import { buildSystemPrompt } from "./prompt/prompt.ts";
+import { buildSystemPrompt, withClock } from "./prompt/prompt.ts";
 import { DEFAULT_CHAT_IDLE_MINUTES, chatPaths, rotateChatEpisode, shouldRotateChat } from "./session/episodes.ts";
 import { OpenAiCompatProvider } from "./provider/provider.ts";
-import { WakeInbox, type WakeItem } from "./session/inbox.ts";
+import { WakeInbox, isStateless, type WakeItem } from "./session/inbox.ts";
 import { loadSkills } from "./skills/loader.ts";
-import { JsonlSession } from "./session/store.ts";
+import { AppendLog, JsonlSession } from "./session/store.ts";
+import { createDrainer } from "./session/drainer.ts";
 import { createFsTool } from "./tools/fs.ts";
 import { createWebStateStore } from "./admin/webstate.ts";
 import { createOverrides } from "./admin/overrides.ts";
 import { createContextAdmin } from "./admin/contextAdmin.ts";
 import { createMcpAdmin } from "./admin/mcpAdmin.ts";
 import { createProviderAdmin } from "./admin/providerAdmin.ts";
+import { DEFAULT_PRICES, estimateCostCny, type PriceTable } from "./usage/cost.ts";
+import { createBudgetGuard } from "./usage/budget.ts";
+import {
+  DEFAULT_DREAM_CONFIG,
+  latestReportFile,
+  readReportFile,
+  runDreamCycle,
+} from "./dream/dream.ts";
+import { dreamBacklogChars } from "./dream/collect.ts";
+import { readDreamState, sameLocalDay, writeDreamState } from "./dream/state.ts";
+import { capValue } from "./util/cap.ts";
 
 function pidAlive(pid: number): boolean {
   try {
@@ -97,6 +109,10 @@ async function main(): Promise<void> {
   feed.subscribe((e) => obs.record(e));
   const session = new JsonlSession(path.join(home, "session.jsonl"));
   await session.load();
+  // 无历史 run 转录流水（T-127 批 1-2）：定时任务按日分文件写 autolog/，
+  // 主时间线只留对话与手动派活（蓝图原则①④——定时任务不背历史、不污染
+  // 主时间线；autolog 只增不回读，30 天前旧档构造时自清）
+  const autolog = new AppendLog(path.join(home, "autolog"));
   // 对话集（视图一）：与自主工作时间线分开（蓝图 §2 原则②），记忆/工具面共用
   let chatSession = new JsonlSession(path.join(home, "chat.jsonl"));
   await chatSession.load();
@@ -141,12 +157,15 @@ async function main(): Promise<void> {
   // .servers），McpHub 统一拉起/对账，网页可热增删启停
   const approvalGate = new ApprovalGate();
   const withGate = (t: Tool): Tool => withApproval(t, approvalGate);
+  // per-run 模式标记（批 1-2）：runWakeItem 开跑置位、finally 复位——须在
+  // 工具装配之前声明，schedule_wake 经闭包继承「排定它的那次 run」的模式
+  const runCtx: { stateless: boolean } = { stateless: false };
   const builtinNativeTools = [
     createFsTool(home),
     createGrepTool(home),
     createShellTool(home),
     createAskUserTool(questions),
-    createScheduleWakeTool(inbox),
+    createScheduleWakeTool(inbox, { stateless: () => runCtx.stateless }),
   ].map(withGate);
   const builtinToolNames = builtinNativeTools.map((t) => t.spec.name); // 运行时面板（T-114）
   // MCP server 目录四级解析：config.mcp.dir → GAH_MCP_DIR（GoodyBox 注入
@@ -281,6 +300,7 @@ async function main(): Promise<void> {
     config,
     persistConfig,
     setContextTokens: (n) => compactor.setContextTokens(n),
+    onTestUsage: (usage) => recordUsage("test", "test", usage),
   });
 
   // 内置三件套间隔覆盖（批 6 拆到 admin/overrides.ts；跨进程文件协议：
@@ -347,7 +367,15 @@ async function main(): Promise<void> {
     type: string,
     data?: unknown,
   ): void => {
-    runDb.appendEvent({ runId, tsMs, type, data: data === undefined ? null : JSON.stringify(data) });
+    // 对象级截断先于 stringify（R5-09）：原先由 DB 层对 stringify 产物做
+    // 字符串切片，必产非法 JSON、动态页 /run-events 整 run 400；capValue 口径
+    // 同 obs 落盘（提取到 util/cap.ts 共享），上限持 EVENT_DATA_CAP
+    runDb.appendEvent({
+      runId,
+      tsMs,
+      type,
+      data: data === undefined ? null : JSON.stringify(capValue(data, EVENT_DATA_CAP)),
+    });
   };
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
     const p = chain.then(job, job);
@@ -358,33 +386,137 @@ async function main(): Promise<void> {
     return p;
   };
 
+  // ---- 全量记账 + 日预算熔断（T-127 批 3，蓝图原则⑤「每次调用都记账」）----
+  // kind 取值：run（有历史 wake）/ run-auto（无历史定时）/ chat / compact-save /
+  // compact-summary / test / dream-plan / dream-apply（批 4 接入）
+  const pricing: PriceTable = { ...DEFAULT_PRICES, ...(config.pricing ?? {}) };
+  const dailyCny = config.budget?.dailyCny ?? 2;
+  const budgetGuard = createBudgetGuard({ dailyCny });
+  const recordUsage = (
+    kind: string,
+    runId: string,
+    usage: { promptTokens?: number; completionTokens?: number; cacheHitTokens?: number },
+  ): void => {
+    try {
+      runDb.appendUsage({
+        tsMs: Date.now(),
+        runId,
+        kind,
+        model: config.provider.model,
+        promptTokens: usage.promptTokens ?? 0,
+        completionTokens: usage.completionTokens ?? 0,
+        cacheHitTokens: usage.cacheHitTokens ?? 0,
+      });
+    } catch (err) {
+      console.error(`gah db: usage_log 写入失败：${String(err)}`); // 记账失败不波及主链路
+    }
+  };
+  // 今日估算（本地日）：逐行按调用时刻分高峰/闲时估价后求和（预算闸输入）
+  const todayUsedCny = (): number => {
+    const dayStart = new Date();
+    dayStart.setHours(0, 0, 0, 0);
+    return runDb
+      .usageRows(dayStart.getTime(), Date.now())
+      .reduce((sum, r) => sum + estimateCostCny(r, r.tsMs, pricing), 0);
+  };
+  // 账户闸上锁托盘通知（每道闸每天至多一条由 guard 判定；写 outbox 一事一文件）
+  const notifyAccountLocked = (runId: string, errText: string): void => {
+    try {
+      const name = writeOutboxNotice(
+        home,
+        "账户暂停",
+        runId,
+        "模型 API 返回 401/402/403（key 无效或余额耗尽），定时类自动化已暂停；" +
+          "充值或修正 key 后，下一次任意成功调用会自动恢复。\n\n最新错误：\n" +
+          errText.slice(0, 500),
+      );
+      feed.publish("outbox-reply", runId, { file: name });
+    } catch (noticeErr) {
+      console.error(`gah: 账户暂停通知落盘失败：${String(noticeErr)}`);
+    }
+  };
+  // 预算闸熔断托盘通知
+  const notifyBudgetExhausted = (runId: string): void => {
+    try {
+      const name = writeOutboxNotice(
+        home,
+        "预算熔断",
+        runId,
+        `今日模型估算花费已达日预算 ¥${dailyCny.toFixed(2)}，定时类自动化暂停至明日 ` +
+          "（对话与手动派活不受影响）。可在网页「智能体设置」调高预算或置 0 关闭熔断。",
+      );
+      feed.publish("outbox-reply", runId, { file: name });
+    } catch (noticeErr) {
+      console.error(`gah: 预算熔断通知落盘失败：${String(noticeErr)}`);
+    }
+  };
+
   const runWakeItem = async (item: WakeItem): Promise<void> => {
     const taskId = item.source.startsWith("task:") ? item.source.slice(5) : null;
     if (taskId) await tasks.setStatus(taskId, "running", { runId: item.id });
-    await inbox.setStatus(item.id, { status: "running", startedAtMs: Date.now() });
+    // running 已由 takeNextPending 取即认领置位（批 1-1），此处不再重复置
     runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "running",
       createdAtMs: item.createdAtMs, finishedAtMs: null, reply: null, error: null });
+    // 无历史判定（批 1-2）：定时任务 base 取空、转录写 autolog——不背主
+    // 时间线（R2 滚雪球根修）、也不污染主时间线；压缩只属于主时间线
+    const stateless = isStateless(item);
+    runCtx.stateless = stateless;
+    const log: Pick<JsonlSession, "appendMessage" | "appendMeta"> = stateless ? autolog : session;
+    const base = stateless ? [] : session.messages();
     try {
-      // 提示词每轮装配（当前时刻刷新——长驻进程日期不能陈旧，P-108）
-      const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills(), now: new Date() });
-      const outcome = await loop.run(session.messages(), item.text, item.id, undefined, systemPrompt);
-      for (const m of outcome.newMessages) await session.appendMessage(m);
-      await session.appendMeta({
+      // 日预算熔断（批 3）：只拦无历史定时类 run——两道闸（今日估算 ≥ 日预算 /
+      // 账户 401/402/403 上锁），拦下即收口 failed 并按需发托盘通知
+      if (stateless) {
+        const gate = budgetGuard.gate(todayUsedCny());
+        if (gate.blocked) {
+          const reason =
+            gate.cause === "account"
+              ? "模型账户不可用（401/402/403），定时任务暂停；任意一次成功调用后自动恢复"
+              : `已达今日预算 ¥${dailyCny.toFixed(2)}（估算），定时任务暂停至明日`;
+          try {
+            await inbox.setStatus(item.id, { status: "failed", error: reason, finishedAtMs: Date.now() });
+            runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "failed",
+              createdAtMs: item.createdAtMs, finishedAtMs: Date.now(),
+              reply: null, error: reason.slice(0, 2000) });
+            await log.appendMeta({ event: "run-failed", runId: item.id, error: reason });
+            if (gate.notice) {
+              if (gate.cause === "account") notifyAccountLocked(item.id, reason);
+              else notifyBudgetExhausted(item.id);
+            }
+          } catch (gateErr) {
+            console.error(`gah: 预算闸收口失败：${String(gateErr)}`);
+          }
+          console.error(`gah: run ${item.id.slice(0, 8)} 被预算闸拦下：${reason}`);
+          return;
+        }
+      }
+      // 提示词每轮装配；权威时钟随任务正文走（批 1-3：system 字节级稳定，
+      // 时钟挪 user 尾部——P-108 权威时钟保留、前缀缓存不再整段作废）
+      const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills() });
+      const outcome = await loop.run(base, withClock(item.text, new Date()), item.id, undefined, systemPrompt);
+      for (const m of outcome.newMessages) await log.appendMessage(m);
+      await log.appendMeta({
         event: "run-finished",
         runId: item.id,
         turns: outcome.turns,
         promptTokens: outcome.usage.promptTokens,
       });
-      // 压缩判据（蓝图 §2.5）：读真实用量预测越线 → 先落盘后浓缩 →
-      // 压缩后基线以 meta 落账（折叠重置）
-      if (compactor.shouldCompact(outcome.usage.promptTokens)) {
+      budgetGuard.noteSuccess(); // 任意成功调用解锁账户闸（批 3）
+      recordUsage(stateless ? "run-auto" : "run", item.id, outcome.usage);
+      // 压缩判据（蓝图 §2.5 批 1-5）：读末轮真实用量（P-120）预测越线 →
+      // 先落盘后浓缩；落盘轮带本次 run 的 system 提示（吃缓存）→
+      // 压缩后基线以 meta 落账（折叠重置）。无历史 run 无压缩可言
+      if (!stateless && compactor.shouldCompact(outcome.lastPromptTokens)) {
         feed.publish("compaction-started", item.id, {
-          promptTokens: outcome.usage.promptTokens,
+          promptTokens: outcome.lastPromptTokens,
         });
         captureRunEvent(item.id, Date.now(), "compaction-started", {
-          promptTokens: outcome.usage.promptTokens,
+          promptTokens: outcome.lastPromptTokens,
         });
-        const result = await compactor.compact(session.messages(), provider);
+        const result = await compactor.compact(session.messages(), provider, {
+          systemPrompt,
+          onUsage: (kind, usage) => recordUsage(kind, item.id, usage),
+        });
         await session.appendCompacted(result.messages);
         compactions++;
         feed.publish("compaction-finished", item.id, {
@@ -443,7 +575,7 @@ async function main(): Promise<void> {
         error: String(err),
         finishedAtMs: Date.now(),
       });
-      await session.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
+      await log.appendMeta({ event: "run-failed", runId: item.id, error: String(err) });
       runDb.upsertRun({ id: item.id, source: item.source, text: item.text, status: "failed",
         createdAtMs: item.createdAtMs, finishedAtMs: Date.now(),
         reply: null, error: String(err).slice(0, 2000) });
@@ -461,24 +593,78 @@ async function main(): Promise<void> {
           console.error(`gah: outbox 失败落盘异常：${String(boxErr)}`);
         }
       }
+      // 账户闸（批 3）：401/402/403 上锁；每天至多一条托盘通知
+      const locked = budgetGuard.noteProviderError(err);
+      if (locked.notice) notifyAccountLocked(item.id, String(err));
       console.error(`gah: run ${item.id.slice(0, 8)} 失败：${String(err)}`);
+    } finally {
+      runCtx.stateless = false; // 模式标记复位（防污染后续 run）
     }
   };
 
-  const processQueue = async (): Promise<void> => {
-    for (;;) {
-      const item = inbox.takeNextPending();
-      if (!item) break;
-      await serial(() => runWakeItem(item));
-    }
-  };
+  // 排空循环单飞（批 1-1）：三个入口（入箱回调/30s 拍/冷恢复）共用一个
+  // 闸，并发触发让位；配合取即认领，同一条目至多执行一次（P-119 根修）
+  const drainQueue = createDrainer(inbox, (item) => serial(() => runWakeItem(item)));
   inbox.onEnqueued = () => {
-    void processQueue();
+    void drainQueue();
+  };
+
+  // ---- 做梦调度（批 4）：夜间 CRON + 今天没跑过 + 有积压 → 串行链执行。
+  // 开跑即写 lastRunAtMs 防重复触发（分钟桶去重同 dispatchUserTasks 口径）；
+  // 机器夜里没开机就顺延，游标保证不丢。enabled 默认 false——先网页手动
+  // 验收（代决⑦），无误后改 config.json dream.enabled=true 开夜间自动 ----
+  const dreamCfg = { ...DEFAULT_DREAM_CONFIG, ...(config.dream ?? {}) };
+  let dreamBusy = false;
+  let dreamMinuteBucket = "";
+  const dreamStart = (trigger: "cron" | "manual"): { ok: boolean; error?: string } => {
+    if (dreamBusy) return { ok: false, error: "已有一次做梦在跑" };
+    const gate = budgetGuard.gate(todayUsedCny()); // 做梦走批 3 预算闸
+    if (gate.blocked) {
+      return {
+        ok: false,
+        error: gate.cause === "account" ? "模型账户不可用（401/402/403）" : "已达今日预算",
+      };
+    }
+    dreamBusy = true;
+    void serial(async () => {
+      console.log(`gah dream: 开始记忆整备（${trigger}）`);
+      const report = await runDreamCycle({
+        home,
+        provider,
+        config: dreamCfg,
+        runDb,
+        recordUsage,
+        feed,
+      });
+      console.log(
+        `gah dream: 完成（${report.chunksProcessed} 块，纠正 ${report.corrected}/新增 ${report.added}/` +
+          `归档 ${report.archived}/悬而未决 ${report.unresolved}${report.error ? `，失败：${report.error}` : ""}）`,
+      );
+    })
+      .catch((err) => console.error(`gah dream: 异常：${String(err)}`))
+      .finally(() => {
+        dreamBusy = false;
+      });
+    return { ok: true }; // 即发即忘：循环在串行链后台跑，报告经 /dream/status 看
+  };
+  const dreamTick = (): void => {
+    if (!dreamCfg.enabled || dreamBusy) return;
+    const now = new Date();
+    const bucket = minuteBucketOf(now.getTime());
+    if (dreamMinuteBucket === bucket) return; // 同分钟桶去重
+    if (!cronMatches(dreamCfg.cron, now)) return;
+    dreamMinuteBucket = bucket;
+    const st = readDreamState(home);
+    if (st.lastRunAtMs && sameLocalDay(st.lastRunAtMs, now.getTime())) return; // 今天跑过
+    if (dreamBacklogChars(home, st.cursorTsMs) <= 0) return; // 无积压静默
+    writeDreamState(home, { ...st, lastRunAtMs: Date.now() }); // 开跑即写，防重复触发
+    dreamStart("cron");
   };
   // 延迟投递节拍（schedule_wake/A3）：30s 一拍，有到期条目才踢排空
   const dueTimer = setInterval(() => {
-    if (dispatchUserTasks()) void processQueue(); // 用户 CRON 到点派发
-    if (inbox.hasDue()) void processQueue();
+    if (dispatchUserTasks()) void drainQueue(); // 用户 CRON 到点派发
+    if (inbox.hasDue()) void drainQueue();
+    dreamTick(); // 做梦调度（CRON + 每日一次 + 积压三重门，批 4）
     rotateIfIdle(); // 分集巡检（stat 毫秒级，红线 6）
     pruneEventsRetained(); // events 保留期巡检（按清理日去重，每天至多真删一次）
   }, 30_000);
@@ -498,8 +684,8 @@ async function main(): Promise<void> {
       runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "running",
         createdAtMs: startedAtMs, finishedAtMs: null, reply: null, error: null });
       try {
-        const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills(), now: new Date() });
-        const outcome = await loop.run(chatSession.messages(), text, runId, onDelta, systemPrompt);
+        const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills() });
+        const outcome = await loop.run(chatSession.messages(), withClock(text, new Date()), runId, onDelta, systemPrompt);
         for (const m of outcome.newMessages) await chatSession.appendMessage(m);
         runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "done",
           createdAtMs: startedAtMs, finishedAtMs: Date.now(), reply: outcome.reply.slice(0, 4000), error: null });
@@ -508,6 +694,8 @@ async function main(): Promise<void> {
           runId,
           reply: outcome.reply.slice(0, 2000),
         });
+        budgetGuard.noteSuccess(); // 对话成功同样解锁账户闸（批 3）
+        recordUsage("chat", runId, outcome.usage);
         feed.publish("chat-finished", runId, { reply: outcome.reply.slice(0, 500) });
         lastUsage = {
           runId,
@@ -520,6 +708,8 @@ async function main(): Promise<void> {
         // 失败收口（对称 wake 链字段口径）：runs 行落 failed ＋ chat.jsonl 落
         // run-failed 落账——否则异常轮（key 失效/断网）该行永久停留 running；
         // 收口自身失败只记日志不掩盖原错误（原样上抛，网关回 SSE error）
+        const locked = budgetGuard.noteProviderError(err);
+        if (locked.notice) notifyAccountLocked(runId, String(err));
         const brief = String(err).slice(0, 2000);
         try {
           runDb.upsertRun({ id: runId, source: "chat", text: text.slice(0, 4000), status: "failed",
@@ -536,7 +726,7 @@ async function main(): Promise<void> {
       }
     });
 
-  await processQueue(); // 冷恢复的 pending 立即补跑
+  await drainQueue(); // 冷恢复的 pending 立即补跑
 
   // 状态看板提供方（GET /status）：队列/排定/任务/提问/记忆——用户知情权
   const bootMs = Date.now();
@@ -552,15 +742,13 @@ async function main(): Promise<void> {
       chat: runChat,
       enqueueWake: (source, text, dedupKey) => inbox.enqueue(source, text, undefined, dedupKey),
       // 工作流时间线读 gah.db（T-114：旧内存环重启即清零，用户报「看不到
-      // 对话过程」根因；DB 全量持久化——含每轮 assistant-message 全文）
+      // 对话过程」根因；DB 全量持久化——含每轮 assistant-message 全文）；
+      // 坏行容错见 db.toTimelineEvents（R5-09：存量非法 JSON 行标 [损坏]，
+      // 不再拖垮整条响应 400）
       runEvents: (runId) => {
         const rows = runDb.queryEvents(runId);
         const recent = rows.length > RUN_EVENTS_CAP ? rows.slice(-RUN_EVENTS_CAP) : rows;
-        return recent.map((r) => ({
-          tsMs: r.tsMs,
-          type: r.type,
-          data: r.data == null ? undefined : (JSON.parse(r.data) as unknown),
-        }));
+        return toTimelineEvents(recent);
       },
       contextList: () => contextAdmin.contextList(),
       contextDelete: (kind, key) => contextAdmin.contextDelete(kind, key),
@@ -594,7 +782,73 @@ async function main(): Promise<void> {
       customAdd: (name, cron, prompt) => userTasks.add(name, cron, prompt),
       customUpdate: (id, patch) => userTasks.update(id, patch),
       customDelete: (id) => userTasks.remove(id),
+      // 用量与费用面板（批 3）：逐行按调用时刻估价（高峰 ×2），按本地日聚合
+      usageDaily: (days) => {
+        const to = Date.now();
+        const from = to - days * 86_400_000;
+        const rows = runDb.usageRows(from, to);
+        const byDay = new Map<string, {
+          requests: number; promptTokens: number; completionTokens: number;
+          cacheHitTokens: number; estCny: number;
+          byKind: Record<string, { requests: number; estCny: number }>;
+        }>();
+        for (const r of rows) {
+          const day = new Date(r.tsMs);
+          const pad = (n: number) => String(n).padStart(2, "0");
+          const key = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+          let agg = byDay.get(key);
+          if (!agg) {
+            agg = { requests: 0, promptTokens: 0, completionTokens: 0, cacheHitTokens: 0, estCny: 0, byKind: {} };
+            byDay.set(key, agg);
+          }
+          const cny = estimateCostCny(r, r.tsMs, pricing);
+          agg.requests++;
+          agg.promptTokens += r.promptTokens;
+          agg.completionTokens += r.completionTokens;
+          agg.cacheHitTokens += r.cacheHitTokens;
+          agg.estCny += cny;
+          const kind = (agg.byKind[r.kind] ??= { requests: 0, estCny: 0 });
+          kind.requests++;
+          kind.estCny += cny;
+        }
+        const days_out = [...byDay.entries()]
+          .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+          .map(([day, v]) => ({ day, ...v }));
+        const todayKey = (() => {
+          const d = new Date();
+          const pad = (n: number) => String(n).padStart(2, "0");
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        })();
+        const today = days_out.find((d) => d.day === todayKey);
+        return {
+          days: days_out,
+          today: { day: todayKey, usedCny: today?.estCny ?? 0, requests: today?.requests ?? 0 },
+          budget: { dailyCny },
+          pricing,
+        };
+      },
       queryRuns: (f) => runDb.queryRuns(f),
+      // ---- 做梦（批 4）：手动触发 / 状态 / 报告 ----
+      dreamRun: () => dreamStart("manual"),
+      dreamStatus: () => {
+        const st = readDreamState(home);
+        const latest = latestReportFile(home);
+        return {
+          enabled: dreamCfg.enabled,
+          cron: dreamCfg.cron,
+          maxChunks: dreamCfg.maxChunks,
+          cursorTsMs: st.cursorTsMs,
+          lastRunAtMs: st.lastRunAtMs,
+          busy: dreamBusy,
+          backlogChars: dreamBacklogChars(home, st.cursorTsMs),
+          latestReport: latest,
+          latestReportBody: latest ? readReportFile(home, latest) : null,
+        };
+      },
+      dreamReport: (file) => {
+        const report = readReportFile(home, file);
+        return report ? { ok: true, report } : { ok: false, error: "报告不存在或不可读" };
+      },
       select: (sql) => runDb.selectReadOnly(sql),
       status: () => {
         const now = Date.now();

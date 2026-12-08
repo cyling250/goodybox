@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import type { FeedEvent } from "../feed/feed.ts";
+import { capValue } from "../util/cap.ts";
 
 /** 落盘事件内字符串字段截断上限（参数/结果超长截断，全文在会话 JSONL） */
 const PAYLOAD_CAP = 4000;
@@ -61,20 +62,6 @@ export function scheduleKind(text: string): string | null {
   return null;
 }
 
-/** 字符串字段截断（浅递归，深度 3 内）；非容器原样返回 */
-function capValue(value: unknown, depth = 0): unknown {
-  if (typeof value === "string") {
-    return value.length > PAYLOAD_CAP ? value.slice(0, PAYLOAD_CAP) + "…[截断]" : value;
-  }
-  if (depth >= 3 || value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.slice(0, 50).map((v) => capValue(v, depth + 1));
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = capValue(v, depth + 1);
-  }
-  return out;
-}
-
 interface OpenRun {
   kind: string;
 }
@@ -116,7 +103,7 @@ export class ObsLog {
 
   /** feed 订阅入口（同步——appendFileSync 微秒级，侧车单线程无红线顾虑） */
   record(evt: FeedEvent): void {
-    const stored: FeedEvent = { ...evt, data: capValue(evt.data) };
+    const stored: FeedEvent = { ...evt, data: capValue(evt.data, PAYLOAD_CAP) };
     this.persist(stored);
     this.absorb(stored);
   }

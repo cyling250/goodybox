@@ -41,3 +41,23 @@ export function writeOutboxFailure(home: string, kind: string, runId: string, er
   writeFileSync(path.join(dir, name), body, "utf8");
   return name;
 }
+
+/** 写「通知-<kind>-<runId8>.md」（批 3 预算熔断托盘通知；文件名即气泡标题，
+ *  AgentOutboxModule 只过滤 *.md 无前缀白名单——已核对）；返回文件名 */
+export function writeOutboxNotice(
+  home: string,
+  kind: string,
+  runId: string,
+  body: string,
+): string {
+  const dir = path.join(home, "outbox");
+  mkdirSync(dir, { recursive: true });
+  const name = `通知-${kind}-${runId.slice(0, 8)}.md`;
+  const out =
+    `# ${kind}（run ${runId.slice(0, 8)}）\n\n` +
+    `时间：${new Date().toLocaleString("zh-CN")}\n\n` +
+    body.trim().slice(0, FAILURE_BODY_CAP) +
+    "\n";
+  writeFileSync(path.join(dir, name), out, "utf8");
+  return name;
+}

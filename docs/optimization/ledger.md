@@ -176,50 +176,87 @@
 - **运行后记（2026-12-04 22:4x）**：用户令「推送」——单笔提交 `d4ba4ca`（运行 #4 全部改动 57 文件，含文档批）连同基线检查点 `4cba793` 推上 origin/master（82d88b7..d4ba4ca，走代理）；handover 口径已随改（头部/当前状态/T-123 块/台账行）。生产重链与侧车重启待办不变（见 handover T-123 块）。
 - **运行后记二（2026-12-04 23:3x）**：用户托盘退出后生产重链——exe 23:31>最后提交 23:27（P-103 口径，0 代码警告），九模块 exe 同批重链；拉起 PID 18428，侧车 node 36592 随启=TS 改动生产生效。运行 #4 全部改动已上线生产。
 
-## 运行 #5（2026-12-08）
+## 运行 #5（2026-12-05 ~ 12-06）
+
+- **运行参数**：空（续接；台账 #4 续接入口「收益递减」口径）；**新增用户报修 bug 一枚**（F1 后未拖选且预选框未现时 Esc 无响应，开始菜单/自家界面高发）——用户令「等子代理回来之后一并做」，因探查未取证到复现现场，按「取证前不凭推测改」处理，探针就绪待用户复现（见剩余待办）
+- **基线 commit**：`8a4b1d4`（T-125 根修，master，工作区干净）；探查期生产实例随 explorer 崩溃静默退出（P-105 二次实锤），23:5x 重新拉起（PID 28224+侧车 2340）→ 全程 C++ 验证走 build-check 旁路
+- **执行纪律**：用户令「子代理只需发一个」→ 探索单代理四域（功能/代码/测试/文档/UI），逐批修改/验收代理串行；探查代理三次被模型服务中断（繁忙/余额不足），基线取证已落盘后续跑完成
+- **阶段 0**：✅ git 护栏过；台账续接（无中断批）；需求单 requirements/20261205-optimize-run5.md
+- **阶段 1 探查**（单代理，报告四部分）：基线 tsc 干净/vitest 154/构建 0 警告/ctest 119 无跳过/zxing enabled；优化点清单——高置信缺陷 2（R5-08/R5-09）、坏档留证 2、防御加固 5、测试缺口 8（R5-T01~T08）、文档失真 15、UI 域零新缺陷（批 7/8+T-125 全落位正确）；主审亲复核 R5-08（链条闭合：shutdownSidecar 撤五槽+SettingsDialog 判空守卫=一次性开关）与 R5-09（DB 层字符串切片→非法 JSON→/run-events 400）均坐实
+- **阶段 2 主审过滤**：优化点组五批（见下表）；不做/待用户决策——R5-07 白名单扩 USERPROFILE 族（安全面不代决）、R5-10 死信出口（产品取舍）、R5-T07 admin 分支盘点（需清单）、R5-T08 drain 状态机（体量大收益推测）、覆盖率 provider 安装（代理端口 17890 不通，装 @vitest/coverage-v8 需用户开代理/授权）；16 项沿用待决策状态不变
+- **阶段 3+4**：✅ 五批「修改→独立验收」全过零回滚；验收方法学亮点：增量构建空真陷阱（-t:Rebuild 强编坐实）、capValue 新旧实现 21 样本逐字节对拍、新用例逐条「实现回退会红」反证、坏档口径 8 输入新旧对照、wake 集成 flaky 评估（低，可进 CI）
+
+| 批 | 内容 | 结果 |
+|---|---|---|
+| A | R5-08 GahModule 拆 revokeSlots（槽撤销仅 shutdown 反装配路径，总开关关停不撤槽）；R5-09 events 截断前移对象级（capValue 提取 util/cap.ts，obs 同源；DB 层只守「不产非法 JSON」底线；存量坏行读回标 [损坏]） | ✅ vitest 156/ctest 119；验收含 Rebuild 强编+等价对拍 21/21 |
+| B | R5-02 loadInboxDocument（agentharness 唯一 IO 例外，坏档 .bad 留证只留最近一份，{} /[] 豁免；失真注释修正）；R5-03 GAH config.json 坏档 rename .bad 再回默认 | ✅ vitest 159/ctest 120；验收含 8 输入口径对照+双端 .bad 时序推演；发现 migrateProviderFromIni 窄路径缺口→批 C |
+| C | 七工单：R5-04 shell 杀树守卫（直子已退不发杀，对齐 pidIsNode）；R5-11 safeName 拒控制符/尾点尾空格/纯空白；R5-12 readBody 超限 pause+reject（400 结构化可达）；R5-05 countReview 纯函数收编；R5-06 死 if 删；三注释失真；migrateProviderFromIni 坏档 .bad（批 B 验收发现） | ✅ vitest 162/ctest 121；主审亲修两处注释错号（R5-05→R5-04、撤 R5-07 撞号），验收补全库编号审计 |
+| D | 测试网六工单（纯测试零实现改动）：wake 全链真子进程集成（失败收口三消费面）、writeOutboxFailure 单测、shell ENOENT/grep finish 重入/webstate 写失效、provider abort 注入+访问器、CRON 双端镜像、gateway /run-events 真库路由 | ✅ vitest 174/ctest 122；主审收口四项非阻塞（镜像清单加宽 9+13 双侧实跑绿——期间镜像测试当场抓到主审自己的清单笔误 1-30/5 缺段、wake 临时目录清理、行尾统一） |
+| E | README 四处（zxing 默认应装口径/构建双警示+旁路树/Node≥24+npm install/简介补智能体管家）+三份历史文档状态横幅（架构计划/DSH 蓝图/T-074 验收手册） | ✅ 主审亲自验收（+24/-7，事实逐条对照代码） |
+
+- **测试基线**：vitest 154→**174**（批 A +2/批 B +3/批 C +3/批 D +12）；ctest 119→**122 槽**（批 B +1/批 C +1/批 D +1；含 2 自动槽口径同前）；tsc 全程干净；构建 0 代码警告
+- **handover 合规修正（主档亲自，随收官）**：快照五处（gah 唯一运行时依赖 MCP SDK/模块七→十/GOODYBOX_BUILD_TESTS 变量名/7897 失效注解删/Python 3.14）+当前状态段重写；T-126 入档；当前任务补维护者行+T-126 块；踩坑区 P-105 追加二次实锤、P-117/P-118 标题改已修、P-106 补原因行、索引行归位修排序断裂；候选表误入台账行清出；台账并行拆格+指针收敛+断档注记（T-117 全库考证零命中=跳号）
+
+## 主审过滤记录 #5（登记不做/待用户决策）
+
+- [需人工确认·新] R5-07 自定义 server 环境白名单扩 USERPROFILE/APPDATA/LOCALAPPDATA/HOMEDRIVE/HOMEPATH（npx/uvx 型 server 或需，安全面权衡）；R5-10 死信仅托盘角标无查看/重试出口（200 条上限挤旧）；R5-T07 admin 四模块处理器未锁分支盘点；grep finish 重入用例与 shell 守卫用例均属「现状锁定」不具回归判定力（注释已如实）——若要真锁需 mock/注入面改造
+- [沿用·待用户决策累计 16 项不变] 见 #1~#4 过滤记录；[降级] R5-T08 AgentInboxModule drain 状态机模块级测试（框架投入大）；覆盖率工具化基线（OpenCppCoverage 与 vitest coverage provider 均待授权/代理）
+- [新坑登记] P-105 二次实锤（12-05 22:10 explorer c0000409 + GoodyBox 零痕迹退出）——候修 T-081 优先级建议上调
+
+## 覆盖率进度 #5
+
+- 结构化：vitest 174（+20）新增覆盖——wake 失败全链（真子进程）、writeOutboxFailure、shell ENOENT 与杀树守卫现状、grep finish 重入、webstate 写失效、provider 可中断退避/sleep reject/访问器、CRON 双端镜像 22 条（合法 9+非法 13）、gateway /run-events 真库路由、events 超限往返与坏行容错、config/inbox 坏档 .bad、queueCounts/countReview。ctest 122（+3：inboxBadDocEvidence/countReview/cronMirror）
+- 工具化：NODE_V8_COVERAGE 临时口径实测不可用作基线（Vite 转换致 URL 归属失败，仅 grepWorker.ts 一文件可见 88.1%）——vitest coverage provider 待装（#5 过滤记录）
+
+## 剩余待办 / 下次续接入口（#5 后）
+
+- **待用户**：①~~工作树提交确认~~已办（用户令「提交」：单笔 49c9120，34 文件 +1247/−123，未推送待令）②托盘退出重链生产（C++ 批 A/B/C 编入 exe，侧车随启吃 TS 批 A/B/C/D）③Esc bug 复现取证（探针 temp_scripts/script_20261205_205800_capture_esc_probe.py 只读采样；操作：Win 开始菜单→F1→不动→Esc，约 30 秒）④真机验证：GAH 总开关关→再开恢复、网页动态页超长 run 可打开、P-118 设置页配色目验（沿 T-125 待办）
+- **待用户决策**：#5 新 4 项（白名单/死信出口/admin 盘点/用例判定力改造）+ 沿用 16 项
+- **下次续接入口**（「运行 #6」编号已由 12-08 并行线占用，见文末运行 #6 节）：批 A~D 增量已是全量精读+整改+测试锁定；下轮建议 ①Esc bug 修复批（取证后）②待决策清单批复后定向施工 ③覆盖率工具授权后补基线 ④或待新功能批次后再跑
+- **运行后记（2026-12-06 01:1x）**：主审收官入档（本节+handover T-126）；全量终验 vitest 174 / ctest 122 / 构建 0 代码警告（build-check）；生产实例 28224+2340 在跑（未编入本轮改动）。
+- **运行后记二（2026-12-06 01:3x）**：用户令「提交」——单笔 `49c9120`（34 文件 +1247/−123，含文档批与需求单）落 master，**未推送**；handover/ledger 口径已随改（当前状态/T-126 块/台账行/待办①）。
+## 运行 #6（2026-12-08，511602f 基线并行线；原编号「运行 #5」撞号改入）
+
+> 并行说明：本节在另一会话基于 511602f 独立完成（当时未含远端 T-125~T-127），12-08 合并时与 T-126「运行 #5」撞号——T-124→T-128、P-116→P-123、节号 #5→#6；批内文字保持原口径。
 
 - **运行参数**：空（续接；按 #4 续接入口①③——#4 自身改动增量复审＋app 装配层深挖＋少审区域＋测试/文档/UI 三域复核）
-- **基线 commit**：`511602f`（#4 收官 docs 提交，工作区干净；生产 GoodyBox 全程在跑（12-08 13:55 拉起 PID 31832+侧车 10632）→ C++ 验证一律 build-check 旁路）
-- **阶段 1 探查（两路并行）**：A（功能+代码 12 条：#4 增量复审结论=路由表逐条等价/十修边角无漏/批 4 无同类漏网，真增量风险集中在两处错误路径最后防线 gateway headersSent 与 contextAdmin void append；装配层组合根干净；pack_gah_runtime.py 缺失=唯一中级流程缺口）＋B（测试文档 UI 16 条：基线复证 vitest 154/ctest 119；handover 规范除 P-106 无 T 链、坑区结构、头部时间三处；README 数据路径两级失真；网页 statusStrip 孤儿「加载中」等）
-- **阶段 2 主审**：28 条过滤为 7 修改批+主档批（domain_tests 增长两条只留证不施工；两条 [需人工确认] 由主审代决收编，保守边界写入工单）；批 7 一次返工复验通过；0 批回滚
+- **基线 commit**：`511602f`（T-123 收官 docs 提交；本线独立时点生产 GoodyBox 全程在跑 → C++ 验证一律 build-check 旁路）
+- **阶段 1 探查（两路并行）**：A（功能+代码 12 条：#4 增量复审=路由表逐条等价/十修边角无漏/批 4 无同类漏网；真增量风险集中在 gateway headersSent 与 contextAdmin void append 两处错误路径最后防线；装配层组合根干净；pack_gah_runtime.py 缺失=唯一中级流程缺口）＋B（测试文档 UI 16 条：基线复证 vitest 154/ctest 119；handover 合规项；README 数据路径两级失真；网页 statusStrip 孤儿「加载中」等）
+- **阶段 2 主审**：28 条过滤为 7 修改批+主档批；批 7 一次返工复验通过；0 批回滚
 
 | 批 | 内容 | 结果 |
 |---|---|---|
 | 1 | 测试保护网 C++：RapidOcrService 空闲回收/崩溃重启决策、ClipboardListener 防抖调度/补拍决策、UpdateDownloader 文案映射/残包判定抽纯 +9 用例；McpModules 分帧按退做条款判空集（分帧在 std::getline 库内，验收确认成立） | ✅ ctest 119→128 |
-| 2 | GAH 稳健安全六修：gateway 分发器 headersSent 收口+IIFE 兜底（写头后抛不再崩侧车）；contextAdmin 两处 void append 补 .catch；webstate tmp+rename 原子写；AGENTS.md 32KB 截断统一字节口径（truncateUtf8Bytes：CJK 超限 ~96KB→≤32KB+标记，ASCII 不变）；env 白名单 7→14 键（主审代决①：补七身份键、凭据类仍拒、内置九模块不进白名单链路已证）；fs write/str_replace 2MB 上限 | ✅ vitest 154→166 |
+| 2 | GAH 稳健安全六修：gateway 分发器 headersSent 收口+IIFE 兜底（写头后抛不再崩侧车）；contextAdmin 两处 void append 补 .catch；webstate tmp+rename 原子写；AGENTS.md 32KB 截断统一字节口径（truncateUtf8Bytes：CJK 超限 ~96KB→≤32KB+标记，ASCII 不变）；env 白名单 7→14 键（主审代决①）；fs write/str_replace 2MB 上限 | ✅ vitest 154→166 |
 | 3 | GAH 行为闭环二修：tool-call 事件先发后执行（长工具时间线在飞可见；obs 按条数计数不受影响已证）；gateway close 补 closeAllConnections（SSE 在册时信号关停秒退） | ✅ vitest 166→168 |
-| 4 | C++ 修复与文案五项：GahModule 孤儿收口加命令行核验（主审代决②：指纹=GAH 源根+src/main.ts 与启动参数同源，查询失败/超时/不命中一律不杀）；AgentInbox 200 上限淘汰序（终态最旧优先→pending 兜底+托盘气泡）；DSH 清场一次性标记（成功才写 dsh-sweep-done）；calendar_hook 日志 1MB 截断；关于框「Ctrl+G 智能体网页」+GAH 管家、弹性条 850ms 豁免注释 | ✅ ctest 128→132 |
-| 5 | 网页 UI 四项：撤收件箱恒「加载中…」孤儿面板（随 T-115 撤面板决策，不接线 /runtime）；自定义 server 空 args 客户端+服务端双闸；--err-border 保值收编；三类按钮 :active 按压回弹 | ✅ vitest 168→170 |
-| 6 | 打包发版链：新建 scripts/pack_gah_runtime.py（gahSourceRoot/gahNodeExe 三级契约对齐，--npm-ci/--node/--dry-run，守卫禁源目标重叠）；iss 摘 WebView2 死路径+[Code] 段与 dsh_poc 遗物、版本 #ifndef 单源（/D 覆盖经 ISCC 实编 9.9.9-test 产物名验证）；README 构建段登记铺车步骤 | ✅ ISCC 双编译成功；dist 验证产物已由主控删除 |
-| 7 | 文档失真：README 数据路径补两级 GoodyBox（L30 gah 单层经 Paths.cpp 核实正确不改）；两 design 文档头部 T-104 退役注记（正文零改动） | ✅（返工 1 轮：README 工作区曾被写纯 LF，转回 CRLF 复验通过） |
-| 主档 | handover P-106 补归档去向（实情：可观测性批次无独立 T 号，探查 B 建议链 T-123 系误判）、坑区 P-089~099 指针沉底、头部刷新+前次堆叠 | ✅ 主控亲自 |
+| 4 | C++ 修复与文案五项：GahModule 孤儿收口加命令行核验（主审代决②：指纹与启动参数同源，不命中不杀）；AgentInbox 200 上限淘汰序（终态最旧优先→pending 兜底+托盘气泡）；DSH 清场一次性标记；calendar_hook 日志 1MB 截断；关于框「Ctrl+G 智能体网页」+GAH 管家、弹性条豁免注释 | ✅ ctest 128→132 |
+| 5 | 网页 UI 四项：撤收件箱恒「加载中…」孤儿面板（随 T-115 撤面板决策）；自定义 server 空 args 客户端+服务端双闸；--err-border 保值收编；三类按钮 :active 按压回弹 | ✅ vitest 168→170 |
+| 6 | 打包发版链：新建 scripts/pack_gah_runtime.py（gahSourceRoot/gahNodeExe 三级契约对齐）；iss 摘 WebView2 死路径+[Code] 段与 dsh_poc 遗物、版本 #ifndef 单源（ISCC 实编验证）；README 构建段登记 | ✅ ISCC 双编译成功；dist 验证产物已删 |
+| 7 | 文档失真：README 数据路径补两级 GoodyBox；两 design 文档头部 T-104 退役注记（正文零改动） | ✅（返工 1 轮：行尾转回 CRLF） |
+| 主档 | handover P-106 归档去向（本线实情报「可观测性批次无独立 T 号」——本库 #5 线已补原因行，合并时本线同名修正放弃）、坑区指针归位、头部刷新 | ✅ 主控亲自 |
 
-- **测试基线**：vitest 154→170（批 2 +12 / 批 3 +2 / 批 5 +2）；ctest 119→132 槽（批 1 +9 / 批 4 +4）
+- **测试基线（本线独立时点）**：vitest 154→170（批 2 +12 / 批 3 +2 / 批 5 +2）；ctest 119→132 槽（批 1 +9 / 批 4 +4）
+- **合并后基线（12-08 实测）**：vitest **238**（30 文件）/ ctest **137** 槽 / tsc 干净 / 构建 0 代码警告——恰为两线并集（222+16 / 124+13），零用例重叠
 
-## 主审过滤记录 #5
+## 主审过滤记录 #6（登记不做/待用户决策）
 
-- [需人工确认→主审代决 2 项] ①env 白名单补 7 身份键（USERPROFILE/HOMEDRIVE/HOMEPATH/LOCALAPPDATA/APPDATA/PROGRAMFILES/PROGRAMDATA——均非机密标准路径变量；凭据类照拒）②孤儿收口命令行核验（查询失败/超时/不命中一律跳过不杀，宁可不收）。用户可否决，改动面小。
-- [本批产品口径代决] 收件箱 statusStrip 撤除而非接线 /runtime——T-115 已有意撤运行时面板，接线属回退产品决策。
-- [只留证不施工] domain_tests.cpp 4671 行单文件继续堆叠（批 1 +9 仍尾部追加）——拆分维持后置批；tests/CMakeLists fixtures 仅服务 qr 用例的事实已留证。
-- [沿用] 待用户决策 16 项本轮零恶化；T-123 遗留候选「DSH 清场扫描收窄」已由批 4 一次性化落地（闭环）。
+- [需人工确认→主审代决 2 项] ①自定义 server env 白名单补 7 身份键（USERPROFILE/HOMEDRIVE/HOMEPATH/LOCALAPPDATA/APPDATA/PROGRAMFILES/PROGRAMDATA——均非机密标准路径变量；凭据类照拒）②GahModule 孤儿收口命令行核验（查询失败/超时/不命中一律跳过不杀，宁可不收）。用户可否决，改动面小。
+- [产品口径代决] 收件箱 statusStrip 撤除而非接线 /runtime——T-115 已有意撤运行时面板，接线属回退产品决策。
+- [只留证不施工] domain_tests.cpp 单文件继续堆叠（本线 +13 尾部追加）——拆分维持后置批。
+- [沿用] 待用户决策 20 项（#1~#4 沉淀 16 + 本库 #5 线新 4；本运行无新增）；T-123 遗留候选「DSH 清场扫描收窄」已由本运行批 4 一次性化落地（闭环）
+- [合并勘误] 本线探查 B 曾建议 P-106 补链 T-123——实情为「可观测性批次无独立 T 号」，且 #5 线已补原因行，合并时本线同名修正放弃
 
-## 覆盖率进度 #5
+## 覆盖率进度 #6（本线增量；合并后全貌以 #5 节为权威）
 
-- 结构化：ctest 132 槽新增覆盖——OCR 空闲回收/崩溃重启决策、剪贴板防抖调度与补拍、更新下载文案映射与残包判定（±1 字节边界）、收件表淘汰序三态、DSH sweep 一次性判定；vitest 170 新增覆盖——gateway 写头后抛收口与未写头 400、contextAdmin 落账兜底、webstate 原子写形态、truncateUtf8Bytes 字节边界（CJK/emoji/恰界）、env 白名单 14 键+凭据拒、fs 写入上限边界、tool-call 时序与载荷锁定、SSE 在册关停、空 args 双闸
-- 仍零测试：RapidOcrService QProcess 生命周期本体、ClipboardListener 管线集成、钩子族、UpdateDownloader 网络传输本体、McpModules stdio 泵线程层（本批只抽其纯决策面；泵黑盒测试列为潜在独立项）
+- 结构化：ctest +13 槽——OCR 空闲回收/崩溃重启决策、剪贴板防抖调度与补拍、更新下载文案映射与残包判定（±1 字节边界）、收件表淘汰序三态、DSH sweep 一次性判定；vitest +16——gateway 写头后抛收口与未写头 400、contextAdmin 落账兜底、webstate 原子写形态、truncateUtf8Bytes 字节边界（CJK/emoji/恰界）、env 白名单 14 键+凭据拒、fs 写入上限边界、tool-call 时序与载荷锁定、SSE 在册关停、空 args 双闸
 - 工具化：OpenCppCoverage 仍未安装（禁自装），行覆盖不可量化
 
 ## 批间遗留 / 观察（非阻塞）
 
-- gateway IIFE `.catch(() => {})` 为静默兜底（仅拦 catch 块自身异常）；求全可改留痕版
-- contextAdmin 测试对齐注释「args/env 过滤…空串」中「空串」仅对 args 成立（env 空串值保留与生产一致）——注释措辞外溢，无行为偏差
-- 新坑 P-116：Git Bash 调 ISCC `/D` 被 MSYS 路径转换吞（解：MSYS_NO_PATHCONV=1）；同族留痕——MSYS grep 行尾匹配假读数，行尾取证一律字节法
+- gateway IIFE `.catch(() => {})` 静默兜底（仅拦 catch 块自身异常）；求全可改留痕版
+- 本线 README 工作副本曾整文件写成 LF（返工转回 CRLF）——MSYS grep 行尾假读数教训与 P-123 同族留痕
 
-## 剩余待办 / 下次续接入口（#5 后）
+## 剩余待办 / 下次续接入口（#6 后）
 
-- **待用户**：①已单笔提交 `9971404`（未推送，推送待令）②真机验证清单见 handover 当前任务 T-124 块 ③生产重链与侧车重启（C++ 批 4 五文件+TS 批 2/3/5 全部待生效；流程同 #4：托盘优雅退出→重链 0 警 P-103 口径→拉起）④发版提醒：ISCC 前先跑 scripts/pack_gah_runtime.py（dist 现无有效 0.6.1 包，验证产物已删）
-- **待用户决策**：16 项沿用不变（#1/#2/#3/#4 清单，#5 无新增）
-- **环境提醒**：本机（C 机）`C:\Users\35160\.zcode\preinstalled-tools\production\bin` 目录实测不存在但 `zcode-python` 在 PATH 可用；系统 python 为 Store stub（uv 可用）——AGENTS.md 工具链表该行建议更新
-- **运行 #6 续接入口**：①#5 改动增量复审 ②16 项待决策批复后定向施工 ③覆盖率工具授权后补基线；或待新功能批次后再跑（收益递减口径同 #4）
-- **运行后记（2026-12-08 17:4x）**：用户令「提交」——单笔提交 `9971404`（运行 #5 全部改动 38 文件 +1404/−128，未推送）；handover/ledger 口径已随改。生产重链与侧车重启待办不变（见 handover T-124 块）。
-
+- **待用户**：①托盘退出串行重链+拉起（两线 C++ 一并编入，清单见 handover T-128 块）②真机目验清单见 handover T-128 块 ③发版提醒：ISCC 前先跑 scripts/pack_gah_runtime.py（dist 无有效 0.6.1 包）
+- **下次续接**：以 #5 节续接建议为准（Esc bug 修复批优先），叠加本线遗留（gateway .catch 留痕版等）；覆盖率工具授权后补基线

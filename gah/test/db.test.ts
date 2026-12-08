@@ -1,9 +1,12 @@
 // 本地数据库用例（T-109 批2）：建表/upsert 幂等/结构化过滤/事件流/SELECT 白名单
+// R5-09 追加：events 入库不切片保合法 JSON、runEvents 读回坏行容错
+import { DatabaseSync } from "node:sqlite";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { EVENT_DATA_CAP, RunDb } from "../src/db/db.ts";
+import { EVENT_DATA_CAP, RunDb, toTimelineEvents } from "../src/db/db.ts";
+import { capValue } from "../src/util/cap.ts";
 
 async function tmpDb(): Promise<{ db: RunDb; file: string }> {
   const dir = await mkdtemp(path.join(tmpdir(), "gah-db-"));
@@ -42,14 +45,15 @@ describe("RunDb", () => {
     expect(db.queryEvents("r404")).toEqual([]);
   });
 
-  // 工单批3-2：assistant 全文/大读结果直写入库会把 events 表撑成磁盘无界——
-  // 入库统一截断（对齐 obs.ts PAYLOAD_CAP 口径），全文以会话 JSONL 为准
-  it("appendEvent 超 4000 字符截断并带尾标，短数据原样", async () => {
+  // R5-09：DB 层不再对 data 切片——对 stringify 产物切片必产非法 JSON（动态页
+  // /run-events 整 run 400）；对象级截断前移到调用方（captureRunEvent），DB
+  // 超限原样入库保保真
+  it("appendEvent 超 4000 字符原样入库（不再切片产出非法 JSON），短数据原样", async () => {
     const { db } = await tmpDb();
-    db.appendEvent({ runId: "big", tsMs: 1, type: "assistant-message", data: "x".repeat(5000) });
+    const big = JSON.stringify({ text: "x".repeat(9000) });
+    db.appendEvent({ runId: "big", tsMs: 1, type: "assistant-message", data: big });
     db.appendEvent({ runId: "ok", tsMs: 2, type: "tool-call", data: '{"x":1}' });
-    const big = db.queryEvents("big")[0]!;
-    expect(big.data).toBe("x".repeat(EVENT_DATA_CAP) + "…[截断]");
+    expect(db.queryEvents("big")[0]!.data).toBe(big);
     expect(db.queryEvents("ok")[0]!.data).toBe('{"x":1}');
   });
 
@@ -79,6 +83,42 @@ describe("RunDb", () => {
     expect(() => db.selectReadOnly("SELECT 1; DELETE FROM runs")).toThrow(/SELECT/);
     expect(() => db.selectReadOnly("SELECT * FROM sqlite_master")).toThrow(/runs|events/);
     expect(() => db.selectReadOnly("SELECT * FROM events")).not.toThrow(); // events 表同样放行
+  });
+
+  it("usage_log 记账（批 3）：写入、usageRows 窗口、usageDaily 按本地日×kind 聚合、白名单放行", async () => {
+    const { db } = await tmpDb();
+    const dayMs = (h: number, m = 0): number => {
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      return d.getTime();
+    };
+    db.appendUsage({ tsMs: dayMs(9), runId: "r1", kind: "run-auto", model: "m",
+      promptTokens: 1000, completionTokens: 100, cacheHitTokens: 800 });
+    db.appendUsage({ tsMs: dayMs(10), runId: "r1", kind: "run-auto", model: "m",
+      promptTokens: 2000, completionTokens: 200, cacheHitTokens: 1600 });
+    db.appendUsage({ tsMs: dayMs(11), runId: "c1", kind: "chat", model: "m",
+      promptTokens: 500, completionTokens: 50, cacheHitTokens: 0 });
+    // 昨天一行（窗口外对照）
+    db.appendUsage({ tsMs: dayMs(9) - 86_400_000, runId: "y", kind: "run", model: "m",
+      promptTokens: 99, completionTokens: 9, cacheHitTokens: 0 });
+
+    const from = dayMs(0);
+    const to = dayMs(23, 59);
+    const rows = db.usageRows(from, to);
+    expect(rows).toHaveLength(3);
+    expect(rows[0].kind).toBe("run-auto");
+
+    const daily = db.usageDaily(from, to);
+    expect(daily).toHaveLength(2); // run-auto + chat（今天的）
+    const auto = daily.find((r) => r.kind === "run-auto")!;
+    expect(auto.requests).toBe(2);
+    expect(auto.promptTokens).toBe(3000);
+    expect(auto.completionTokens).toBe(300);
+    expect(auto.cacheHitTokens).toBe(2400);
+    expect(daily.find((r) => r.kind === "chat")!.requests).toBe(1);
+
+    expect(() => db.selectReadOnly("SELECT kind, SUM(promptTokens) FROM usage_log GROUP BY kind")).not.toThrow();
+    expect(() => db.selectReadOnly("DELETE FROM usage_log")).toThrow(/SELECT/);
   });
 
   it("冷恢复：重开同库数据完整（持久化闭环）", async () => {
@@ -122,5 +162,58 @@ describe("RunDb.insertIfAbsent（冷回填）", () => {
     const fresh = db.queryRuns({}).find((r) => r.id === "fresh1")!;
     expect(fresh.status).toBe("pending");
     expect(db.queryRuns({}).length).toBe(2);
+  });
+});
+
+// R5-09：/run-events 读回链路（main.ts handlers.runEvents = 截取最近 500 条 +
+// toTimelineEvents）。工单用例①：新口径入库的超 cap 事件读回全部条目可 JSON
+// 序列化；工单用例②：存量非法 JSON 坏行标 [损坏] 且不牵连其余条目
+describe("toTimelineEvents（runEvents 读回容错，R5-09）", () => {
+  it("data 超 EVENT_DATA_CAP 的事件：读回数组全部条目可 JSON 序列化、无异常", async () => {
+    const { db } = await tmpDb();
+    // 复刻 captureRunEvent 新入库口径：对象级 capValue 封顶后再 stringify
+    //（多字段各 4000 封顶 → 整串仍超 EVENT_DATA_CAP，走 DB 层原样入库分支）
+    const huge = {
+      text: "x".repeat(9000),
+      list: Array.from({ length: 80 }, () => "y".repeat(6000)),
+    };
+    db.appendEvent({
+      runId: "big", tsMs: 1, type: "assistant-message",
+      data: JSON.stringify(capValue(huge, EVENT_DATA_CAP)),
+    });
+    db.appendEvent({ runId: "big", tsMs: 2, type: "run-started", data: null });
+    db.appendEvent({ runId: "big", tsMs: 3, type: "tool-call", data: '{"name":"fs"}' });
+
+    const events = toTimelineEvents(db.queryEvents("big"));
+    expect(events).toHaveLength(3);
+    for (const e of events) expect(() => JSON.stringify(e)).not.toThrow();
+    const big0 = events[0]!.data as { text: string; list: string[] };
+    expect(big0.text.endsWith("…[截断]")).toBe(true);
+    expect(big0.list).toHaveLength(50); // capValue 数组截前 50（obs 同口径）
+    expect(JSON.stringify(big0).length).toBeGreaterThan(EVENT_DATA_CAP); // 超限原样入库
+  });
+
+  it("手工插入非法 JSON 坏行：该条 type 标 [损坏]、data 缺省，其余条目正常", async () => {
+    const { db, file } = await tmpDb();
+    db.appendEvent({ runId: "mix", tsMs: 1, type: "run-started", data: null });
+    db.appendEvent({ runId: "mix", tsMs: 2, type: "assistant-message", data: JSON.stringify("good") });
+    db.close();
+    // 模拟存量坏行（历史切片残留：slice 后接「…[截断]」尾标必非法）——裸 SQL
+    // 绕过 RunDb 直插，RunDb 无写入旁路（selectReadOnly 仅 SELECT）
+    const raw = new DatabaseSync(file);
+    raw.prepare(
+      `INSERT INTO events (runId, tsMs, type, data) VALUES ('mix', 3, 'tool-result', 'bbbb…[截断]')`,
+    ).run();
+    raw.close();
+    const reopened = new RunDb(file);
+    const events = toTimelineEvents(reopened.queryEvents("mix"));
+    reopened.close();
+    expect(events).toHaveLength(3);
+    expect(events[0]!.type).toBe("run-started");
+    expect(events[0]!.data).toBeUndefined();
+    expect(events[1]!.data).toBe("good");
+    expect(events[2]!.type).toBe("tool-result[损坏]");
+    expect(events[2]!.data).toBeUndefined();
+    expect(() => JSON.stringify(events)).not.toThrow();
   });
 });

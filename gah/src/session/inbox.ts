@@ -25,6 +25,21 @@ export interface WakeItem {
   dedupKey?: string;
   /** 删除墓碑（T-109 增删查）：折叠后条目从列表消失，文件层审计保留 */
   deleted?: boolean;
+  /** 无历史 run 显式标记（T-127 批 1-2）：有值取字段；缺省按 isStateless 规则判定 */
+  stateless?: boolean;
+}
+
+/**
+ * 无历史判定（T-127 批 1-2）：显式 stateless 字段有值取字段（后续唤醒继承
+ * 排定它的那次 run 的模式）；否则 schedule 源且非延迟投递（三件套/用户
+ * CRON 即时入箱）即无历史 run——不背主时间线、转录写 autolog/。延迟唤醒
+ * （schedule_wake follow-up）默认回主时间线接着干，除非排定时显式带上。
+ */
+export function isStateless(
+  item: Pick<WakeItem, "source" | "deliverAtMs" | "stateless">,
+): boolean {
+  if (item.stateless !== undefined) return item.stateless;
+  return item.source === "schedule" && item.deliverAtMs === undefined;
 }
 
 interface StatusPatch {
@@ -88,6 +103,7 @@ export class WakeInbox {
     text: string,
     deliverAtMs?: number,
     dedupKey?: string,
+    stateless?: boolean,
   ): Promise<WakeItem> {
     // 幂等闸（第二道，与投递方 in-flight 互补）：同 dedupKey 的未完条目存在
     // 即返回原条目——重复投递（重拍/重启重投）不再引发重复 run（月报 4 连跑实锤）
@@ -108,6 +124,7 @@ export class WakeInbox {
       status: "pending",
       ...(deliverAtMs ? { deliverAtMs } : {}),
       ...(dedupKey ? { dedupKey } : {}),
+      ...(stateless === undefined ? {} : { stateless }),
     };
     this.byId.set(item.id, item);
     this.ordered.push(item);
@@ -154,15 +171,23 @@ export class WakeInbox {
     this.appendSnapshot(item);
   }
 
-  /** 取最老的到期 pending（不改状态——调用方置 running；延迟条目到期才可选） */
+  /** 取最老的到期 pending，取即认领（T-127 批 1-1，P-119 根修主刀）：同步置
+   *  running+startedAtMs 并落快照后再返回。旧口径取件不改状态、条目等
+   *  runWakeItem 开跑才转 running，窗口期内另一个排空循环取到同一条目重复
+   *  执行（12-05 实测 45 条定时跑 85 次）——认领必须在让出事件循环之前完成 */
   takeNextPending(): WakeItem | undefined {
     const now = Date.now();
-    return this.ordered.find(
+    const item = this.ordered.find(
       (i) =>
         !i.deleted &&
         i.status === "pending" &&
         (!i.deliverAtMs || i.deliverAtMs <= now),
     );
+    if (!item) return undefined;
+    item.status = "running";
+    item.startedAtMs = Date.now();
+    this.appendSnapshot(item);
+    return item;
   }
 
   pendingCount(): number {

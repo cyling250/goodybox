@@ -16,7 +16,9 @@ namespace goodybox {
 //   * 退避：1m/5m/15m，3 次进死信（决议 D3）
 //   * OutboxPolicy：发件节流（安静时段/日上限）
 //   * wake 请求体构造（GAH 网关 POST /wake）
-// 全部可单测（domain_tests），无 IO 无时钟依赖（时间由调用方传入）。
+//   * loadInboxDocument：读盘 inbox.json（唯一 IO 例外——目录由调用方注入，
+//     域测试对临时目录直测；坏档 .bad 留证，R5-02）
+// 其余全部可单测（domain_tests），无 IO 无时钟依赖（时间由调用方传入）。
 // ============================================================
 
 namespace agentharness {
@@ -45,15 +47,30 @@ struct InboxDocument
     QByteArray toJson() const;                            // 缩进紧凑单行
 };
 
-// ---- 队列摘要计数（批4 O-1：设置页状态行「队列 N · 排定 N」口径）----
-// 只计 inbox 文档能承载的两元：「待确认」来自 TS 侧 gahHome/tasks.json 的
-// review 条目，不属本库文档类型，由调用方（GahModule）另行计数
+// 读 inbox.json（R5-02：AgentInboxModule 装配壳专用，域测试对临时目录直测）：
+// 文件缺失 = 首次使用，空载不留证；坏档（解析失败或根非 object；合法空对象
+// {} 与空数组 [] 不算坏档）= 原档改名 .bad 留证后空载（CalendarTaskStore/
+// BoxCatalog 同法：先删旧 .bad 再改名，只留最近一份证），防坏档被后续
+// persistLocked 无证覆写——未投递事件与死信不再无证丢失。
+// *outBadRenamed 回报是否发生留证改名（测试断言用）；改名失败也不抛，
+// 原档原地保留、下轮 load 再试。
+InboxDocument loadInboxDocument(const QString &dir, bool *outBadRenamed = nullptr);
+
+// ---- 队列摘要计数（批4 O-1：设置页状态行「队列 N · 排定 N」口径；R5-05
+// 起「待确认」同库收编为 countReview，状态行三元全部出自本库纯函数）----
 struct AgentQueueCounts
 {
     int queued = 0;    // 在队：status=pending
     int scheduled = 0; // 排定：pending 且 nextAttemptMs > nowMs（退避未到期）
 };
 AgentQueueCounts queueCounts(const InboxDocument &inbox, qint64 nowMs);
+
+// 待确认计数（R5-05 收编，与 queueCounts 同为纯函数无 IO）：数 tasks.json
+//（TS 侧 gahHome 文档，无本库文档类型，调用方读盘后传解析根）中 tasks[]
+// status=="review" 条目数。容错与 GahModule 原内联遍历逐分支等价：tasks 键
+// 缺失/非数组=空数组计 0；非 object 条目计 0；坏 JSON 由调用方解析得空根
+// 同样计 0
+int countReview(const QJsonObject &tasksDocRoot);
 
 // ---- 退避（决议 D3：1m/5m/15m，3 次进死信）----
 // tries = 本次失败后累计失败次数；返回下次可尝试时刻的偏移（毫秒）
@@ -81,28 +98,43 @@ QByteArray wakeRequestBody(const QString &source, const QString &text,
 bool cronValid(const QString &expr);
 bool cronMatches(const QString &expr, const QDateTime &t);
 
-// ---- 三件套调度判定（T-108 M3 权威回归 GoodyBox；T-116 改 CRON 口径）----
-// lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"/"todo"，值=上次
-// 触发时刻 ms），随收件表持久化。判定口径（CRON）：
-//   本地时刻命中各自表达式 且 同一分钟桶内未发过（60s 拍防重）；
-//   todo 另受开关闸。首启不再补跑——等下一个命中分钟（CRON 标准语义）。
+// ---- 两件套调度判定（T-127 批 2，用户批注口径：归纳+待办合并一次 run
+// 每 2 小时、月报每晚一次；原三件套的独立待办任务退役）----
+// lastFired 取 InboxDocument.bookmarks（键 "digest"/"monthly"，值=上次触发
+// 时刻 ms），随收件表持久化。判定口径（CRON）：
+//   本地时刻命中各自表达式 且 同一分钟桶内未发过（60s 拍防重）。
+// 首启不再补跑——等下一个命中分钟（CRON 标准语义）。
 struct ScheduleCrons
 {
-    QString digest = QStringLiteral("0 * * * *");   // 记录归纳：每小时整
-    QString monthly = QStringLiteral("0 4 * * *");  // 月报探查：每日 4 点
-    QString todo = QStringLiteral("0 * * * *");     // 待办自动管理：每小时整
+    QString digest = QStringLiteral("0 */2 * * *"); // 归纳+待办：每 2 小时整
+    QString monthly = QStringLiteral("0 21 * * *"); // 月报探查：每晚 21 点
 };
 
 struct ScheduledTaskDue
 {
     bool digest = false;
     bool monthly = false;
-    bool todo = false;
 };
 ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
                                    const QHash<QString, qint64> &lastFired,
-                                   bool todoEnabled,
                                    const ScheduleCrons &crons = {});
+
+// ---- 内置任务 prompt 生成（T-127 批 2：模板唯一归属随调度判定迁入本库，
+// 可单测；AgentInboxModule 只负责到期判定后调本函数入箱）----
+// 任务头全部字面值（P-109：日期/时刻绝不给模型推理空间）：
+//   「今天是 <date>（当地时间，下同），不是任何其他日期。当前时刻 HH:mm。」
+//   归纳任务追加「上次归纳时刻：<date> HH:mm（本次只归纳此后的活动）。」
+//   ——取 lastFired["digest"]；不存在或不是今天 → 今天 00:00。
+//   调用方必须先读 lastFired（本函数）再写新 bookmark，否则增量基线自参照。
+// todoEnabled 只作用于归纳任务（原独立待办任务的内容并入，首句改为
+// 「结合上面已取的活动数据与今日日报」；提案制规则逐字保留）。
+enum class BuiltinTask
+{
+    Digest,
+    Monthly,
+};
+QString builtinTaskText(BuiltinTask task, bool todoEnabled, qint64 nowMs,
+                        const QHash<QString, qint64> &lastFired);
 
 } // namespace agentharness
 

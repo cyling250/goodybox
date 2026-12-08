@@ -31,6 +31,11 @@ export interface ToolSpec {
 export interface Usage {
   promptTokens: number;
   completionTokens: number;
+  /** 缓存命中输入 tokens（DeepSeek prompt_cache_hit_tokens；缺失按 0，批 3 记账） */
+  cacheHitTokens?: number;
+  /** 缓存未命中输入 tokens（prompt_cache_miss_tokens；缺失按 0——批 3 估价时
+   *  两缓存字段全缺则整段按未命中保守计） */
+  cacheMissTokens?: number;
 }
 
 export type FinishReason = string; // stop | tool_calls | length | content_filter | ...

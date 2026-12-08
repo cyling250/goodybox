@@ -12,6 +12,9 @@ import type { ChatMessage } from "../provider/types.ts";
 
 export const SPILL_THRESHOLD_CHARS = 16 * 1024; // 工具结果落盘阈值（字符）
 
+/** 主动闸阈值（T-127 批 1-4）：工具结果进上下文前的尺寸闸（字符） */
+export const PROACTIVE_GATE_CHARS = 8192;
+
 /** 判定 provider 错误是否为 context 溢出（各家文案不一，宽匹配） */
 export function isContextOverflow(err: unknown): boolean {
   return (
@@ -55,4 +58,44 @@ export function spillLargeToolResults(
     };
   });
   return { messages: out, spilled };
+}
+
+export interface GateOutcome {
+  content: string; // 回给模型的内容（原样 / stub / 截断）
+  file: string | null; // 落盘的 spill/ 相对文件名（未落盘 = null）
+}
+
+/** 主动闸（T-127 批 1-4）：工具结果超过阈值不再原样进上下文——全文落盘
+ *  spill/gate-<tag>.md，回「落盘指引+开头预览」。落盘失败则硬截断到阈值
+ *  （不许原样放行，否则大结果照旧滚进历史逐轮重发，R2 滚雪球）。既有溢出
+ *  兜底 spillLargeToolResults 不动，两道互补：本件管「进来之前」，那件管
+ *  「没闸住且单轮超窗之后」。 */
+export function gateToolResult(
+  content: string,
+  spillDir: string | undefined,
+  tag: string,
+  threshold = PROACTIVE_GATE_CHARS,
+): GateOutcome {
+  if (content.length <= threshold) return { content, file: null };
+  const rel = `gate-${tag}.md`;
+  if (spillDir) {
+    try {
+      mkdirSync(spillDir, { recursive: true });
+      writeFileSync(path.join(spillDir, rel), content, "utf8");
+      return {
+        content:
+          `[工具结果过大（${content.length} 字符），全文已落盘 spill/${rel}。` +
+          "MCP 工具请缩小查询范围（时间窗/流/行数）；" +
+          `文件可用 fs read_file 的 start_line/max_lines 分段读取 spill/${rel}。` +
+          `开头：${content.slice(0, 1500)}…]`,
+        file: rel,
+      };
+    } catch {
+      // 落盘失败走下方硬截断
+    }
+  }
+  return {
+    content: `${content.slice(0, threshold)}…[工具结果超 ${threshold} 字符且落盘失败，已硬截断]`,
+    file: null,
+  };
 }

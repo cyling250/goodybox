@@ -183,8 +183,12 @@ foreach(_mod ${GOODYBOX_MCP_MODULES})
         Qt6::Gui
     )
     if(EXISTS "${QT_BIN_DIR}/windeployqt.exe")
+        # 模块 exe 与 GoodyBox 同目录，共用其已部署的 Qt 运行库；D3D 编译器三件
+        # 由 GoodyBox 的 POST_BUILD 部署后剔除，这里若再默认部署会把三件放回
+        # （残留约 20MB 混入安装包），并发构建时还会争抢创建同一文件，故跳过
         add_custom_command(TARGET goodybox_mcp_${_mod} POST_BUILD
             COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release -no-translations
+                --no-system-d3d-compiler --no-system-dxc-compiler
                 "$<TARGET_FILE:goodybox_mcp_${_mod}>"
             COMMENT "Deploying Qt runtime for goodybox_mcp_${_mod}"
         )

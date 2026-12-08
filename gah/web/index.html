@@ -248,12 +248,10 @@
   <section id="view-sched" hidden>
     <div class="panel">
       <div class="muted">内置任务（内容锁定；CRON 五段 = 分 时 日 月 周，与自定义任务同口径）</div>
-      <div class="task"><b>记录归纳</b> <span class="muted">增量更新本日工作记录</span> ——
-        <input id="ivDigest" class="f" placeholder="0 * * * *" style="flex:none; width:170px"></div>
-      <div class="task"><b>月报探查</b> <span class="muted">补收当月月报缺漏（只记本日之前）</span> ——
-        <input id="ivMonthly" class="f" placeholder="0 4 * * *" style="flex:none; width:170px"></div>
-      <div class="task"><b>待办自动管理</b> <span class="muted">推断待办线索自动增删改查</span> ——
-        <input id="ivTodo" class="f" placeholder="0 * * * *" style="flex:none; width:170px"></div>
+      <div class="task"><b>记录归纳</b> <span class="muted">每 2 小时增量更新本日工作记录，顺带整理待办（受原生设置页开关控制）</span> ——
+        <input id="ivDigest" class="f" placeholder="0 */2 * * *" style="flex:none; width:170px"></div>
+      <div class="task"><b>月报探查</b> <span class="muted">每晚补收当月月报缺漏（只记本日之前）</span> ——
+        <input id="ivMonthly" class="f" placeholder="0 21 * * *" style="flex:none; width:170px"></div>
       <div class="row" style="justify-content:flex-end">
         <span class="muted" id="ivStatus"></span>
         <button class="act" id="ivSave">保存 CRON</button></div>
@@ -286,6 +284,15 @@
     <div class="panel">
       <div class="muted">超窗落盘件（spill/——大工具结果外置文件，可手动清理）</div>
       <div id="ctxSpill">加载中…</div>
+    </div>
+    <div class="panel">
+      <div class="muted">记忆整备（做梦）——离线回放转录、逐字证据校验、改写记忆；执行前自动快照（dream/snapshots/ 可整目录拷回 memory/ 回滚）</div>
+      <div id="dreamStatus" class="muted" style="margin-top:6px">加载中…</div>
+      <div id="dreamReport" class="muted" style="margin-top:6px; white-space:pre-wrap"></div>
+      <div class="row" style="justify-content:flex-end">
+        <span class="muted" id="dreamBtnStatus"></span>
+        <button class="act" id="dreamRunBtn">立即做梦</button>
+      </div>
     </div>
   </section>
   <section id="view-skills" hidden>
@@ -367,6 +374,10 @@
         <button class="act" id="agentParamsSave" style="flex:none">保存参数</button>
         <span class="muted" id="thinkingStatus"></span>
       </div>
+    </div>
+    <div class="panel">
+      <div class="muted">用量与费用（官方价估算，高峰 ×2，以平台账单为准；日预算熔断只拦定时任务）</div>
+      <div id="usageCard" class="muted" style="margin-top:6px">加载中…</div>
     </div>
     <div class="panel">
       <div class="muted">人格塑造层（内置默认人格——绝对不可改，随 AGENTS.md 拼接进每轮系统提示）</div>
@@ -1120,9 +1131,8 @@ refreshAskReview();
 async function refreshSched() {
   try {
     const st = await (await api("/schedule")).json();
-    $("ivDigest").value = st.builtin.digestCron ?? "0 * * * *";
-    $("ivMonthly").value = st.builtin.monthlyCron ?? "0 4 * * *";
-    $("ivTodo").value = st.builtin.todoCron ?? "0 * * * *";
+    $("ivDigest").value = st.builtin.digestCron ?? "0 */2 * * *";
+    $("ivMonthly").value = st.builtin.monthlyCron ?? "0 21 * * *";
     const list = Array.isArray(st.custom) ? st.custom : [];
     if (list.length === 0) {
       $("customList").innerHTML = '<div class="muted">（暂无自定义任务——上方表单新建）</div>';
@@ -1158,7 +1168,6 @@ $("ivSave").onclick = async () => {
   const resp = await api("/schedule/builtin", { method: "POST", body: JSON.stringify({
     digestCron: $("ivDigest").value.trim(),
     monthlyCron: $("ivMonthly").value.trim(),
-    todoCron: $("ivTodo").value.trim(),
   }) });
   if (!resp.ok) {
     $("ivStatus").textContent = "保存失败：" + ((await resp.json()).error ?? "");
@@ -1220,8 +1229,42 @@ async function refreshContext() {
         refreshContext();
       };
     });
+    refreshDreamPanel();
   } catch (e) { $("ctxStats").textContent = "加载失败：" + e; }
 }
+
+// ---- 记忆整备（做梦）卡（批 4）：状态行 + 立即做梦 + 最近报告摘要 ----
+async function refreshDreamPanel() {
+  try {
+    const st = await (await api("/dream/status")).json();
+    const fmt = (ms) => (ms ? new Date(ms).toLocaleString() : "从未");
+    $("dreamStatus").innerHTML =
+      `夜间自动：${st.enabled ? `已开启（${esc(st.cron)}）` : "未开启（config.json dream.enabled=true 可开）"} · ` +
+      `上次做梦：${fmt(st.lastRunAtMs)} · 待消化转录 ${(st.backlogChars / 1000).toFixed(1)}K 字符` +
+      (st.busy ? " · <b>正在做梦…</b>" : "");
+    const r = st.latestReportBody;
+    if (r && r.cycleId) {
+      $("dreamReport").textContent =
+        `最近报告 ${r.cycleId}：处理 ${r.chunksProcessed} 块（积压 ${r.backlogChunks}）；` +
+        `纠正 ${r.corrected}、新增 ${r.added}、归档 ${r.archived}、悬而未决 ${r.unresolved}；` +
+        `证据校验丢弃 ${r.droppedByEvidence} 条；改动 ${r.applied.length} 项` +
+        (r.error ? `；⚠️ ${r.error}` : "");
+    } else {
+      $("dreamReport").textContent = "尚无做梦报告——点「立即做梦」跑一次看看。";
+    }
+  } catch (e) { $("dreamStatus").textContent = "加载失败：" + e; }
+}
+$("dreamRunBtn").onclick = async () => {
+  const btn = $("dreamRunBtn");
+  btn.disabled = true;
+  $("dreamBtnStatus").textContent = "已发起，报告稍后出现在上表…";
+  try {
+    const body = await (await api("/dream/run", { method: "POST", body: "{}" })).json();
+    $("dreamBtnStatus").textContent = body.ok ? "已启动（串行链后台执行）" : "启动失败：" + (body.error ?? "");
+  } catch (e) { $("dreamBtnStatus").textContent = "失败：" + e; }
+  btn.disabled = false;
+  setTimeout(refreshDreamPanel, 3000);
+};
 $("ctxInjectBtn").onclick = async () => {
   const input = $("ctxInjectInput");
   const text = input.value.trim();
@@ -1421,6 +1464,7 @@ async function refreshAgent() {
       (await api("/provider")).json(),
       (await api("/prompt")).json(),
     ]);
+    refreshUsageCard();
     agentPresets = prov.presets ?? [];
     $("agentPreset").value = prov.id ?? "custom";
     $("agentURL").value = prov.baseURL ?? "";
@@ -1435,6 +1479,53 @@ async function refreshAgent() {
     $("promptStatus").textContent = `当前 ${(promptBody.content ?? "").length} 字`;
     promptDirty = false;
   } catch (e) { $("agentProviderStatus").textContent = "加载失败：" + e; }
+}
+
+// ---- 用量与费用卡（批 3）：今日估算+预算进度 / token 三分 / 近 7 天迷你柱 / kind 占比 ----
+const KIND_LABELS = {
+  "run": "手动 wake", "run-auto": "定时任务", "chat": "对话",
+  "compact-save": "压缩落盘", "compact-summary": "压缩浓缩",
+  "dream-plan": "做梦计划", "dream-apply": "做梦执行", "test": "测试连接",
+};
+async function refreshUsageCard() {
+  const el = $("usageCard");
+  try {
+    const st = await (await api("/usage/daily?days=7")).json();
+    const today = st.today ?? {};
+    const budget = st.budget?.dailyCny ?? 0;
+    const used = today.usedCny ?? 0;
+    const pct = budget > 0 ? Math.min(100, Math.round((used / budget) * 100)) : 0;
+    const hit = st.days?.[0]?.cacheHitTokens ?? 0;
+    const prompt = st.days?.[0]?.promptTokens ?? 0;
+    const hitRate = prompt > 0 ? Math.round((hit / prompt) * 100) : 0;
+    const parts = [];
+    parts.push(`<div>今日估算 <b>¥${used.toFixed(2)}</b>` +
+      (budget > 0 ? ` / 预算 ¥${budget.toFixed(2)}（${pct}%）` : "（预算熔断已关闭）") +
+      ` · 请求 ${today.requests ?? 0} 次 · 缓存命中率 ${hitRate}%</div>`);
+    if (budget > 0) {
+      parts.push(`<div style="height:6px;background:#333;border-radius:3px;margin:6px 0">` +
+        `<div style="height:6px;width:${pct}%;background:${pct >= 100 ? "#e05656" : "#3b82f6"};border-radius:3px"></div></div>`);
+    }
+    // 近 7 天迷你柱状（按金额相对高度）
+    const daysAsc = [...(st.days ?? [])].sort((a, b) => (a.day < b.day ? -1 : 1));
+    const maxCny = Math.max(...daysAsc.map((d) => d.estCny ?? 0), 0.0001);
+    if (daysAsc.length > 0) {
+      const bars = daysAsc.map((d) =>
+        `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px" title="${esc(d.day)} ¥${(d.estCny ?? 0).toFixed(3)}">` +
+        `<div style="width:70%;height:${Math.max(2, Math.round(((d.estCny ?? 0) / maxCny) * 46))}px;background:#3b82f6;border-radius:2px"></div>` +
+        `<span class="muted" style="font-size:10px">${esc(d.day.slice(5))}</span></div>`).join("");
+      parts.push(`<div style="display:flex;gap:4px;align-items:flex-end;margin:4px 0">${bars}</div>`);
+    }
+    // 按 kind 占比（今日或最近一天）
+    const latest = st.days?.[0];
+    if (latest?.byKind) {
+      const rows = Object.entries(latest.byKind)
+        .sort((a, b) => b[1].estCny - a[1].estCny)
+        .map(([k, v]) => `<span class="tag">${KIND_LABELS[k] ?? esc(k)} ¥${v.estCny.toFixed(2)}×${v.requests}</span>`);
+      if (rows.length) parts.push(`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px">${rows.join("")}</div>`);
+    }
+    el.innerHTML = parts.join("");
+  } catch (e) { el.textContent = "加载失败：" + e; }
 }
 // 预设切换：URL/模型自动带入（可改；custom = 自定义端点）
 $("agentPreset").onchange = () => {

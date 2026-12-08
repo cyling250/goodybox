@@ -772,12 +772,12 @@ QWidget *SettingsDialog::buildGoodyPage()
     gahEntryCard->setTrailingWidget(gahOpenBtn);
     gahGroup->addCard(gahEntryCard);
 
-    // 待办自动管理（T-108 M3 自 DSH 过渡组接管）：开关即写 ini，GoodyBox
-    // 侧每小时定时器消费（无 DSH schedule 同步链）
+    // 归纳时顺带整理待办（T-127 批 2 改口径，原「待办自动管理」独立任务并
+    // 入两小时一次的归纳 run）：开关即写 ini，键不变（agentTodoAutoManage）
     auto *todoCard = new SettingCard(
-        QStringLiteral("待办自动管理"),
-        QStringLiteral("每小时从活动与记录推断待办线索，自动增删改查桌面日历代办"
-                       "（宁少勿滥；代办颜色：白=等待、绿=完成、红=超时）"), page);
+        QStringLiteral("归纳时顺带整理待办"),
+        QStringLiteral("每 2 小时的记录归纳 run 顺带从活动与记录推断待办线索，"
+                       "经桌面弹窗提案后增删改查日历代办（代办颜色：白=等待、绿=完成、红=超时）"), page);
     m_agentTodoSwitch = new ToggleSwitch(todoCard);
     m_agentTodoSwitch->setChecked(Settings::instance().agentTodoAutoManage());
     connect(m_agentTodoSwitch, &QAbstractButton::toggled, this, [this](bool on) {
@@ -789,8 +789,8 @@ QWidget *SettingsDialog::buildGoodyPage()
 
     lay->addWidget(makeHint(QStringLiteral(
         "GAH 管家与 GoodyBox 同源运行：关闭管家窗口只是回到托盘，定时任务"
-        "与在途回答不会中断。记录归纳/月报探查/待办自动管理三件套已由 "
-        "GoodyBox 定时器接管（DSH 已退役）。")));
+        "与在途回答不会中断。归纳+待办（每 2 小时）与月报探查（每晚）两件套"
+        "已由 GoodyBox 定时器接管（DSH 已退役）。")));
     lay->addStretch();
     return page;
 }
@@ -1033,7 +1033,8 @@ void SettingsDialog::updateAutoStartButton()
 void SettingsDialog::applyTheme()
 {
     const FluentTokens t = fluentTheme(systemSchemeDark());
-    // 多参 .arg 单趟替换（10 占位符，variadic arg 单趟多数字匹配）
+    // 多参 .arg 单趟替换：占位符须从 %1 连续编号且与实参个数相等（Qt 按占位符
+    // 名次取参，删占位符不同步删实参会让后面的配色整体错位，见 P-118）
     setStyleSheet(QStringLiteral(
                       "#settingsDialog { background: %1; }"
                       "#settingsNav { background: %1; border-right: 1px solid %2; }"
@@ -1057,17 +1058,16 @@ void SettingsDialog::applyTheme()
                       "#settingsPageTitle { color: %3; font-size: 24px; font-weight: 600; }"
                       "#settingGroupTitle { color: %3; font-size: 14px; font-weight: 600;"
                       "  padding-left: 2px; }"
-                      "QFrame#settingCardGroup { background: %6; border: 1px solid %7;"
+                      "QFrame#settingCardGroup { background: %5; border: 1px solid %6;"
                       "  border-radius: 8px; }"
                       "QWidget#settingCard { background: transparent; }"
-                      "QWidget#settingCard:hover { background: %8; }"
+                      "QWidget#settingCard:hover { background: %7; }"
                       "#settingCardTitle { color: %3; font-size: 14px; font-weight: 600;"
                       "  background: transparent; }"
-                      "#settingCardDesc { color: %9; font-size: 12px;"
+                      "#settingCardDesc { color: %8; font-size: 12px;"
                       "  background: transparent; }")
-                      .arg(t.bgBase, t.divider, t.textPrimary, t.bgSubtle, t.accentSoft,
-                           t.bgCard, t.cardStroke, t.bgCardHover, t.textSecondary,
-                           t.accent) +
+                      .arg(t.bgBase, t.divider, t.textPrimary, t.bgSubtle,
+                           t.bgCard, t.cardStroke, t.bgCardHover, t.textSecondary) +
                   QStringLiteral("QWidget#settingCardSeparator { background: %1; }"
                                  "#settingsHint { color: %2; font-size: 12px; }"
                                  "QToolButton { background: %3; border: 1px solid %4;"

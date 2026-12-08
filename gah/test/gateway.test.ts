@@ -30,6 +30,7 @@ interface TestHarness {
   chatCalls: string[];
   obs?: ObsLog;
   select?: (sql: string) => { columns: string[]; rows: Record<string, unknown>[] };
+  usageDaily?: (days: number) => Record<string, unknown>;
 }
 
 async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness>): Promise<Gateway> {
@@ -89,6 +90,15 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
       customAdd: (name: string, cron: string, prompt: string) => ({ id: "new-1", name, cron, prompt }),
       customUpdate: () => undefined,
       customDelete: () => undefined,
+      usageDaily: harness?.usageDaily ?? (() => ({
+        days: [],
+        today: { day: "1970-01-01", usedCny: 0, requests: 0 },
+        budget: { dailyCny: 2 },
+        pricing: {},
+      })),
+      dreamRun: () => ({ ok: true }),
+      dreamStatus: () => ({ enabled: false, cron: "30 3 * * *", cursorTsMs: 0, lastRunAtMs: 0, busy: false, backlogChars: 0, latestReport: null }),
+      dreamReport: (file) => ({ ok: file === "dream-x.json", error: file === "dream-x.json" ? undefined : "报告不存在或不可读" }),
       queryRuns: () => [{ id: "r1", source: "manual", text: "t", status: "done", createdAtMs: 1, finishedAtMs: 2, reply: "r", error: null }],
       select: harness?.select ?? ((sql: string) => { throw new Error("仅允许单条 SELECT 语句（" + sql.slice(0, 40) + "…）"); }),
     },
@@ -207,8 +217,9 @@ describe("gateway", () => {
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as { accepted: boolean; id: string };
     expect(body.accepted).toBe(true);
-    expect(inbox.takeNextPending()?.text).toBe("看看日历");
-    expect(inbox.takeNextPending()?.source).toBe("manual");
+    const item = inbox.takeNextPending(); // 取即认领（批 1-1）：一次取件
+    expect(item?.text).toBe("看看日历");
+    expect(item?.source).toBe("manual");
 
     const empty = await post(gw, "/wake", { text: "   " }, gw.token);
     expect(empty.status).toBe(400);
@@ -650,6 +661,10 @@ describe("gateway T-120 管理面", () => {
         customAdd: (name, cron, prompt) => userTasks.add(name, cron, prompt), // 真 store：CRON/上限真校验
         customUpdate: (id, patch) => userTasks.update(id, patch),
         customDelete: (id) => userTasks.remove(id),
+        usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
+        dreamRun: () => ({ ok: true }),
+        dreamStatus: () => ({ enabled: false }),
+        dreamReport: () => ({ ok: false, error: "报告不存在或不可读" }),
       },
     });
     gateways.push(gw);
@@ -863,7 +878,7 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
     const routes = buildRoutes(
       { feed: {}, inbox: {}, tasks: {}, questions: {}, handlers: {} } as Parameters<typeof buildRoutes>[0],
     );
-    expect(routes).toHaveLength(43);
+    expect(routes).toHaveLength(47); // 批 3 +/usage/daily；批 4 +dream 三端点
     const keys = routes.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length); // 无重复 method+path
     // 每个 POST 条目显式登记 bodyLimit：number=读体上限；null=显式无体标注
@@ -887,7 +902,7 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
   });
 });
 
-// ---- 批 2 追加：通用分发器 headersSent 盲区收口。不新增注册路由
+// ---- 批 2 追加（T-128）：通用分发器 headersSent 盲区收口。不新增注册路由
 //（注册表 43 条不动）：「写头后抛错」经 /events 注入 feed.recent 抛错复现
 //（SSE 先 writeHead 再迭代回放，正是工单点名的盲区形态）；「未写头抛错」
 // 经 /status 注入 handlers.status 抛错复现。----
@@ -961,6 +976,10 @@ describe("gateway 批2：分发器错误收口（headersSent 盲区）", () => {
         customAdd: () => ({ id: "" }),
         customUpdate: () => undefined,
         customDelete: () => undefined,
+        usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
+        dreamRun: () => ({ ok: true }),
+        dreamStatus: () => ({ enabled: false }),
+        dreamReport: () => ({ ok: false, error: "报告不存在或不可读" }),
       },
     });
     gateways.push(gw);
@@ -970,7 +989,7 @@ describe("gateway 批2：分发器错误收口（headersSent 盲区）", () => {
   });
 });
 
-// ---- 批3 追加：优雅关停不再等 SSE 长连接。close 实现=先 server.close()（停
+// ---- 批3（T-128）：优雅关停不再等 SSE 长连接。close 实现=先 server.close()（停
 // 接入）再立即 server.closeAllConnections()（node≥18.2，typeof 特性检测）——
 // 否则开着 /events 页面时 SIGINT/SIGTERM 的 gateway.close().finally(exit)
 // 永不落定。本用例起真实回环 server → 建 SSE 连接 → close → 断言限时 resolve
@@ -1000,5 +1019,179 @@ describe("gateway 批3：close 断开 SSE 长连接", () => {
       new Promise((r) => setTimeout(() => r("timeout"), 2000)),
     ]);
     expect(end === "eof" || end === "reset").toBe(true);
+  });
+});
+
+// ---- 运行 #5 批 C 追加（只追加不改既有）：R5-11 safeName 尾点/尾空格/
+// 控制符边角矩阵 + R5-12 读体超限仍回结构化 400（旧口径 destroy() 客户端
+// 只见 ECONNRESET）。文件纪律沿用：本文件 diff 只允许末尾追加。----
+describe("gateway 批C：safeName 边角加固 + 超限体 400", () => {
+  it("safeName 边角矩阵：尾点/尾空格/控制符/纯空白拒；前导点与内部空格照旧放行", async () => {
+    const { safeName } = await import("../src/gateway/server.ts");
+    // R5-11 新增拒绝面③：控制符（\u0000-\u001f）
+    expect(safeName("a\t")).toBeNull();
+    expect(safeName("a\nb")).toBeNull();
+    // 新增拒绝面④：尾点/尾空格——Win32 落盘剥除，登记名≠实得名
+    expect(safeName("a.")).toBeNull();
+    expect(safeName("a .")).toBeNull();
+    expect(safeName("a. ")).toBeNull();
+    expect(safeName("a ")).toBeNull();
+    // 新增拒绝面⑤：纯空白（trim 后为空）
+    expect(safeName(" ")).toBeNull();
+    // 边界不误伤：前导点、内部空格、多段点照旧放行（既有放行行为）
+    expect(safeName(".a")).toBe(".a");
+    expect(safeName("a.txt")).toBe("a.txt");
+    expect(safeName("照片 1.png")).toBe("照片 1.png");
+    expect(safeName("a.b.c")).toBe("a.b.c");
+  });
+
+  it("读体超限 → 结构化 400 JSON 而非连接重置（R5-12）；正常体同路由不受影响", async () => {
+    const gw = await start(new Feed(), await testInbox());
+    // /schedule/builtin bodyLimit=4096：超限体（>4096 字节）应得 400 + JSON error
+    const res = await fetch(`http://127.0.0.1:${gw.port}/schedule/builtin`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${gw.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ digestCron: "x".repeat(5000) }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain("body too large");
+    // 同路由正常体照旧 200（超限分支不影响常规请求）
+    const ok = await post(gw, "/schedule/builtin", { digestCron: "0 * * * *" }, gw.token);
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { written: boolean }).written).toBe(true);
+  });
+
+  it("GET /usage/daily（批 3）：handler 回显 + days 钳位（1~30）+ 无 token 401", async () => {
+    let askedDays: number | null = null;
+    const gw = await start(new Feed(), await testInbox(), {
+      usageDaily: (days) => {
+        askedDays = days;
+        return {
+          days: [{ day: "2026-12-06", requests: 3, promptTokens: 3000,
+                   completionTokens: 300, cacheHitTokens: 2400, estCny: 0.12,
+                   byKind: { "run-auto": { requests: 3, estCny: 0.12 } } }],
+          today: { day: "2026-12-06", usedCny: 0.12, requests: 3 },
+          budget: { dailyCny: 2 },
+          pricing: { inputMiss: 1, inputHit: 0.02, output: 4, peakMultiplier: 2 },
+        };
+      },
+    });
+    const unauth = await fetch(`http://127.0.0.1:${gw.port}/usage/daily`);
+    expect(unauth.status).toBe(401);
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/usage/daily?days=99&token=${gw.token}`);
+    expect(resp.status).toBe(200);
+    expect(askedDays).toBe(30); // 99 → 钳到 30
+    const body = (await resp.json()) as { days: unknown[]; today: { usedCny: number }; budget: { dailyCny: number } };
+    expect(body.days).toHaveLength(1);
+    expect(body.today.usedCny).toBeCloseTo(0.12, 6);
+    expect(body.budget.dailyCny).toBe(2);
+    const small = await fetch(`http://127.0.0.1:${gw.port}/usage/daily?days=0&token=${gw.token}`);
+    expect(small.status).toBe(200); // 0 → 缺省 7（Number("0")||7 的口径，0 视为未传）
+    expect(askedDays).toBe(7);
+  });
+});
+
+// ---- 运行 #5 批 D 追加（R5-T01 余量，只追加不改既有）：/run-events 路由
+// 挂真 RunDb——层与批 A db.test.ts 互补（彼为 toTimelineEvents 函数单元，
+// 此为 HTTP 路由集成：临时目录真建库 → 真查询 → main.ts 同款接线读回）。
+// 事件铺装含一条超长 data（>4000 字符仍合法 JSON，R5-09 后 DB 层原样入库）
+// 与一条手工坏 JSON 行（历史字符串切片残留形态）。文件纪律：本文件 diff
+// 只允许末尾追加，RunDb/toTimelineEvents 经动态 import 引入。----
+describe("gateway /run-events 挂真 RunDb（路由集成）", () => {
+  type Handlers = Parameters<typeof startGateway>[0]["handlers"];
+
+  /** 与既有 stub 同构的管理面空壳（仅 runEvents 挂真实现） */
+  function stubHandlers(runEvents: Handlers["runEvents"]): Handlers {
+    return {
+      chat: async () => ({ reply: "", runId: "r" }),
+      enqueueWake: async () => ({ id: "w" }),
+      status: () => ({}),
+      contextList: () => ({}),
+      contextDelete: () => ({ deleted: false }),
+      contextInject: () => ({ injected: false }),
+      skillsList: () => ({}),
+      skillsRefresh: async () => ({}),
+      skillContent: () => ({ content: "" }),
+      toggleSkill: () => ({ ok: false }),
+      mcpList: () => ({}),
+      toggleTool: () => ({ ok: false }),
+      mcpModuleSet: async () => ({ ok: false }),
+      mcpServerUpsert: async () => ({ ok: false }),
+      mcpServerDelete: async () => ({ ok: false }),
+      providerGet: () => ({}),
+      providerSet: () => ({ ok: false }),
+      providerTest: async () => ({ ok: false }),
+      modelConfigGet: () => ({}),
+      modelConfigSet: () => ({ ok: false }),
+      openDir: () => ({ ok: false }),
+      promptGet: () => ({}),
+      promptSave: () => ({ saved: false, bytes: 0 }),
+      deleteWakes: async () => 0,
+      queryRuns: () => [],
+      select: () => ({ columns: [], rows: [] }),
+      scheduleGet: () => ({ builtin: {}, custom: [] }),
+      builtinSet: (patch: Record<string, string>) => ({ written: true, builtin: { ...patch } }),
+      customAdd: (name: string, cron: string, prompt: string) => ({ id: "x", name, cron, prompt }),
+      customUpdate: () => undefined,
+      customDelete: () => undefined,
+      usageDaily: () => ({ days: [], today: { day: "", usedCny: 0, requests: 0 }, budget: { dailyCny: 2 }, pricing: {} }),
+      dreamRun: () => ({ ok: true }),
+      dreamStatus: () => ({ enabled: false }),
+      dreamReport: () => ({ ok: false, error: "报告不存在或不可读" }),
+      runEvents,
+    };
+  }
+
+  async function startRealRunEvents(): Promise<{
+    gw: Gateway;
+    db: import("../src/db/db.ts").RunDb;
+  }> {
+    const { RunDb, toTimelineEvents } = await import("../src/db/db.ts");
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-runev-"));
+    const db = new RunDb(path.join(dir, "gah.db"));
+    const gw = await startGateway({
+      port: 0,
+      feed: new Feed(),
+      inbox: await testInbox(),
+      tasks: new TaskStore(path.join(dir, "tasks.json")),
+      questions: new QuestionStore(path.join(dir, "questions.json")),
+      handlers: stubHandlers((runId) => {
+        // main.ts 装配同款接线：单条目读取上限 500（最新），坏行容错读回
+        const rows = db.queryEvents(runId);
+        const recent = rows.length > 500 ? rows.slice(-500) : rows;
+        return toTimelineEvents(recent);
+      }),
+    });
+    gateways.push(gw);
+    return { gw, db };
+  }
+
+  it("真库读回：超长事件（>4000）数据可解析、坏 JSON 行标 [损坏] 不牵连、无 runId 400", async () => {
+    const { gw, db } = await startRealRunEvents();
+    db.appendEvent({ runId: "wf-1", tsMs: 1, type: "run-started", data: JSON.stringify({ note: 1 }) });
+    const longBlob = "x".repeat(4500); // > EVENT_DATA_CAP(4000)，仍是合法 JSON
+    db.appendEvent({ runId: "wf-1", tsMs: 2, type: "assistant-message", data: JSON.stringify({ blob: longBlob }) });
+    db.appendEvent({ runId: "wf-1", tsMs: 3, type: "tool-call", data: '{"a":1' }); // 手工坏 JSON 行
+
+    const resp = await fetch(`http://127.0.0.1:${gw.port}/run-events?runId=wf-1&token=${gw.token}`);
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as {
+      runId: string;
+      events: Array<{ tsMs: number; type: string; data?: unknown }>;
+    };
+    expect(body.runId).toBe("wf-1");
+    expect(body.events).toHaveLength(3);
+    expect(body.events[0]).toEqual({ tsMs: 1, type: "run-started", data: { note: 1 } });
+    // 超长事件读回 data 为已解析对象（路由层响应整体可 JSON 化，不再整 run 400）
+    expect(body.events[1].type).toBe("assistant-message");
+    expect(typeof body.events[1].data).toBe("object");
+    expect((body.events[1].data as { blob: string }).blob).toHaveLength(4500);
+    // 坏行：该条 type 加 [损坏] 后缀、data 缺省，不牵连其余条目
+    expect(body.events[2].type).toBe("tool-call[损坏]");
+    expect(body.events[2].data).toBeUndefined();
+
+    // 路由参数校验：无 runId → 400
+    const noId = await fetch(`http://127.0.0.1:${gw.port}/run-events?token=${gw.token}`);
+    expect(noId.status).toBe(400);
   });
 });

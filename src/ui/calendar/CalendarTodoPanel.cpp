@@ -261,11 +261,12 @@ CalendarTodoPanel::CalendarTodoPanel(const QDate &date, CalendarTaskStore *store
     m_allDayBtn->setChecked(true); // 默认全天
     m_allDayBtn->setText(QStringLiteral("全天"));
     m_allDayBtn->setToolTip(QStringLiteral("点一下切换成「定时」，可选小时和分钟"));
+    // 多参 arg() 按占位符名次取参：占位符连续编号且与实参个数相等（P-118）
     m_allDayBtn->setStyleSheet(
         QStringLiteral("QToolButton { %1 border: 1px solid rgba(255,255,255,40);"
                        " border-radius: 4px; padding: 4px 8px; }"
-                       " QToolButton:checked { color: %4; }")
-            .arg(darkQss, t.textPrimary, t.accent, overlay::warmAccent().name()));
+                       " QToolButton:checked { color: %2; }")
+            .arg(darkQss, overlay::warmAccent().name()));
 
     m_timeEdit = new QTimeEdit(this);
     m_timeEdit->setDisplayFormat(QStringLiteral("HH:mm")); // 只选小时和分钟（T-090）
