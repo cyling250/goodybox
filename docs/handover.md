@@ -1,7 +1,9 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-08 18:3x（**T-128 并行线合并已推上 origin/master=66eaee7**（12-08 用户令「推送到远程」）——本机 511602f 基线独立 /optimize 运行（原编号 T-124，撞号改 T-128/坑 P-123/台账运行 #6）与远端 T-125~T-127 合并；合并树 vitest 238 / ctest 137 / 0 代码警告全绿；待用户：托盘退出串行重链（两线 C++ 一并编入）） · Agent_20261208135508
+> 最后更新：2026-12-09 14:5x（**T-129 三端同步立项 + 父目录式三仓重构**——需求单+需求书落盘（服务端 Node+TS/CVM 自建/三仓制经用户决议）；F:\GoodyBox 重构为父目录：本仓 19 条目整体搬入 desktop\（git 完好 9158fce），新建 mobile\、server\ 骨架仓；生产实例优雅退出→ini 保全→stale build 双树清→重配全量重链（0 警）→ini 回填→拉起（宿主 19204+侧车 33284）；待用户：需求书确认、GitHub 私仓创建与首推待令） · Agent_20261209144750
+
+> 前次：2026-12-08 18:3x（**T-128 并行线合并已推上 origin/master=66eaee7**（12-08 用户令「推送到远程」）——本机 511602f 基线独立 /optimize 运行（原编号 T-124，撞号改 T-128/坑 P-123/台账运行 #6）与远端 T-125~T-127 合并；合并树 vitest 238 / ctest 137 / 0 代码警告全绿；待用户：托盘退出串行重链（两线 C++ 一并编入）） · Agent_20261208135508
 
 > 前次：2026-12-07 13:1x（**T-127 已全部推送**——9+1 笔上 origin/master=dd2af0b；批 1~4 代码+真机观察全部入库；待用户：托盘退出串行重链 / 充值后对账 / 做梦手动验收） · Agent_20261206014000
 
@@ -16,6 +18,7 @@
 
 - **项目名称**：GoodyBox（T-086 定名；前身线：MySnipaste → Snipaste → GoodyBox；T-101 全库与数据身份统一洗名）
 - **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ GAH 自研智能体管家（T-108：always-on 侧车 + 侧边栏网页（T-120 三分区）+ MCP 九模块 31 件域工具）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
+- **仓库布局（T-129，2026-12-09 起父目录式）**：F:\GoodyBox 为父目录（非 git 仓），下辖三仓——`desktop\`（本仓，cyling250/goodybox）、`mobile\`（goodybox-mobile 骨架）、`server\`（goodybox-sync-server 骨架）；三端同步需求书 [requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
 - **当前版本**：0.6.1。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`
 - **技术栈**：
@@ -70,9 +73,14 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dd2af0b**=T-127 批 4 补遗（做梦网页卡），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = 0.6.1 exe（12-05 00:32 链，含 T-125）+侧车跑 repo gah（12-08 13:55 拉起：宿主 31832+侧车 10632——机器 12-07 后重启过，12-06 时代实例已不在；**待托盘退出串行重链：两线 C++ 一并编入=T-126 批 A/B/C+T-127 批 2+T-128 批 1/4**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dd2af0b**=T-127 批 4 补遗（做梦网页卡），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
+
+### T-129 三端同步立项 + 父目录式三仓重构
+- **执行智能体**：Agent_20261209144750
+- **结果**：✅ 需求单+需求书落盘（三端三仓/服务端 Node+TS/CVM 自建/荣耀 App/条目级 LWW 同步协议）；F:\GoodyBox 父目录式重构——本仓 19 条目整搬 desktop\（HEAD 9158fce 完好）、mobile\server\ 骨架仓 git init；生产实例优雅退出→ini 保全→stale build 双树清→重配全量重链（0 警，14:54）→ini 回填→拉起（宿主 19204+侧车 33284）；T-126/127/128 已提交 C++ 首次全部编入生产
+- **相关坑**：无 ｜ 需求：[requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
 
 ### T-128 /optimize 并行运行（#4 增量复审+装配层深挖+测试文档 UI 三域；511602f 基线独立线，原编号 T-124）
 - **执行智能体**：Agent_20261208135508
@@ -207,10 +215,16 @@
 
 > 维护智能体：Agent_20261205202308
 
+**三端待办云同步（T-129 立项 2026-12-09；需求定稿，M1 待令）**
+- 决议：三仓父目录式（desktop\mobile\server）；服务端 goodybox-sync-server=Node 24+TS+node:sqlite、CVM Ubuntu 22.04 自建 443 直出（自建 CA 钉两端，不用 CloudBase）；移动端 goodybox-mobile=Kotlin+Compose、荣耀单端、minSdk 26+；协议=条目级 LWW+游标增量+90 天墓碑；提醒=本地精确闹钟为主+荣耀推送兜底（通知按 uuid 去重）；ai 条目不出桌面、Notified 不同步
+- 已完成：[需求单](../requirements/20261209-todo-cloud-sync.md)+[需求书](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）；mobile\server\ 骨架仓 git init（master，无远程无首提交）
+- 待用户：①需求书整体确认或指出要改的条目 ②GitHub 私仓创建与首推待令 ③M1 部署时备 CVM IP/SSH ④M4 前注册荣耀开发者账号（个人实名，含包名+签名指纹）
+- 关键上下文：协议真源=server\docs\protocol.md（M0 产出）；android-emulator 插件已装（M3 动工先 preflight，缺 SDK 列单经用户确认再装）；cloudbase 插件本项目不用；数据契约=CalendarTaskItem 拍平（需求书 §8）；桌面同步写回收敛 CalendarTaskStore 属主链路（不旁路直写 tasks.json）
+
 **T-128 /optimize 并行运行（✅ 7 修改批+主档批全验收；12-08 合并入 master）**
 - 成果：测试网 vitest +16（写头后抛收口/contextAdmin 兜底/webstate 原子写/truncateUtf8Bytes 字节边界/env 白名单 14 键/fs 写上限/tool-call 时序/SSE 关停/空 args 双闸）；ctest +13 槽（OCR 回收与重启决策/剪贴板防抖决策/更新下载文案与残包/收件表淘汰序/DSH sweep 判定）；稳健安全（gateway 分发器 headersSent 收口不崩侧车、AGENTS 32KB 截断统一字节口径、fs 2MB 上限）；行为闭环（tool-call 先发=长工具时间线在飞可见、信号关停不等 SSE）；C++（孤儿收口命令行核验宁可不杀、收件表 200 上限终态先淘汰+pending 丢弃气泡、DSH 清场一次性标记、hook 日志 1MB 截断、关于框「Ctrl+G 智能体网页」+GAH 管家、弹性条豁免注释）；网页 UI（撤收件箱恒「加载中」孤儿面板、自定义 server 空 args 双闸、--err-border 收编、按钮 :active 回弹）；打包链（pack_gah_runtime.py+iss 摘 WebView2 死路径/dsh 遗物+版本 #ifndef 单源+README 登记）；文档（README 数据路径两级、两 design 状态行 T-104 退役注记）
 - 合并口径：12-08 与远端 T-125~T-127 合并（本线原编号 T-124/P-116/运行 #5 撞号，改号 T-128/P-123/运行 #6）；冲突 7 文件手解——docs 取远端基底回植、loop.ts 取两线并集（tool-call 前置+主动闸）、测试四文件双方用例全保留；合并树 vitest 238 / ctest 137 / tsc 干净 / 0 代码警告
-- 待用户：①托盘退出串行重链（两线 C++ 一并编入：T-126 批 A/B/C+T-127 批 2+T-128 批 1/4——GahModule/AgentInbox/agentharness/mcpserver/core OCR·Clipboard·UpdateDownloader/hook/MainWindow/ElasticNav）→拉起（TS 全部随侧车生效）②真机目验：收件箱无死面板、按钮按压回弹、关于框新文案、MCP 空 args、长 shell 时间线先发可见、开着网页 Ctrl+C 秒退侧车（开发场景）③发版提醒：ISCC 前先跑 scripts/pack_gah_runtime.py（dist 无有效 0.6.1 包）
+- 待用户：~~①托盘退出串行重链（两线 C++ 一并编入）→拉起~~ ✅ 已由 T-129 迁移全量重链结清（12-09 宿主 19204 拉起，T-126/127/128 全部 C++ 编入生产）②真机目验：收件箱无死面板、按钮按压回弹、关于框新文案、MCP 空 args、长 shell 时间线先发可见、开着网页 Ctrl+C 秒退侧车（开发场景）③发版提醒：ISCC 前先跑 scripts/pack_gah_runtime.py（dist 无有效 0.6.1 包）
 - 遗留候选：gateway IIFE .catch 静默兜底可改留痕版；待用户决策沿用 20 项（本库 #5 线新 4+沉淀 16，本运行无新增）
 
 **T-127 GAH 降成本 + 做梦架构（批 1~4 代码全落地 2026-12-06 凌晨；四笔独立提交未推送；待用户验收清单见下）**
@@ -439,6 +453,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-09 14:5x | Agent_20261209144750 | requirements(需求单+需求书落盘+§4/§13 布局决议) / 父目录(整仓搬 desktop\+mobile\server\ 骨架仓 git init) / 本机(优雅退出 31832+侧车 10632→ini 保全→build 双树清→重配重链 0 警→ini 回填→拉起 19204+侧车 33284) / handover(头部/快照布局与生产行/历史 T-129/当前任务新块+T-128 重链项结清/台账) / _migrate_backup(迁移脚本+ini 备份) | 用户令「大目录分成三个小目录」：父目录式三仓落地（T-129）；三端同步需求书同步成稿 | git 树零改动无提交；_migrate_backup 留 ini 备份与迁移脚本（运行确认后可删）；ctest 未重跑（同源提交 12-08 已验 137 绿） |
 | 2026-12-08 18:1x | Agent_20261208135508 | git(合并推入) / 头部 / 快照(当前状态) / 历史(T-128) / 当前任务(T-128 块) / 踩坑(P-123) / 台账 / ledger(运行 #6 节+编号让位) / 代码(T-124→T-128 注释改号) / temp_scripts(合并解算+回植脚本) | 并行线合并：merge origin/master（T-125~T-127）+本地 T-124 改号 T-128/P-116→P-123/运行 #5→#6；冲突 7 文件手解（docs 取远端基底回植/loop.ts 两线并集/测试双方保留）；合并树 vitest 238/ctest 137/0 警全绿 | 单笔合并提交后推送；推送后口径另记 |
 | 2026-12-07 13:1x | Agent_20261206014000 | handover(快照当前状态·T-127 待用户⑤) / 本机(git push 经代理 17890——首推漏挂代理前缀被重置，补前缀一次成功) / git(dd2af0b 批 4 补遗：做梦网页卡漏 add 补入) | 用户令「推送」：本地 9 笔 + 本笔口径同步推上 origin/master=dd2af0b（8a4b1d4..dd2af0b） | 远程与本地齐平；T-126+T-127 全部改动入库；待重链/充值/做梦手动验收不变 |
 | 2026-12-06 10:0x | Agent_20261206014000 | handover(当前任务 T-127 验证口径行) / temp_scripts(observation+smoke 两脚本) / 本机(10:00 取证只读) | 10:00 整点真机观察：新代码两定时条目各恰一次执行（对照 09:00 P-119 双跑现行）；预算闸 402 上锁第二件零调用快速失败；autolog 落账、session.jsonl 零污染、账户通知当天一条 | 批 1/3 真机可观察项全过；做梦三端点 scratch 冒烟 SMOKE PASS；待用户重链/充值/做梦手动验收 |
