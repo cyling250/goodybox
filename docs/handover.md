@@ -383,6 +383,7 @@
 - **原因**：未定。候选：①日历钩子 DLL 与外壳互为因果（P-080 家族：宿主先死→钩子孤儿→数分钟后 explorer 崩）；②外壳先崩→GoodyBox 表面宿主/托盘链失效退出。当晚 21:5x-22:1x 曾删 tools/dsh+tools/node（M3 直接退清尾），时序相邻但 M3 二进制无 tools 依赖，因果存疑。
 - **解决**：退出路径可观测化（main 事件循环退出 rc 留痕+MainWindow 反装配开始留痕→qt 日志）——下次再发生即可辨「有序退出 vs 崩溃/强杀」；教训：宿主进程自身退出无痕迹是长驻应用的观测盲区，退出路径要有行车记录仪。
 - **二次实锤（12-05 22:10，运行 #5 取证）**：explorer 再崩（事件日志 Application Error，ntdll c0000409）前后 GoodyBox 31836 静默消失——qt 日志 mtime 停在其启动时刻（无「事件循环退出」行=非有序退出）、crash 目录零转储，与首例形态一致；候修 T-081（钩子 DLL 孤儿态根修）仍是候选根治。实例已重新拉起（28224）。
+- **三次实锤（12-09 18:48，用户报「卡死」）**：事件日志一秒内 ZCode 挂起（1002）→ explorer 崩（1000，ntdll c0000409 同签名）；GoodyBox 17232（**T-132 exe**，已运行约 40 分钟、同步已跑）静默消失，同窗 Java 同步服务同亡（node 侧车孤儿残留）——与 T-132 同步代码无因果证据（签名与 P-105 一致、ZCode 无关同步），T-081 根修升级为优先候修。实例已重新拉起（36912）+ Java 服务重启。
 
 ### P-113 提案 JSON 定位键与自身 id 同键覆盖
 - **关联任务**：T-122 ｜ 记录智能体：Agent_20261203163000（T-122 会话发现，运行 #4 补编号）
@@ -479,6 +480,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-09 18:5x | Agent_20261209150500 | 本机(18:48 explorer 崩 c0000409+ZCode 挂起+GoodyBox/Java 同亡=P-105 三次实锤→GoodyBox 36912+Java 18080 重启恢复) / git(三仓推送：desktop 9158fce..152a6db、server 5127e40 首推、mobile de9daac 首推，均经代理 17890) / handover(P-105 三次实锤行/台账) | 用户报「卡死」→事件日志定位 P-105 家族第三次实锤（候修 T-081 升优先）；恢复双端后完成用户令「提交+开仓指引+推送」 | 三仓上库：desktop origin/master=152a6db、server=goodybox-sync-server(新私仓)、mobile=goodybox-mobile(新私仓)；18:48 事件细节见 P-105 三次实锤行 |
 | 2026-12-09 18:1x | Agent_20261209150500 | core(sync 引擎两段式重写) / app(SyncModule 长轮询+两段式对账+改密槽/SyncClient wait·changePassword/AppServices 改密槽) / ui(三弹窗 SyncAccountDialogs+同步页重做) / tests(同步用例改写+四策略专项) / CMake(ui_settings 加文件) / server(全仓 Java 迁移+protocol v1.1+deploy 重写，提交 5127e40) / 本机(生产重链 0 警 exe 18:01+Java/MySQL 服务常驻 18080) / handover(头部/历史 T-132/当前任务/坑 P-125/台账剪切 ledger-arch) | 用户四点批注（同步策略/推送/登录拆弹窗+登录态/数据库分层）→ Java 21 迁移+两段式对账+长轮询+三弹窗全落地；Java 34 绿+桌面 146 绿+真机复验（重注册 18 条重上云，长轮询实测服务端→桌面 1.9s，墓碑传播无残留） | C2511 坑=P-125（前置声明作用域）；探测条目已墓碑清理；两仓桌面树未提交待令；server 已提交未推送 |
 | 2026-12-09 17:0x | Agent_20261209150500 | 本机(服务端拉起 18080 常驻 data\+生产优雅退出 19204→串行重链 0 警 exe 16:46>源码→拉起 9700) / temp_scripts(pywinauto 验收脚本+托盘三坑修复) / handover(头部/历史 T-131 验收行/台账) / .venv(pywinauto 安装) | 用户令「真机验收，拉起服务端桌面端试注册登录」+用户手动完成同步：注册 Xiaopenggu→18 条真实待办上云，cursor=18/pending=0 与服务端互证，请求链全 200 | 真机验收通过；pywinauto 托盘自动化未走完（三坑已修备查）；服务端在跑、桌面同步开 |
 | 2026-12-09 16:4x | Agent_20261209150500 | server(package/tsconfig/src 七域/test 六文件/scripts 两件/docs deploy.md+protocol 回改+README 重写) / temp_scripts(冒烟脚本) / handover(头部/历史 T-131/当前任务/台账) | 用户令「Windows 上模拟服务端，接口一个个写好测试」：服务端 MVP 本地落地，vitest 41 全绿+tsc 干净+真实例冒烟 13 项全过（桌面线上格式互通实证）；protocol.md 回改 rev/404/413/logout | M1 收官只剩 CVM 上机；两仓产物均未提交待令；测试中途根修：业务错误缺 expose 不达 4xx/限体 destroy 致 RST 改有界丢弃/SQLite changes() 计匹配行 |
