@@ -34,6 +34,7 @@ GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热�
 | **全盘文件秒搜** | Everything 式本地文件名即时搜索：五卷快照秒载（$MFT 直读 + USN 增量实时更新），`path:` / `ext:` / `size:` 过滤语法，多词 AND 与 `*`/`?` 通配符；索引后台建立，重建期间用部分就绪的索引，兼容模式卷照样可搜 | `Ctrl+Q`（设置 → 快捷键 可改键） |
 | **MCP 服务器** | 九个独立模块 server（MCP stdio，`goodybox_mcp_<模块>.exe`），由 GAH 侧车 McpHub 按模块拉起/停收，把桌面能力以 31 件 `goodybox_*` 工具分域暴露给 agent：日历（日程增删查与显示设置读写）、代办（清单增删改查与完成标记）、活动监控（日志读取与监控设置）、收纳盒（目录查询与内容增删）、翻译（术语注入文本翻译）、系统设置（系统信息与应用设置读写）、截图识别（整屏截图 / 离线 OCR / 截图历史检索）、全局搜索（全盘文件秒搜）、摘要（日/月报落盘、读取与检索） | 自动（GAH 按模块拉起） |
 | **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `GoodyBox-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
+| **待办云同步**（可选，默认关） | 桌面待办与自建云端双向同步：启动拉取一次、本地变更约 3 秒防抖推送、服务端有变更**长轮询秒级唤醒**对账（另配 5 分钟兜底），离线静默重试；条目级 LWW + 游标增量 + 删除墓碑，首登录以服务端为准收编本地；ai 条目不出桌面。设置 → 同步页：开关/服务器地址/CA 证书留页，登录·注册·修改密码三弹窗 + 已登录账号卡（token 只存本机 ini，密码不落盘）。需自建 goodybox-sync-server（Java 版，协议见其 `docs/protocol.md`），服务端未部署时功能静默待命 | 设置 → 同步 |
 | **系统托盘常驻** | 后台运行，托盘菜单（设置 / 关于 / 退出），开机自启可选 | - |
 
 ## 快速开始
@@ -72,7 +73,7 @@ ctest -C Release --test-dir build --output-on-failure
 │   ├── main.cpp                # 程序入口
 │   ├── app/                    # 应用外壳（组合根）：托盘 + 服务装配 + 功能模块
 │   │   ├── CaptureHistoryJob.* #   截图历史后台服务（OCR 标注 + 30 天清理）
-│   │   └── modules/            #   功能模块（截图/贴图/划词翻译/活动监控/GAH 宿主/收件表/发件箱/日历/收纳盒/全盘秒搜，可拔插）
+│   │   └── modules/            #   功能模块（截图/贴图/划词翻译/活动监控/GAH 宿主/收件表/发件箱/日历/收纳盒/全盘秒搜/云同步，可拔插）
 │   ├── core/                   # 核心域（静态库 goodybox_core）
 │   │   ├── annotation/         #   标注模型 + 渲染（AnnotationCanvas/Painter）
 │   │   ├── agentharness/       #   agent 收发件纯函数域（收件表文档/退避死信/发件节流/wake 构造，可单测）
@@ -82,9 +83,10 @@ ctest -C Release --test-dir build --output-on-failure
 │   │   ├── hotkey/             #   全局热键（GlobalHotKey）
 │   │   ├── monitor/            #   活动监控域：键盘钩子/文本镜像/前台跟踪/OCR 快照管线/JSONL 存储
 │   │   ├── ocr/                #   OCR 服务（RapidOCR-json 子进程调用）
-│   │   ├── paths/              #   数据目录单一出口（dataRoot/monitor/captures/digest/calendar/box/gahHome/agentData 等）
+│   │   ├── paths/              #   数据目录单一出口（dataRoot/monitor/captures/digest/calendar/box/gahHome/agentData/sync 等）
 │   │   ├── search/             #   全盘秒搜域：FileIndex 索引 + SearchQuery 解析匹配 + USN 增量 + 引擎
 │   │   ├── settings/           #   设置持久化（INI）
+│   │   ├── sync/               #   待办云同步域（T-130）：协议映射/状态（镜像+pending+游标）/diff-合并纯逻辑，可单测
 │   │   ├── translation/        #   翻译服务 + 划词翻译
 │   │   └── update/             #   自动更新：GitHub Release 检查 + 安装包下载静默安装
 │   ├── ui/                     # 界面层（按功能分库，聚合为 goodybox_ui）
@@ -248,6 +250,7 @@ build/Release/GoodyBox.exe
 | 桌面日历 | 默认提前提醒 | 带时间的代办到期前提前几分钟弹窗提醒（0 = 不提醒；单条代办可在面板里单独覆盖） | 15 分钟 |
 | 桌面日历 | 启用桌面日历 / 显示日历清单 | 停用即整体撤下日历（壁纸注入暂停）；清单开关只隐藏清单、日历继续显示 | 开启 |
 | 桌面日历 | 功能入口 | 内容搜索 / 选择日期 / 导出导入日程 / 调整位置和大小（全屏调整模式） | - |
+| 同步 | 开启待办云同步 / 服务器地址 / CA 证书 | 需自建 goodybox-sync-server；登录/注册/状态行/立即同步同页（token 只存本机 ini，密码不落盘） | 关闭 |
 
 > 应用设置持久化到 `exe目录/GoodyBox.ini`，便于查看与备份，纯本地不联网。
 > 翻译 API 可换成任意 OpenAI 兼容服务，如 Ollama 本地：`http://localhost:11434/v1`

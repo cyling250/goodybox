@@ -33,6 +33,7 @@
 #include "modules/PinModule.h"
 #include "modules/SearchModule.h"
 #include "modules/SelectionTranslateModule.h"
+#include "modules/sync/SyncModule.h"
 #include "ui/settings/SettingsDialog.h"
 #include "ui/shared/DesktopSurfaceHost.h"
 
@@ -112,6 +113,7 @@ MainWindow::MainWindow(QObject *parent)
     m_registry.add(std::make_unique<CalendarModule>());
     m_registry.add(std::make_unique<BoxModule>());
     m_registry.add(std::make_unique<SearchModule>()); // T-093 全盘文件秒搜
+    m_registry.add(std::make_unique<SyncModule>()); // T-130 待办云同步（默认关，关=行为不变）
     m_registry.initAll(*m_services);
 
     // ---- 跨进程生效协议（T-074 M2.5）：goodybox_mcp_server（dsh 拉起的独立

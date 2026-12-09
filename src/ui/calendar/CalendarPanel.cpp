@@ -139,6 +139,7 @@ void CalendarPanel::onDutyStarted()
         const QRect screen = m_surface->screenPhysical();
         m_settings = CalendarSettings::load();
         m_store = CalendarTaskStore::load();
+        m_storeLoaded = true;
         clampSettings();
         m_renderer = std::make_unique<CalendarRenderer>(screen.width(), screen.height(),
                                                         m_surface->dpr());
@@ -229,6 +230,7 @@ void CalendarPanel::reloadSettings()
     // 库、桌面格子与代办提醒扫描（takeDueTodos 读内存库）都从这里拿新数据
     m_settings = CalendarSettings::load();
     m_store = CalendarTaskStore::load();
+    m_storeLoaded = true;
     clampSettings();
     render();
 }
@@ -822,6 +824,131 @@ void CalendarPanel::importTasks()
     } else {
         showInfo(QStringLiteral("导入失败"), QStringLiteral("JSON 解析失败。"));
     }
+}
+
+// ---- 待办云同步两槽（T-130；SyncModule 经 AppServices 槽调用） ----
+
+// 任务库懒载：duty 未启动（日历停用/启动早期）时同步槽直接从磁盘载入——
+// 同步不依赖日历可见性；onDutyStarted/reloadSettings 走正常载入路径
+void CalendarPanel::ensureStoreLoaded()
+{
+    if (m_storeLoaded)
+        return;
+    m_store = CalendarTaskStore::load();
+    m_storeLoaded = true;
+}
+
+QVector<SyncEntry> CalendarPanel::syncPrepare()
+{
+    ensureStoreLoaded();
+    // 空缺 id 补齐（协议前置：旧档无 id 条目首次同步前补 id；同款 8 位 hex）。
+    // 含 ai 条目一并补（同步虽滤 ai，统一身份对 MCP 定点操作同样有益）
+    for (auto it = m_store.all().begin(); it != m_store.all().end(); ++it) {
+        bool needId = false;
+        for (const CalendarTaskItem &t : it.value())
+            if (t.id.isEmpty())
+                needId = true;
+        if (!needId)
+            continue;
+        const QDate date = QDate::fromString(it.key(), QStringLiteral("yyyy-MM-dd"));
+        QVector<CalendarTaskItem> items = it.value();
+        for (CalendarTaskItem &t : items)
+            if (t.id.isEmpty())
+                t.id = CalendarTaskItem::makeId();
+        m_store.set(date, items); // set 内部整文件原子写；补齐路径一次性
+    }
+
+    // 拍平：ai 条目不出桌面（filterVisible，T-122 口径唯一出口）
+    QVector<SyncEntry> entries;
+    for (auto it = m_store.all().constBegin(); it != m_store.all().constEnd(); ++it) {
+        const QDate date = QDate::fromString(it.key(), QStringLiteral("yyyy-MM-dd"));
+        for (const CalendarTaskItem &t : it.value()) {
+            if (!isVisibleItem(t))
+                continue;
+            entries.append(SyncEntry{date, t});
+        }
+    }
+    return entries;
+}
+
+bool CalendarPanel::applySyncChanges(const QVector<SyncItem> &changes)
+{
+    if (changes.isEmpty())
+        return false;
+    ensureStoreLoaded();
+
+    // uuid → 所在日期键（全库扫一遍建索引；个人待办量级小，逐条合并成本可忽略）
+    QHash<QString, QString> home;
+    for (auto it = m_store.all().constBegin(); it != m_store.all().constEnd(); ++it)
+        for (const CalendarTaskItem &t : it.value())
+            if (!t.id.isEmpty())
+                home.insert(t.id, it.key());
+
+    // 改动桶工作副本：循环内只动内存，收尾按桶一次性 set（每 set 一次整文件
+    // 原子写；被改桶通常个位数，整文件写次数 = 改动桶数）
+    QHash<QString, QVector<CalendarTaskItem>> buckets;
+    const auto bucket = [this, &buckets](const QString &key) -> QVector<CalendarTaskItem> & {
+        const auto it = buckets.find(key);
+        if (it != buckets.end())
+            return it.value();
+        return buckets.insert(key,
+                              m_store.get(QDate::fromString(key,
+                                                            QStringLiteral("yyyy-MM-dd"))))
+                .value();
+    };
+
+    for (const SyncItem &ch : changes) {
+        if (ch.uuid.isEmpty() || !ch.date.isValid())
+            continue; // 协议防御：非法条目整条跳过
+        const QString newKey = CalendarTaskStore::keyFor(ch.date);
+        const QString oldKey = home.value(ch.uuid);
+
+        if (ch.deleted) {
+            // 墓碑：按 uuid 从所在桶移除（本库本无此条 = 无操作）
+            if (oldKey.isEmpty())
+                continue;
+            QVector<CalendarTaskItem> &items = bucket(oldKey);
+            for (int i = 0; i < items.size(); ++i)
+                if (items.at(i).id == ch.uuid)
+                    items.remove(i);
+            home.remove(ch.uuid);
+            continue;
+        }
+
+        if (!oldKey.isEmpty() && oldKey != newKey) {
+            // 搬家：旧桶移除 + 新桶插入
+            QVector<CalendarTaskItem> &old = bucket(oldKey);
+            for (int i = 0; i < old.size(); ++i)
+                if (old.at(i).id == ch.uuid)
+                    old.remove(i);
+        }
+        QVector<CalendarTaskItem> &dst = bucket(newKey);
+        int hit = -1;
+        if (!oldKey.isEmpty())
+            for (int i = 0; i < dst.size(); ++i)
+                if (dst.at(i).id == ch.uuid)
+                    hit = i;
+        if (hit >= 0) {
+            // 原位覆盖（协议字段）；ai/notified 本地态保留现值
+            CalendarTaskItem t = dst.at(hit);
+            const bool ai = t.ai;
+            const bool notified = t.notified;
+            t = syncItemToCalendar(ch);
+            t.ai = ai;
+            t.notified = notified;
+            dst[hit] = t;
+        } else {
+            dst.append(syncItemToCalendar(ch)); // 新条目：本地态取默认
+        }
+        home.insert(ch.uuid, newKey);
+    }
+
+    for (auto it = buckets.constBegin(); it != buckets.constEnd(); ++it) {
+        const QDate date = QDate::fromString(it.key(), QStringLiteral("yyyy-MM-dd"));
+        m_store.set(date, it.value()); // 空桶自动删键；内部 QSaveFile 原子写
+    }
+    render(); // 桌面格子即时反映远端变更
+    return true;
 }
 
 void CalendarPanel::showInfo(const QString &title, const QString &text)

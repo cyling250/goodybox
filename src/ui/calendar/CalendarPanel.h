@@ -11,6 +11,7 @@
 #include "core/calendar/CalendarSettings.h"
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/TodoScheduler.h" // TodoDue（代办提醒三槽签名，T-088）
+#include "core/sync/SyncTypes.h"         // SyncItem/SyncEntry（同步两槽签名，T-130）
 #include "ui/calendar/CalendarRenderer.h"
 #include "ui/shared/DesktopSurfaceHost.h"
 
@@ -61,6 +62,16 @@ public:
     // 模态抑制靠 eventsAccepted 的 activeModalWidget 兜底，T-062 G-10）
     void exportTasks();
     void importTasks();
+
+    // ---- 待办云同步两槽（T-130；SyncModule 经 AppServices 槽调用） ----
+    // 快照准备：懒载任务库 + 空缺 id 补齐（有补则落盘）+ 拍平 ai 外全部条目。
+    // 读任务库唯一入口（takeDueTodos 的懒补 id 只覆盖到期扫描路径，同步要
+    // 全量补齐——旧档无 id 条目首次同步前补 id，协议前置）
+    QVector<SyncEntry> syncPrepare();
+    // 远端变更逐条合并：uuid 命中原位更新（date 变更即搬家，ai/notified 本地
+    // 态保留现值）、未命中插入（本地态取默认）、墓碑按 uuid 移除；随后原子
+    // 落盘 + 重绘。写任务库唯一远端入口（绝不旁路直写 tasks.json）
+    bool applySyncChanges(const QVector<SyncItem> &changes);
 
     // ---- 代办提醒三槽（T-088；宿主 TodoReminder 控制器 30s 节拍调用） ----
     // 扫描"现在应提醒"的代办并标记 notified（唯一 notified 写入口）；顺带
@@ -114,6 +125,8 @@ private:
     void handleDoubleClick(const QPoint &p);
     void trackModal(QWidget *w);
     void centerOnPanel(QWidget *w);
+    // 任务库懒载（同步两槽用：duty 未启动时直接从磁盘载入，T-130）
+    void ensureStoreLoaded();
     // explorer 转发事件是否放行。m_modal 管 trackModal 弹窗；原生文件对话框
     // 自带模态循环不经 trackModal，用 activeModalWidget 兜底（T-062 G-10 修复）
     bool eventsAccepted() const;
@@ -122,6 +135,7 @@ private:
     std::unique_ptr<CalendarRenderer> m_renderer;
     CalendarSettings m_settings;
     CalendarTaskStore m_store;
+    bool m_storeLoaded = false; // 任务库是否已从磁盘载入（duty 未启动时同步槽懒载）
     QDate m_today;
     int m_year = 0;
     int m_month = 0;

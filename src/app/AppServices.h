@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <functional>
 
+#include "core/sync/SyncTypes.h" // SyncItem/SyncEntry（同步槽签名，T-130）
+
 class QAction;
 class QMenu;
 
@@ -97,6 +99,29 @@ public:
     // ---- 贡献点：全盘秒搜（SearchModule 发布；设置页消费，T-097） ----
     std::function<QString()> searchEngineStatus; // 引擎状态行（索引进度/各卷计数）
     std::function<void()> searchEngineRebuild;   // 清快照并全量重建索引
+
+    // ---- 贡献点：待办云同步（T-130；CalendarModule/SyncModule 发布，设置页消费） ----
+    // 快照准备（CalendarModule 发布）：懒载任务库 + 空缺 id 补齐（有补则落盘）
+    // + 拍平 ai 外全部条目（同步域读任务库唯一入口）
+    std::function<QVector<SyncEntry>()> calendarSyncPrepare;
+    // 远端变更逐条合并进任务库（CalendarModule 发布；upsert/搬家/墓碑移除 +
+    // 原子落盘 + 重绘——同步域写任务库唯一入口，不旁路直写 tasks.json）
+    std::function<bool(const QVector<SyncItem> &)> calendarSyncApply;
+    // 立即同步（SyncModule 发布；设置页「立即同步」按钮）
+    std::function<void()> syncNow;
+    // 同步状态行（SyncModule 发布；上次同步/游标/待推/最近错误，设置页轮询显示）
+    std::function<QString()> syncStatusLine;
+    // 登录（SyncModule 发布；异步回调 err，空串=成功；token 落 ini，密码不落盘）
+    std::function<void(const QString &user, const QString &pass,
+                       const std::function<void(const QString &)> &)> syncLogin;
+    // 注册（SyncModule 发布；邀请码随服务端开关；成功即登录）
+    std::function<void(const QString &user, const QString &pass, const QString &invite,
+                       const std::function<void(const QString &)> &)> syncRegister;
+    // 改密（T-132；成功即换发新 token，其他会话被吊销）
+    std::function<void(const QString &oldPass, const QString &newPass,
+                       const std::function<void(const QString &)> &)> syncChangePassword;
+    // 退出登录（SyncModule 发布；注销 token 并清 ini 凭据）
+    std::function<void(const std::function<void(const QString &)> &)> syncLogout;
 
     // 托盘气泡通知（组合根注入 tray->showMessage 实现）。
     // 模块用于非交互结果反馈（如贴图 OCR 完成/失败），不打断用户当前操作

@@ -76,6 +76,16 @@ void CalendarModule::init(AppServices &services)
             m_panel->importTasks();
     };
 
+    // 待办云同步读写口（T-130）：同步域读任务库经 prepare（懒载+补 id+拍平
+    // ai 外条目），写经 apply（逐条合并+原子落盘+重绘）——写回收敛任务库
+    // 属主链路，绝不旁路直写 tasks.json
+    services.calendarSyncPrepare = [this] {
+        return m_panel ? m_panel->syncPrepare() : QVector<SyncEntry>();
+    };
+    services.calendarSyncApply = [this](const QVector<SyncItem> &changes) {
+        return m_panel ? m_panel->applySyncChanges(changes) : false;
+    };
+
     const auto adjust = [this] {
         if (m_panel)
             m_panel->enterAdjustMode();
@@ -112,6 +122,8 @@ void CalendarModule::shutdown()
         m_services->calendarPickDate = nullptr;
         m_services->calendarExportTasks = nullptr;
         m_services->calendarImportTasks = nullptr;
+        m_services->calendarSyncPrepare = nullptr;   // T-130
+        m_services->calendarSyncApply = nullptr;     // T-130
         m_services->calendarAdjust = nullptr;        // T-069b
         m_services->calendarDutyStopped = nullptr;
         m_services->calendarSetDuty = nullptr;

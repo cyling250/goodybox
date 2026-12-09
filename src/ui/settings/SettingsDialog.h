@@ -60,6 +60,7 @@ private:
     QWidget *buildMonitorPage();
     QWidget *buildSearchPage(); // 全盘秒搜（T-112 独立成页：索引/重建/快照目录）
     QWidget *buildGoodyPage();
+    QWidget *buildSyncPage(); // 待办云同步（T-130：开关/服务器/登录/状态行）
     QWidget *buildCalendarPage();
     void updateAutoStartButton();
     void commitSettings();       // 表单当前值 → Settings/CalendarSettings + 广播
@@ -104,6 +105,13 @@ private:
     // 模型与 key 统一跟随翻译页配置——用户决议；DSH 过渡组已随退役摘除）
     ToggleSwitch *m_gahKeepAliveSwitch = nullptr; // GAH 管家随 GoodyBox 常驻（gah/keepAlive，自有持久化不经 commit）
     ToggleSwitch *m_agentTodoSwitch = nullptr;  // 待办自动管理（agent/todoAutoManage，每小时任务开关）
+
+    // 同步页（T-130/T-132；自有持久化不经 commit，改动即写 ini 并广播）
+    ToggleSwitch *m_syncEnabledSwitch = nullptr; // 同步总开关（sync/enabled）
+    QLineEdit *m_syncServerEdit = nullptr;       // 服务器地址
+    QLineEdit *m_syncCaEdit = nullptr;           // 自建 CA 证书路径（TLS 钉扎）
+    QLabel *m_syncAccountLabel = nullptr;        // 登录态（已登录：<user> / 未登录）
+    QLabel *m_syncStatusLabel = nullptr;         // 同步状态行（1s 轮询）
 
     // 桌面日历（CalendarSettings JSON 存储；T-056 起日历面版只留翻页+调整）
     ToggleSwitch *m_calDutySwitch = nullptr;    // 桌面日历总开关（T-069b，即时槽不走 commit）

@@ -37,6 +37,13 @@ QString Paths::probeDir() { return dataRoot() + QStringLiteral("/probe"); }
 
 QString Paths::searchIndexDir() { return dataRoot() + QStringLiteral("/search-index"); }
 
+QString Paths::syncDir()
+{
+    // T-130 待办云同步（dataRoot 系出口，P-114 纪律：新增持久化一律走
+    // dataRoot，测试隔离随之免费）；state.json 与 ca.crt 落此
+    return dataRoot() + QStringLiteral("/sync");
+}
+
 QString Paths::calendarDir()
 {
     // absolutePath() 归一正斜杠——与 CalendarSettings::dataDir() 历史

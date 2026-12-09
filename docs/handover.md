@@ -1,16 +1,13 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-09 14:5x（**T-129 三端同步立项 + 父目录式三仓重构**——需求单+需求书落盘（服务端 Node+TS/CVM 自建/三仓制经用户决议）；F:\GoodyBox 重构为父目录：本仓 19 条目整体搬入 desktop\（git 完好 9158fce），新建 mobile\、server\ 骨架仓；生产实例优雅退出→ini 保全→stale build 双树清→重配全量重链（0 警）→ini 回填→拉起（宿主 19204+侧车 33284）；待用户：需求书确认、GitHub 私仓创建与首推待令） · Agent_20261209144750
+> 最后更新：2026-12-09 18:1x（**T-132 同步策略修订 + 服务端迁 Java 21 + 登录体验重做**——用户四点批注全落地：①对账改两段式「先拉后判」修「A 老版本以本地为准」缺陷 ②服务端迁 **Java 21/Spring Boot3/MyBatis-Plus**（yudao 分层范式，裁到登录+数据库）落**腾讯云 MySQL**，协议 wire 不变 ③长轮询 /sync/wait 秒级唤醒（实测服务端→桌面 1.9s）④登录·注册·改密三弹窗+已登录账号卡；Java 测试 34/34 绿 + 桌面 ctest 146/146 绿 + 生产重链 0 警 + **MySQL 上注册→18 条上云→墓碑传播全链真机复验**） · Agent_20261209150500
 
-> 前次：2026-12-08 18:3x（**T-128 并行线合并已推上 origin/master=66eaee7**（12-08 用户令「推送到远程」）——本机 511602f 基线独立 /optimize 运行（原编号 T-124，撞号改 T-128/坑 P-123/台账运行 #6）与远端 T-125~T-127 合并；合并树 vitest 238 / ctest 137 / 0 代码警告全绿；待用户：托盘退出串行重链（两线 C++ 一并编入）） · Agent_20261208135508
 
-> 前次：2026-12-07 13:1x（**T-127 已全部推送**——9+1 笔上 origin/master=dd2af0b；批 1~4 代码+真机观察全部入库；待用户：托盘退出串行重链 / 充值后对账 / 做梦手动验收） · Agent_20261206014000
 
-> 前次：2026-12-06 01:5x（**T-127 架构蓝图**：GAH 降成本 + 做梦——取证定五根因（排空竞态重复执行 P-119 / 压缩判据与保留地板 P-120 / 活动数据只读头部 P-121 / 时钟在 system 前缀 / 定时任务背整条历史），蓝图四批 + 可选批与需求单落盘，待用户确认后交下游实施；零代码改动） · Agent_20261206014000
 
-> 前次：2026-12-05 00:4x（**T-125 根修 P-117/P-118**：MCP 模块 windeployqt 跳过 D3D 编译器部署、设置页与代办面板多参 arg 占位符对齐；踩坑区 P-101~P-104 归档；ctest 119 无跳过 / vitest 154；C 机生产实例重链拉起） · Agent_20261204234500
-> 前次：2026-12-04 22:3x（T-123 /optimize 运行 #4：GAH 子系统与 T-109~T-122 增量全审，十批+补丁批全验收；已单笔提交 d4ba4ca 并推送 · Agent_20261204200000）
+
+
 
 ## 项目快照
 
@@ -31,7 +28,7 @@
   - 热键：Win32 `RegisterHotKey`（user32），经 `core/hotkey/GlobalHotKey` 封装（nativeEventFilter）
   - 设置持久化：QSettings 写 exe 同目录 `GoodyBox.ini`，单例 `core/settings/Settings`
 - **架构概览**（分层 + 功能模块化：core 与 ui 各为静态库（ui 内按功能分库），依赖方向 ui → core；app 可执行承载组合根与功能模块）：
-  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / GAH 智能体宿主 GahModule（T-108：拉起/保活自研侧车 gah/）/ agent 收件表 AgentInboxModule（T-108 M2：手动指令卡/排空/死信）/ agent 发件箱 AgentOutboxModule（T-108 M2：outbox watcher/节流）/ 桌面日历 CalendarModule / 收纳盒 BoxModule / 全盘秒搜 SearchModule（T-093）十个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径）（DSH 已退役摘除，T-108）
+  - **功能模块**（`app/IFeatureModule` + `FeatureRegistry` + `AppServices`）：截图 CaptureModule / 贴图 PinModule / 划词翻译 SelectionTranslateModule / 活动监控 ActivityMonitorModule / GAH 智能体宿主 GahModule（T-108：拉起/保活自研侧车 gah/）/ agent 收件表 AgentInboxModule（T-108 M2：手动指令卡/排空/死信）/ agent 发件箱 AgentOutboxModule（T-108 M2：outbox watcher/节流）/ 桌面日历 CalendarModule / 收纳盒 BoxModule / 全盘秒搜 SearchModule（T-093）/ 待办云同步 SyncModule（T-130，默认关）十一个自包含模块（`app/modules/`），各自注册热键、管理自己的窗口/钩子/事件过滤器（托盘菜单由组合根收口为设置/关于/退出）；MainWindow 是组合根（托盘 + 服务装配 + 模块注册 + 设置/关于/退出）。模块间互不 include，跨模块交互经 AppServices 能力槽（`captureActive`/`captureIntercept`/`lastCaptureRect`）与共享服务槽（`ocr`）；跨进程生效经 ExternalSyncWatcher dirty 协议（settings/calendar/box）；设置保存后组合根经 `AppServices::settingsChanged` 信号广播，有缓存外观的模块各自重应用。**拔插功能 = 组合根删一处 add() + CMake 删一个目标**；数据路径唯一出口 `core/paths/Paths`（P1-1，收口不改值：calendar/box 维持单层 env 口径）（DSH 已退役摘除，T-108）
   - `app/MainWindow`（QObject，非窗体）＝应用控制器：系统托盘 + 模块装配
   - 截图主流程：`CaptureWindow`（全屏画布式编辑，内部按控制器拆分：SelectionController / AnnotationEditor / ToolDrawingController / TextEditingController / OcrController / OutputController）→ OutputController 产出到剪贴板/异步保存（编码落盘走线程池，会话指纹守卫）→ PinWindow 贴图（构造注入应用级共享 `RapidOcrService`，OCR 子进程全局唯一；OCR 面板/动效经 `OcrHostCallbacks` 窄接口注入 OcrController，CaptureContext 保持纯画布/选区共享态）
   - OCR 流程：OcrController → `RapidOcrService`（子进程）→ 识别文本以文本框覆盖画布，或打开 `OcrPanel` 文字栏；T-047 起监控快照取文升级——`UiaTextReader`（STA worker UIA：TextPattern→ValuePattern、IsPassword 判密、进程对号防串窗）为主路记 source:"uia"，截图+RapidOCR 兜底记 source:"ocr"（uia/ocr 双基线隔离）；`ClipboardListener` 增 clipboard.jsonl 流（300ms 防抖/OwnWriteGuard 自写排除/高熵打码/前 64KB 哈希去重）
@@ -41,12 +38,12 @@
 - **目录含义**：
   - `src/main.cpp` — 程序入口
   - `src/app/` — 应用外壳（组合根）：MainWindow（托盘 + 模块装配）+ `IFeatureModule`/`FeatureRegistry`/`AppServices` 基础设施；CMake 目标：`goodybox_app_infra`（基础设施，可执行与测试共链）+ `goodybox_module_<id>`（每功能模块一个静态库，含其界面库）+ 聚合 `goodybox_modules`（T-036 起「拔插=删一个目标」字面成立）
-  - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / calendar 桌面日历 / box 收纳盒 / search 全盘秒搜 T-093 / gah GAH 宿主 T-108 / agentInbox 收件表 T-108 M2 / agentOutbox 发件箱 T-108 M2），各自自包含（共十个，同 :30 功能模块清单）
-  - `src/core/` — 核心域静态库 `goodybox_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054；**代办提醒调度纯逻辑 TodoScheduler，T-088**）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、**search 全盘秒搜域（T-093：FileIndex 内存索引/SearchQuery 解析与纯匹配/UsnJournal $MFT 直读+USN 增量/SearchEngine worker 引擎/SnapshotSearcher MCP 免线程查询器）**、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077））；旧 assistant Goody 助手域已随 T-074 删除批退役
+  - `src/app/modules/` — 功能模块（capture 截图 / pin 贴图 / selectionTranslate 划词翻译 / activitymonitor 活动监控 / calendar 桌面日历 / box 收纳盒 / search 全盘秒搜 T-093 / gah GAH 宿主 T-108 / agentInbox 收件表 T-108 M2 / agentOutbox 发件箱 T-108 M2 / sync 待办云同步 T-130），各自自包含（共十一个，同 :34 功能模块清单）
+  - `src/core/` — 核心域静态库 `goodybox_core`（annotation 标注模型与渲染、box 收纳盒域、calendar 桌面日历域（农历/节气/节日、布局命中、任务与设置 JSON 存储，T-054；**代办提醒调度纯逻辑 TodoScheduler，T-088**）、capture 多屏捕获与窗口检测、hotkey 全局热键与全局鼠标钩子、monitor 活动监控（键盘钩子/文本镜像/输入状态机/前台跟踪/OCR 快照管线/UIA 取文与剪贴板流/JSONL 存储，T-045/T-047/T-066）、ocr OCR 服务、paths 路径单一出口（P1-1）、**search 全盘秒搜域（T-093：FileIndex 内存索引/SearchQuery 解析与纯匹配/UsnJournal $MFT 直读+USN 增量/SearchEngine worker 引擎/SnapshotSearcher MCP 免线程查询器）**、settings 设置、translation 翻译与划词翻译、update 自动更新（Release 检查/下载器/静默装编排，T-077）、**sync 待办云同步域（T-130：SyncTypes 协议映射与 ai 滤网/SyncState 镜像+pending+游标持久化/SyncEngine detect-apply-push 纯函数）**）；旧 assistant Goody 助手域已随 T-074 删除批退役
   - `src/ui/` — 界面层按功能分库：`goodybox_ui_theming`（T-069 Fluent token 底座：FluentTokens/fluentTheme 明暗双套+通用 QSS 生成器+applyFluentWindowChrome，**全部 UI 配色唯一来源**，新窗口接法见 FluentTheme.h 头注释）/ `goodybox_ui_capture`（截图画布+工具栏+OCR 面板）/ `goodybox_ui_pin`（贴图窗口）/ `goodybox_ui_translate`（划词翻译卡片）/ `goodybox_ui_settings`（设置对话框：T-069 起左导航+SettingCard 分组卡片+ToggleSwitch，即时生效），`goodybox_ui_calendar`（桌面日历：共享内存画布/渲染器/宿主控制器/**代办面板 CalendarTodoPanel + 提醒弹窗 TodoAlertDialog**，T-054/T-088）/ `goodybox_ui_box`（收纳盒：BoxPanel/渲染器/调整覆盖层）/ `goodybox_ui_search`（T-093 全盘秒搜：Spotlight 迷你搜索框 SearchWindow，引擎在 core/search）/ `goodybox_ui_shared`（DesktopSurfaceHost 贴壁纸表面宿主等；DesktopStack Z 序协调器已随球退役），聚合为 INTERFACE 目标 `goodybox_ui`
   - `src/mcpserver/` — GoodyBox MCP 能力桥（T-074 建，**T-120 域拆分**）：9 个模块 stdio server exe `goodybox_mcp_<模块>`（calendar日历5/todo代办5/activity活动3/box收纳盒3/translate翻译1/system系统3/capture截图识别4/search秒搜1/digest摘要6，共 31 件，前缀钉 `goodybox_*`，见移交备忘⑦；改名 5 件走 mcpNormalizeToolName 别名兼容）；工具本体在 `goodybox_mcpserver` 静态库（McpTools 纯函数 + McpToolsDomain 单表注册表 + McpModules 模块目录与公共泵，归属按名前缀派生），薄入口 module_main.cpp 经 GOODYBOX_MCP_MODULE 宏注入模块 id；由 GAH McpHub 经 stdio 按模块拉起
   - `src/hook/` — 桌面日历 Explorer 注入 DLL 源码 `calendar_hook.cpp`（纯 Win32，CMake 目标 `goodybox_calendar_hook` → `GoodyBoxCalendarHook.dll` 与 exe 同目录，T-054）
-  - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`GOODYBOX_BUILD_TESTS` 默认 ON；124 用例（QtTest Totals，含 2 自动槽；T-127 批 2 后口径：+agentHarnessBuiltinTaskText、+mcp_activity_daily_since_tail_budget））
+  - `tests/` — QtTest 域逻辑单元测试（ctest 运行，`GOODYBOX_BUILD_TESTS` 默认 ON；142 用例（QtTest Totals，含 2 自动槽；T-130 后口径：+同步域五用例））
   - `src/resources/` — qrc 资源与图标：`app_icon.svg` 为应用图标源文件（「破框而出」设计，托盘/窗口图标直接引用，见 T-026）；`icons/` 为 24×24 工具条线性图标（svg）
   - `scripts/` — 第三方依赖一键下载脚本（install_qt.py / install_rapidocr.py / install_zxing.py / install_webview2.py；install_paddleocr.py 为旧引擎遗留备查），走本机代理 `127.0.0.1:17890`
   - `gah/` — GAH 智能体内核（T-108：Node/TS 侧车，唯一运行时依赖 @modelcontextprotocol/sdk（MCP SDK），Node≥24 原生跑 TS；provider/loop/tools(围栏+ask_user+schedule_wake)/mcp(McpHub 多 server + 九模块目录镜像 + 31 件域工具)/session(inbox 取即认领+drainer 单飞+store AppendLog)/usage(cost 估价+budget 预算闸+authError)/dream(做梦 v1：collect 收集切块/prompts 计划执行提示词/dream 两段式编排/state 游标)/gateway(chat·task·question·wake·feed·events·provider·mcp CRUD·usage/daily·dream 三端点)/compaction/spill 主动闸/skills/prompt 分层 + web/ 侧边栏单页（T-120 三分区+智能体设置页用量费用卡+上下文页做梦卡）+ admin/ 管理面模块 + vitest 222 用例；家目录 %LOCALAPPDATA%/GoodyBox/gah；模型 API 真源=家目录 config.json provider 节（T-120 网页唯一编辑口，env 兜底）；无历史定时 run 转录写 autolog/（按日分文件 30 天自清），主时间线只留对话与手动派活）
@@ -66,16 +63,33 @@
   - 安装依赖（新机器必做，需代理）：`python scripts/install_qt.py`、`python scripts/install_rapidocr.py`、`python scripts/install_zxing.py`（不装 zxing 则二维码识别编译为不可用，P-116；智能体功能另需系统 Node ≥24 与 gah/ 下 `npm install`）
   - 配置：`cmake -S . -B build -G "Visual Studio 18 2026" -A x64`（本机 VS 2026，见坑 P-013；换生成器前必须删除 build/）
   - 构建：`cmake --build build --config Release`（POST_BUILD 自动 windeployqt / 剔 D3D 三件 / 部署 VC 运行库 / 拷 rapidocr/。**构建前先结束 GoodyBox.exe 与 RapidOCR-json.exe 两个进程**，见坑 P-008；GoodyBox 须走托盘优雅退出、勿 `taskkill /F`——强杀会让钩子 DLL 成孤儿，数分钟后可致 explorer 闪退，见 P-080；**dsh 官方桌面端在跑时 mcp_server exe 被其 mcp-manager 占锁（P-075/P-081），验证走旁路目录 `build-check`（已 .gitignore，可增量复用）**；**勿加 `--parallel`**（多个 windeployqt 并发部署同一目录会争抢文件，见 P-117）；**补装 `tools/` 依赖后必须显式重跑配置**（新目录出现不触发自动重配，见 P-116））
-  - 测试：TS 侧 `cd gah && npx vitest run`（222 用例）+ `npx tsc --noEmit`；C++ 侧 `ctest -C Release --test-dir build --output-on-failure`（124 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管两件套注入与开关同步**/托管任务升级/**全盘秒搜四用例**/**CRON 镜像与收件表坏档**/**内置任务 prompt 生成**/**activity_daily 时间窗**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046；生产在跑时 C++ 验证走 `build-check` 旁路树）
+  - 测试：TS 侧 `cd gah && npx vitest run`（222 用例）+ `npx tsc --noEmit`；C++ 侧 `ctest -C Release --test-dir build --output-on-failure`（142 用例：域逻辑 QtTest——标注画板/日历农历与布局与存储与**代办调度与三色状态**/监控镜像与状态机/上屏 diff/翻译 think 清洗/更新版本比较/截图历史过期与标注/日历损坏档自愈/**MCP 代办五工具**/MCP 入参校验/默认文件名/路径出口/预置 JSON 纯函数/**托管两件套注入与开关同步**/托管任务升级/**全盘秒搜四用例**/**CRON 镜像与收件表坏档**/**内置任务 prompt 生成**/**activity_daily 时间窗**/**同步域五用例**等，全清单见 tests/domain_tests.cpp 用例名；**跑前先查 GetAsyncKeyState 无 Ctrl/Alt 残留**，见 P-046；生产在跑时 C++ 验证走 `build-check` 旁路树）
   - 运行：`build/Release/GoodyBox.exe`
   - 调试退出（T-108，优雅、与托盘「退出」同链）：`build/Release/GoodyBox.exe --quit`（/quit 同认；taskkill 强杀仍是红线 P-080）
   - 性能基线：`python scripts/perf_baseline.py`（启动耗时+内存采样，追加 temp_scripts/out/perf_baseline.jsonl；发版前跑一次对照历史）
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dd2af0b**=T-127 批 4 补遗（做梦网页卡），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dd2af0b**=T-127 批 4 补遗（做梦网页卡），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；**T-130 同步模块已落码未编入生产**（12-09 build-check 实测 ctest 142 槽全绿，生产 exe 仍是 9158fce 重链产物，待用户优雅退出后串行重链）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
+
+### T-132 同步策略修订 + 服务端迁 Java 21 + 登录体验重做
+- **执行智能体**：Agent_20261209150500
+- **结果**：✅ 用户四点批注全落地：①同步策略两段式「先拉后判」（LocalDiff confirmed/unbaselined + finalizeUnbaselined）修「A 老版本以本地为准压掉服务端新版本」缺陷；离线先增后删无痕、已上云删除墓碑传播、首同步服务端为准收编——四个策略专项单测锁死；②服务端迁 **Java 21 + Spring Boot 3.3.4 + MyBatis-Plus + 腾讯云 MySQL**（server 仓提交 5127e40，yudao-mini 分层范式裁到登录+数据库，Node 版留档 bcb9cb8；协议 wire 不变桌面零改动），SpringBoot 集成测试 **34/34 全绿**（H2 MODE=MySQL）+ 腾讯云 MySQL（goodybox_sync 库）连通实证；③长轮询 `/sync/wait`（DeferredResult 挂单 + push 唤醒 + 指数退避重挂，5min 定时器降级安全网），**真机实测服务端落库→桌面收下 1.9s**，墓碑传播全链复验；④登录·注册·改密三弹窗 + 已登录账号卡（token 持久化 ini，401 自动掉登录态）；桌面 build-check **ctest 146/146 绿** / 生产重链 0 警（exe 18:01）
+- **相关坑**：P-125 ｜ 联调：MySQL 上重注册（Xiaopenggu deviceId=2）→ 18 条重上云；Node 版 SQLite 数据不迁移（桌面状态归零重推替代）；mysql-probe 探测账号留在云库无害
+- **验证**：Java/MySQL 服务常驻 127.0.0.1:18080（邀请码 GB-2026）；两仓产物均未推送（server 已提交 5127e40，桌面工作树待令）
+
+### T-131 服务端 MVP 本地落地（接口逐个实现+逐个测试，Windows 模拟）
+- **执行智能体**：Agent_20261209150500
+- **结果**：✅ server 仓全装配——Node24+TS 原生+node:sqlite（对齐 gah 零运行时依赖）：httpd（路由表/1MB 收口/Bearer 鉴权/错误契约）+ auth（scrypt/token 哈希/限速 10 次/分纯函数/register·login·logout·password·devices·吊销）+ sync（pull 游标增量+push LWW 幂等+时钟收编 5 分钟+墓碑清扫）+ push（token 注册+每分钟到期扫描，sender M4 接）+ backup（VACUUM INTO+14 天轮换）+ main 三周期任务；**vitest 41 用例全绿**（六文件逐接口：401 不区分用户名密码防枚举/重复吊销 404/时钟收编/分页/多用户隔离/双客户端对拍）+ tsc 干净；**真实例冒烟 13 项全过**（temp_scripts/script_20261209_smoke_sync_server.mjs，桌面 SyncClient 线上格式互通实证）；protocol.md 回改 rev/404/413/logout 语义；gen-cert.sh/backup.sh/deploy.md 部署件就绪
+- **相关坑**：无新增 ｜ 联调：**真机验收通过（12-09 17:0x 用户手动）**——服务端拉起 127.0.0.1:18080（invite=GB-2026，data\ 常驻）+ 生产重链（exe 16:46>源码，0 警）拉起后，用户设置页手动注册登录：users=1（Xiaopenggu）/devices=1（DESKTOP-OFO6AHQ·默认设备名链路生效）/items=18 全上云；桌面 state.json cursor=18·mirror=18·**pending=0** 与服务端 MAX(rev)=18 互证；请求链 register 92ms→pull→push 519ms 全 200；pywinauto 自动化脚本备查（temp_scripts/script_20261209_sync_acceptance.py，托盘溢出弹窗三坑已修未走完）
+- 踩坑拾遗：SQLite `changes()` 计匹配行非变更行（重复 UPDATE 同值仍 1）→ 吊销 SQL 加 `revoked=0` 条件使重复吊销明确 404
+
+### T-130 桌面端待办云同步（M2 先行，服务端代码搁置）
+- **执行智能体**：Agent_20261209150500
+- **结果**：✅ 协议真源 protocol.md v1 落 server\docs\（服务端零代码）；桌面全链落地——core/sync 纯域（SyncTypes 协议映射+ai 滤网 / SyncState 镜像+pending+游标持久化 .bad 留证 / SyncEngine detect-apply-push 纯函数）+ SyncModule（目录监听指纹→3s 防抖→先拉后推对账、5 分钟定时、启动 8s 首拉、401 清凭据、关=行为不变）+ SyncClient（QNAM 异步+自建 CA 钉扎+15s 超时）+ CalendarPanel syncPrepare/syncApply 两槽（任务库唯一读写口，不旁路直写 tasks.json）+ 设置页「同步」页（开关/地址/CA/登录注册/状态行 1s 轮询/立即同步）；ctest 137→**142 全绿三连跑** / 0 代码警告
+- **相关坑**：P-124 ｜ 验证：build-check 旁路树（生产 exe 未重链，C++ 同步代码未编入生产；真机对拍待服务端 M1）
 
 ### T-129 三端同步立项 + 父目录式三仓重构
 - **执行智能体**：Agent_20261209144750
@@ -215,11 +229,11 @@
 
 > 维护智能体：Agent_20261205202308
 
-**三端待办云同步（T-129 立项 2026-12-09；需求定稿，M1 待令）**
-- 决议：三仓父目录式（desktop\mobile\server）；服务端 goodybox-sync-server=Node 24+TS+node:sqlite、CVM Ubuntu 22.04 自建 443 直出（自建 CA 钉两端，不用 CloudBase）；移动端 goodybox-mobile=Kotlin+Compose、荣耀单端、minSdk 26+；协议=条目级 LWW+游标增量+90 天墓碑；提醒=本地精确闹钟为主+荣耀推送兜底（通知按 uuid 去重）；ai 条目不出桌面、Notified 不同步
-- 已完成：[需求单](../requirements/20261209-todo-cloud-sync.md)+[需求书](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）；mobile\server\ 骨架仓 git init（master，无远程无首提交）
-- 待用户：①需求书整体确认或指出要改的条目 ②GitHub 私仓创建与首推待令 ③M1 部署时备 CVM IP/SSH ④M4 前注册荣耀开发者账号（个人实名，含包名+签名指纹）
-- 关键上下文：协议真源=server\docs\protocol.md（M0 产出）；android-emulator 插件已装（M3 动工先 preflight，缺 SDK 列单经用户确认再装）；cloudbase 插件本项目不用；数据契约=CalendarTaskItem 拍平（需求书 §8）；桌面同步写回收敛 CalendarTaskStore 属主链路（不旁路直写 tasks.json）
+**三端待办云同步（T-129 立项；桌面 M2=T-130 ✅、服务端 M1 本地=T-131✅→迁 Java=T-132 ✅，待 CVM 上机）**
+- 决议：三仓父目录式（desktop\mobile\server）；服务端 **goodybox-sync-server=Java 21+Spring Boot3+MyBatis-Plus+腾讯云 MySQL**（T-132 起，yudao-mini 分层范式裁到登录+数据库；Node 版留档 bcb9cb8）；移动端 goodybox-mobile=Kotlin+Compose、荣耀单端、minSdk 26+；协议=条目级 LWW+游标增量+90 天墓碑+**长轮询 /sync/wait 变更唤醒**（v1.1）；首同步以服务端为准收编（v1.1）；ai 条目不出桌面、Notified 不同步
+- 已完成：需求单+需求书（§13）；**T-130 桌面端全链**（ctest 142 绿）；**T-131 Node 版 MVP**（vitest 41 绿+真机验收 18 条上云）；**T-132 策略修订+Java 迁移+登录重做**（Java 34 绿+MySQL 连通+桌面 146 绿+长轮询实测 1.9s+生产重链 0 警）——细节见三历史条目
+- 待用户：①CVM 上机=M1 收官（照 server\docs\deploy.md：JDK21 jar+systemd+TencentDB；证书 gen-cert.sh）②两仓推送/首推待令（server 已提交 5127e40；桌面工作树未提交）③M4 前注册荣耀开发者账号（个人实名，含包名+签名指纹）④移动端 M3 动工待令（android-emulator preflight 先行）
+- 关键上下文：协议真源=server\docs\protocol.md（**v1.1**）；本机常驻=Java/MySQL 服务 127.0.0.1:18080（邀请码 GB-2026，账号 Xiaopenggu deviceId=2，18 条在云）+生产 exe（T-132 编入）；桌面同步写回收敛 CalendarPanel 两槽，变更检测=calendar 目录监听+两段式全量 diff，默认关；云凭据仅环境变量不入仓；荣耀推送 sender 注入点=M4（Java 版在 push 域扩展）
 
 **T-128 /optimize 并行运行（✅ 7 修改批+主档批全验收；12-08 合并入 master）**
 - 成果：测试网 vitest +16（写头后抛收口/contextAdmin 兜底/webstate 原子写/truncateUtf8Bytes 字节边界/env 白名单 14 键/fs 写上限/tool-call 时序/SSE 关停/空 args 双闸）；ctest +13 槽（OCR 回收与重启决策/剪贴板防抖决策/更新下载文案与残包/收件表淘汰序/DSH sweep 判定）；稳健安全（gateway 分发器 headersSent 收口不崩侧车、AGENTS 32KB 截断统一字节口径、fs 2MB 上限）；行为闭环（tool-call 先发=长工具时间线在飞可见、信号关停不等 SSE）；C++（孤儿收口命令行核验宁可不杀、收件表 200 上限终态先淘汰+pending 丢弃气泡、DSH 清场一次性标记、hook 日志 1MB 截断、关于框「Ctrl+G 智能体网页」+GAH 管家、弹性条豁免注释）；网页 UI（撤收件箱恒「加载中」孤儿面板、自定义 server 空 args 双闸、--err-border 收编、按钮 :active 回弹）；打包链（pack_gah_runtime.py+iss 摘 WebView2 死路径/dsh 遗物+版本 #ifndef 单源+README 登记）；文档（README 数据路径两级、两 design 状态行 T-104 退役注记）
@@ -439,6 +453,18 @@
 - **原因**：MSYS 对以 `/` 开头的参数做 POSIX→Windows 路径转换，拆散了 ISCC 的开关。
 - **解决**：前缀 `MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'` 调用。教训：给原生 exe 传 `/X` 形态开关先想 MSYS 路径转换；同族——MSYS grep 行尾匹配会假读数，行尾取证一律字节法。
 
+### P-124 QHash 迭代序进程随机——按位对应的测试断言假绿假红
+- **关联任务**：T-130 ｜ 记录智能体：Agent_20261209150500
+- **现象**：sync_push_batch_and_commit 用例 ctest 全绿、直跑同一 exe 却挂 commitPushResults 断言，两次运行结果不一致。
+- **原因**：Qt 5.15+ QHash 每进程随机化种子，遍历序不定；推送批内条目顺序随 QHash 迭代序，测试给 applied 标志按假想顺序硬编码 {true,true,false}，落错的条目上。
+- **解决**：标志按 uuid 生成不按位置硬编码；连跑三次确认稳定。教训：与「容器迭代序」按位耦合的断言必须按内容寻址，ctest 绿≠无顺序耦合，直跑复验是最低配置。
+
+### P-125 前置声明放全局作用域——/permissive- 下定义处签名失配 C2511
+- **关联任务**：T-132 ｜ 记录智能体：Agent_20261209150500
+- **现象**：SyncAccountDialogs.h 在全局作用域 `class AppServices;` 前置声明；编译报 C2511 构造器签名不匹配（成员能解析、构造器不能），最小 TU 复现稳定。
+- **原因**：真类是 goodybox::AppServices；cpp 后续 include 的头声明了命名空间内版本——/permissive- 严格查找下，定义处（命名空间内）的 `AppServices` 解析到 goodybox::AppServices，与声明处（全局前向）类型不同 → 签名失配。
+- **解决**：前置声明挪进 namespace goodybox。教训：**前置声明必须与真类同作用域**；排查手法=最小 TU + /permissive- 开关 A/B 复现，再以 /P 预处理核对编译器实见的类形态。
+
 > 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 > 更早热坑：P-083/P-084/P-088 → [handover/archive/pits-083-088.md](handover/archive/pits-083-088.md)
 > 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
@@ -453,18 +479,12 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-09 18:1x | Agent_20261209150500 | core(sync 引擎两段式重写) / app(SyncModule 长轮询+两段式对账+改密槽/SyncClient wait·changePassword/AppServices 改密槽) / ui(三弹窗 SyncAccountDialogs+同步页重做) / tests(同步用例改写+四策略专项) / CMake(ui_settings 加文件) / server(全仓 Java 迁移+protocol v1.1+deploy 重写，提交 5127e40) / 本机(生产重链 0 警 exe 18:01+Java/MySQL 服务常驻 18080) / handover(头部/历史 T-132/当前任务/坑 P-125/台账剪切 ledger-arch) | 用户四点批注（同步策略/推送/登录拆弹窗+登录态/数据库分层）→ Java 21 迁移+两段式对账+长轮询+三弹窗全落地；Java 34 绿+桌面 146 绿+真机复验（重注册 18 条重上云，长轮询实测服务端→桌面 1.9s，墓碑传播无残留） | C2511 坑=P-125（前置声明作用域）；探测条目已墓碑清理；两仓桌面树未提交待令；server 已提交未推送 |
+| 2026-12-09 17:0x | Agent_20261209150500 | 本机(服务端拉起 18080 常驻 data\+生产优雅退出 19204→串行重链 0 警 exe 16:46>源码→拉起 9700) / temp_scripts(pywinauto 验收脚本+托盘三坑修复) / handover(头部/历史 T-131 验收行/台账) / .venv(pywinauto 安装) | 用户令「真机验收，拉起服务端桌面端试注册登录」+用户手动完成同步：注册 Xiaopenggu→18 条真实待办上云，cursor=18/pending=0 与服务端互证，请求链全 200 | 真机验收通过；pywinauto 托盘自动化未走完（三坑已修备查）；服务端在跑、桌面同步开 |
+| 2026-12-09 16:4x | Agent_20261209150500 | server(package/tsconfig/src 七域/test 六文件/scripts 两件/docs deploy.md+protocol 回改+README 重写) / temp_scripts(冒烟脚本) / handover(头部/历史 T-131/当前任务/台账) | 用户令「Windows 上模拟服务端，接口一个个写好测试」：服务端 MVP 本地落地，vitest 41 全绿+tsc 干净+真实例冒烟 13 项全过（桌面线上格式互通实证）；protocol.md 回改 rev/404/413/logout | M1 收官只剩 CVM 上机；两仓产物均未提交待令；测试中途根修：业务错误缺 expose 不达 4xx/限体 destroy 致 RST 改有界丢弃/SQLite changes() 计匹配行 |
+| 2026-12-09 15:3x | Agent_20261209150500 | server\docs(protocol.md v1 落盘) / core(sync 三件套+Paths::syncDir+Settings 同步键组) / app(AppServices 八槽+SyncModule/SyncClient 新模块+CalendarModule 发布两槽+MainWindow 注册) / ui(CalendarPanel 两槽+SettingsDialog「同步」页导航 8→9) / tests(同步域五用例) / CMake(core/app/tests 三处) / README(功能表+目录树+设置表三行) / handover(头部/快照/历史 T-130/当前任务/坑 P-124/台账) | 用户令「先开发服务端和桌面端，服务端先搁置」：桌面 M2 全链落地（服务端只落协议文档零代码），ctest 137→142 全绿三连跑、0 代码警告 | build-check 旁路验证，生产 exe 未重链；真机对拍待 M1 服务端；两仓产物均未提交待令 |
 | 2026-12-09 14:5x | Agent_20261209144750 | requirements(需求单+需求书落盘+§4/§13 布局决议) / 父目录(整仓搬 desktop\+mobile\server\ 骨架仓 git init) / 本机(优雅退出 31832+侧车 10632→ini 保全→build 双树清→重配重链 0 警→ini 回填→拉起 19204+侧车 33284) / handover(头部/快照布局与生产行/历史 T-129/当前任务新块+T-128 重链项结清/台账) / _migrate_backup(迁移脚本+ini 备份) | 用户令「大目录分成三个小目录」：父目录式三仓落地（T-129）；三端同步需求书同步成稿 | git 树零改动无提交；_migrate_backup 留 ini 备份与迁移脚本（运行确认后可删）；ctest 未重跑（同源提交 12-08 已验 137 绿） |
 | 2026-12-08 18:1x | Agent_20261208135508 | git(合并推入) / 头部 / 快照(当前状态) / 历史(T-128) / 当前任务(T-128 块) / 踩坑(P-123) / 台账 / ledger(运行 #6 节+编号让位) / 代码(T-124→T-128 注释改号) / temp_scripts(合并解算+回植脚本) | 并行线合并：merge origin/master（T-125~T-127）+本地 T-124 改号 T-128/P-116→P-123/运行 #5→#6；冲突 7 文件手解（docs 取远端基底回植/loop.ts 两线并集/测试双方保留）；合并树 vitest 238/ctest 137/0 警全绿 | 单笔合并提交后推送；推送后口径另记 |
-| 2026-12-07 13:1x | Agent_20261206014000 | handover(快照当前状态·T-127 待用户⑤) / 本机(git push 经代理 17890——首推漏挂代理前缀被重置，补前缀一次成功) / git(dd2af0b 批 4 补遗：做梦网页卡漏 add 补入) | 用户令「推送」：本地 9 笔 + 本笔口径同步推上 origin/master=dd2af0b（8a4b1d4..dd2af0b） | 远程与本地齐平；T-126+T-127 全部改动入库；待重链/充值/做梦手动验收不变 |
-| 2026-12-06 10:0x | Agent_20261206014000 | handover(当前任务 T-127 验证口径行) / temp_scripts(observation+smoke 两脚本) / 本机(10:00 取证只读) | 10:00 整点真机观察：新代码两定时条目各恰一次执行（对照 09:00 P-119 双跑现行）；预算闸 402 上锁第二件零调用快速失败；autolog 落账、session.jsonl 零污染、账户通知当天一条 | 批 1/3 真机可观察项全过；做梦三端点 scratch 冒烟 SMOKE PASS；待用户重链/充值/做梦手动验收 |
-| 2026-12-06 10:0x | Agent_20261206014000 | handover(当前任务 T-127 验证口径行) / temp_scripts(observation+smoke 两脚本) / 本机(10:00 取证只读) | 10:00 整点真机观察：新代码两定时条目各恰一次执行（对照 09:00 P-119 双跑现行）；预算闸 402 上锁第二件零调用快速失败；autolog 落账、session.jsonl 零污染、账户通知当天一条 | 批 1/3 真机可观察项全过；做梦三端点 scratch 冒烟 SMOKE PASS；待用户重链/充值/做梦手动验收 |
-| 2026-12-06 09:4x | Agent_20261206014000 | 头部 / 快照(当前状态·tests·gah 目录·常用命令) / 当前任务(T-127 待开工块→实施块) / 台账 / gah src+test(四批代码，见 git 37e5a9a/c991d50/d9e21a9/2f7fce4) / C++(AgentHarness·AgentInboxModule·McpTools·SettingsDialog·domain_tests·CMake 无改) / 本机(侧车重启 12364→41972，宿主 28224 不变) / temp_scripts/out(批 2 构建与 ctest 日志) | 用户睡前令「执行改造」：T-127 批 1~4 按蓝图全落地（TS 止血五修→C++ 两件套+activity_daily 时间窗→全量记账+预算熔断+费用面板→做梦 v1），批 5 按代决不做；每批独立提交、独立验收零回滚；规划文档先行单笔 0b8073f | vitest 174→222 / ctest 122→124 全绿无跳过 / 0 代码警告 / tsc 干净；生产 exe 未重链（批 2 C+++运行 #5 C++ 待用户托盘退出串行重链）；09:00 旧侧车实抓 P-119 双跑现行，新代码 10:00 起对照 |
-| 2026-12-06 01:5x | Agent_20261206014000 | 头部 / 当前任务(T-127 待开工块) / 踩坑(P-119~P-122 候修) / 台账 / design(蓝图) / requirements(需求单) / temp_scripts(取证脚本) | 用户问自动化日成本约 ¥7 的原因与降法，并提出引入 Anthropic「做梦」架构；批注定两件套口径。只读取证：平台账单 16.9M token / ¥6.19 对账、压缩基线与工具结果体积实测、MCP 工具 schema 实测、官方价格与缓存规则核对 | 零代码改动；tsc 干净、vitest 174（wake-chain 并行偶发红=存量，单跑通过）；蓝图四批 + 可选批，待用户确认后交下游 |
-| 2026-12-06 01:3x | Agent_20261205202308 | 台账(运行后记追加) / ledger(待办①改已办+运行后记) / 本机(git 提交 49c9120) | 用户令「提交」：运行 #5 全部改动单笔提交 49c9120（34 文件 +1247/−123，含文档批与需求单），未推送 | 工作树干净；生产未编入待重链；Esc bug 待复现取证 |
-| 2026-12-06 01:1x | Agent_20261205202308 | 头部 / 快照(gah 依赖·模块数·测试变量名·7897 注·Python 3.14·当前状态) / 历史(T-126+断档注记) / 当前任务(T-126 块+C 机块+维护者行) / 踩坑(P-105 二例追加·P-117/118 状态改已修·P-106 补原因·索引行归位) / 台账(拆并修格+指针收敛) / src+gah(批 A~D 代码见 ledger 运行 #5) / README 四处+design 三横幅 | /optimize 运行 #5 收官入档：五批全验收（GAH 双缺陷根修/坏档 .bad 双端/防御加固/测试网 vitest 174+ctest 122/文档批）+ 候选表误入行清出 | 工作树待用户确认提交；生产未编入待重链；Esc bug 待复现取证 |
-| 2026-12-05 00:4x | Agent_20261204234500 | 头部 / 快照(当前状态·构建命令) / 历史(T-125) / 当前任务(C 机块) / 踩坑(P-117·P-118 追加根修行；P-101~P-104 原文剪切归档 pits-101-104.md，冷坑索引补指向) / 台账 / CMake(mcp 模块 windeployqt 跳过 D3D 部署) / ui(SettingsDialog·CalendarTodoPanel 占位符对齐) / 本机(重链+重启 31836) | 用户令「修」：P-117 根修（`--no-system-d3d-compiler --no-system-dxc-compiler`）+ P-118 根修（占位符连续且与实参相等）；全库多参 arg 扫描仅此两处真命中 | 0 代码警告 / ctest 119 无跳过 / vitest 154；`QToolButton` 警告在启动路径实证消失，设置页条目静态核对、目验待用户 |
-| 2026-12-05 00:2x | Agent_20261204234500 | 头部 / 快照(当前状态·dist·构建命令) / 历史(T-124) / 当前任务(C 机首次运行块) / 踩坑(P-116~P-118) / 台账 / 本机(zxing 补装+重链+拉起 33648) / requirements(需求单) | C 机依赖补齐与 511602f 重建：zxing 漏装根因收口（P-116）；并行构建撞 windeployqt 争抢，串行重跑通过，D3D 三件残留已清（P-117）；Qt 多参 arg 名次错位发现并入候修（P-118） | ctest 119 无跳过 / vitest 154；v0.6.1 重出包经用户裁决暂不处理 |
-| 2026-12-04 22:30 | Agent_20261204200000 | 头部 / 快照(十三处刷新) / 历史(T-123) / 当前任务(T-123 块+四验证块归档) / 踩坑(P-113~P-115 补编+P-089~099 归档) / 台账(34 旧行剪 ledger-arch) / T-082 遗留行刷新 | /optimize 运行 #4 收官入档：十批+补丁批全验收（vitest 154 / ctest 119），归档三册+两验证块册原文剪切，主档预算复测见下 | 工作树待用户确认提交；生产重链与侧车重启待办见 T-123 块 |
 | 2026-12-04 22:4x | Agent_20261204200000 | 头部 / 快照(当前状态) / 当前任务(T-123 块) / 台账 / ledger(运行后记) | 用户令「推送」：单笔 d4ba4ca 提交运行 #4 全部改动（57 文件）+基线 4cba793 推上 origin/master（82d88b7..d4ba4ca）；文档口径随改 | 工作区干净；生产重链与侧车重启待办不变 |
 | 2026-12-04 23:3x | Agent_20261204200000 | 当前任务(T-123 生效口径) / 本机(生产重链 exe 23:31+拉起 18428+侧车 36592) / ledger(运行后记) | 用户托盘退出后生产重链：0 代码警告、exe 23:31>提交 23:27（P-103 口径）、mcp_todo 等 9 模块 exe 同批重链；拉起后侧车随启=TS 改动生效 | 运行 #4 全部改动生产生效；待用户真机验证清单不变 |
 | 2026-12-04 21:0x | Agent_20261203163000 | 头部 / 历史(T-122) / 当前任务(T-122 块) / 台账 / core(CalendarTaskItem.ai+TodoScheduler 过滤+TodoProposal 新协议) / mcpserver(四改类工具提案制+reason 必填+ai 输出) / ui(渲染/面板/搜索滤 ai+TodoProposalDialog) / app(watcher 新信号+MainWindow 防抖弹窗) / app(AgentInboxModule kTodoPrompt 重写) / tests(todo 两用例重写+新用例) / requirements(需求单) / 本机(双树重链重启) | 用户需求+三批注：AI 待办带标记用户不可见；增删改弹窗裁决（ZCode 提问式逐条含原因：认可/保留/其他提示回注）；prompt 去倾向+防幻觉复核+判断用户完成（用户待办不删只提案）；批三侧栏两修同批 | 双树 0 警；ctest 117 全绿；生产重链重启；真实弹窗待整点触发验收 |

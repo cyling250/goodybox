@@ -31,6 +31,7 @@ public:
     static QString dshSetupDir(); // dataRoot()/dsh-setup（桌面端安装下载缓存）
     static QString probeDir();    // dataRoot()/probe（主线程探针日志）
     static QString searchIndexDir(); // dataRoot()/search-index（T-093 全盘秒搜索引快照）
+    static QString syncDir();     // dataRoot()/sync（T-130 待办云同步：state.json/ca.crt）
 
     // 单层 env 口径（LOCALAPPDATA 缺失回退家目录）
     static QString calendarDir(); // %LOCALAPPDATA%/GoodyBox/calendar

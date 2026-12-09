@@ -127,6 +127,18 @@ target_link_libraries(goodybox_module_agentoutbox PUBLIC
     goodybox_app_infra
 )
 
+# ---- 功能模块：待办云同步（T-130：SyncModule 对账引擎 + SyncClient HTTP） ----
+add_library(goodybox_module_sync STATIC
+    modules/sync/SyncModule.cpp
+    modules/sync/SyncModule.h
+    modules/sync/SyncClient.cpp
+    modules/sync/SyncClient.h
+)
+target_link_libraries(goodybox_module_sync PUBLIC
+    goodybox_app_infra
+    Qt6::Network
+)
+
 # ---- 聚合目标：可执行只链接 goodybox_modules ----
 add_library(goodybox_modules INTERFACE)
 target_link_libraries(goodybox_modules INTERFACE
@@ -140,4 +152,5 @@ target_link_libraries(goodybox_modules INTERFACE
     goodybox_module_agentinbox
     goodybox_module_agentoutbox
     goodybox_module_search
+    goodybox_module_sync
 )

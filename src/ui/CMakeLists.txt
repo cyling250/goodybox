@@ -218,6 +218,8 @@ add_library(goodybox_ui_settings STATIC
     settings/SettingCard.h
     settings/HotkeyButton.cpp
     settings/HotkeyButton.h
+    settings/SyncAccountDialogs.cpp
+    settings/SyncAccountDialogs.h
     settings/ToggleSwitch.cpp
     settings/ToggleSwitch.h
 )

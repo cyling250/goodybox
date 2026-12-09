@@ -156,6 +156,29 @@ public:
     QString updateIgnoredVersion() const;
     void setUpdateIgnoredVersion(const QString &version);
 
+    // ---- 待办云同步（T-130；凭据纪律：token 只存本机 ini 与 API Key 同级
+    //      保护，不入仓库；密码不落盘）----
+    // 总开关（默认关；关=模块定时器全停，行为与无同步功能时一致）
+    bool syncEnabled() const;
+    void setSyncEnabled(bool on);
+    // 服务器地址（https://IP 或 http://127.0.0.1:PORT 本地联调；空 = 未配置）
+    QString syncServerUrl() const;
+    void setSyncServerUrl(const QString &url);
+    QString syncUsername() const;
+    void setSyncUsername(const QString &name);
+    // 登录 token（登录/注册成功后写入；退出登录清空）
+    QString syncToken() const;
+    void setSyncToken(const QString &token);
+    // 服务端分配的设备 id（登录后回填；吊销后 401 → 清空引导重登）
+    qint64 syncDeviceId() const;
+    void setSyncDeviceId(qint64 id);
+    // 设备显示名（登录时上报；默认主机名）
+    QString syncDeviceName() const;
+    void setSyncDeviceName(const QString &name);
+    // 自建 CA 证书路径（TLS 钉扎；空 = 默认 Paths::syncDir()/ca.crt）
+    QString syncCaCertPath() const;
+    void setSyncCaCertPath(const QString &path);
+
     // ---- 批量静默写（T-071）----
     // 区间内所有 setter 不落盘，endBatch 时整 INI 一次性 sync（设置页一次
     // 提交 ~20 个 setter，旧路径逐个整文件重写且全在 GUI 线程）。计数支持

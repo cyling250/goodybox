@@ -545,4 +545,85 @@ void Settings::setUpdateIgnoredVersion(const QString &version)
     syncChecked();
 }
 
+// ---- 待办云同步（T-130）----
+
+bool Settings::syncEnabled() const
+{
+    // 默认关：同步涉及账号与外网，必须用户显式开启（关=行为与无此功能一致）
+    return m_s.value("sync/enabled", false).toBool();
+}
+
+void Settings::setSyncEnabled(bool on)
+{
+    m_s.setValue("sync/enabled", on);
+    syncChecked();
+}
+
+QString Settings::syncServerUrl() const
+{
+    return m_s.value("sync/serverUrl", QString()).toString();
+}
+
+void Settings::setSyncServerUrl(const QString &url)
+{
+    m_s.setValue("sync/serverUrl", url);
+    syncChecked();
+}
+
+QString Settings::syncUsername() const
+{
+    return m_s.value("sync/username", QString()).toString();
+}
+
+void Settings::setSyncUsername(const QString &name)
+{
+    m_s.setValue("sync/username", name);
+    syncChecked();
+}
+
+QString Settings::syncToken() const
+{
+    // 本机 ini 同级保护（红线：不入仓库、不许读取外传）
+    return m_s.value("sync/token", QString()).toString();
+}
+
+void Settings::setSyncToken(const QString &token)
+{
+    m_s.setValue("sync/token", token);
+    syncChecked();
+}
+
+qint64 Settings::syncDeviceId() const
+{
+    return m_s.value("sync/deviceId", 0).toLongLong();
+}
+
+void Settings::setSyncDeviceId(qint64 id)
+{
+    m_s.setValue("sync/deviceId", id);
+    syncChecked();
+}
+
+QString Settings::syncDeviceName() const
+{
+    return m_s.value("sync/deviceName", QString()).toString();
+}
+
+void Settings::setSyncDeviceName(const QString &name)
+{
+    m_s.setValue("sync/deviceName", name);
+    syncChecked();
+}
+
+QString Settings::syncCaCertPath() const
+{
+    return m_s.value("sync/caCertPath", QString()).toString();
+}
+
+void Settings::setSyncCaCertPath(const QString &path)
+{
+    m_s.setValue("sync/caCertPath", path);
+    syncChecked();
+}
+
 } // namespace goodybox

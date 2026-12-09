@@ -91,6 +91,12 @@ add_library(goodybox_core STATIC
     search/UsnJournal.h
     settings/Settings.cpp
     settings/Settings.h
+    sync/SyncTypes.cpp
+    sync/SyncTypes.h
+    sync/SyncState.cpp
+    sync/SyncState.h
+    sync/SyncEngine.cpp
+    sync/SyncEngine.h
     update/UpdateChecker.cpp
     update/UpdateChecker.h
     update/UpdateDownloader.cpp

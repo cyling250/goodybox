@@ -1,4 +1,5 @@
 #include "SettingsDialog.h"
+#include "SyncAccountDialogs.h"
 #include "ElasticNavIndicator.h"
 #include "HotkeyButton.h"
 #include "SettingCard.h"
@@ -29,6 +30,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -103,6 +105,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->addItem(QStringLiteral("活动监控"));
     m_nav->addItem(QStringLiteral("全盘秒搜"));
     m_nav->addItem(QStringLiteral("智能体"));
+    m_nav->addItem(QStringLiteral("同步"));
     m_nav->addItem(QStringLiteral("桌面日历"));
 
     // 弹性侧划线（T-120）：左导航竖直弹性指示条，与 GAH 网页侧边栏同物理
@@ -130,6 +133,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_pages->addWidget(wrapInScroll(buildMonitorPage()));
     m_pages->addWidget(wrapInScroll(buildSearchPage()));
     m_pages->addWidget(wrapInScroll(buildGoodyPage()));
+    m_pages->addWidget(wrapInScroll(buildSyncPage()));
     m_pages->addWidget(wrapInScroll(buildCalendarPage()));
 
     connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
@@ -791,6 +795,204 @@ QWidget *SettingsDialog::buildGoodyPage()
         "GAH 管家与 GoodyBox 同源运行：关闭管家窗口只是回到托盘，定时任务"
         "与在途回答不会中断。归纳+待办（每 2 小时）与月报探查（每晚）两件套"
         "已由 GoodyBox 定时器接管（DSH 已退役）。")));
+    lay->addStretch();
+    return page;
+}
+
+// 待办云同步页（T-130）：自有持久化不经 commitSettings——控件变更即写 ini
+// 并经 notifySettingsChanged 广播（SyncModule 在 settingsChanged 上启停）。
+// 密码只作登录提交，不落盘；登录 token 由 SyncModule 写 ini
+// 待办云同步页（T-130/T-132 重做）：设置页只留正常设置项——同步开关、
+// 服务器地址、CA 证书；账号走「登录/注册/修改密码」三个独立弹窗（用户
+// 批注「登录和注册应该是两个弹窗才对」），账号卡显示登录态（已登录：
+// <用户名>）与退出登录。自有持久化不经 commitSettings——控件变更即写
+// ini 并经 notifySettingsChanged 广播（SyncModule 在广播上启停）
+QWidget *SettingsDialog::buildSyncPage()
+{
+    auto *page = newPage(QStringLiteral("同步"));
+    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
+    Q_ASSERT(lay);
+    Settings &s = Settings::instance();
+
+    // ---- 服务器与开关 ----
+    auto *serverGroup = new SettingCardGroup(QStringLiteral("服务器"), page);
+    lay->addWidget(serverGroup);
+
+    auto *enableCard = new SettingCard(
+        QStringLiteral("开启待办云同步"),
+        QStringLiteral("桌面待办与云端双向同步：启动后拉取一次，本地变更约 3 秒"
+                       "后推送，服务端有变更秒级唤醒对账；离线静默重试不打扰。"
+                       "关闭即行为与无此功能一致"), page);
+    m_syncEnabledSwitch = new ToggleSwitch(enableCard);
+    m_syncEnabledSwitch->setChecked(s.syncEnabled());
+    connect(m_syncEnabledSwitch, &QAbstractButton::toggled, this, [this](bool on) {
+        Settings::instance().setSyncEnabled(on);
+        if (m_services)
+            m_services->notifySettingsChanged(); // SyncModule 在广播上启停
+    });
+    enableCard->setTrailingWidget(m_syncEnabledSwitch);
+    serverGroup->addCard(enableCard);
+
+    auto *serverCard = new SettingCard(
+        QStringLiteral("服务器地址"),
+        QStringLiteral("如 https://123.45.67.89（自建 CA 证书签发的服务器）；"
+                       "本地联调可用 http://127.0.0.1:端口"), page);
+    m_syncServerEdit = new QLineEdit(serverCard);
+    m_syncServerEdit->setPlaceholderText(QStringLiteral("https://服务器IP"));
+    m_syncServerEdit->setFixedWidth(220);
+    m_syncServerEdit->setText(s.syncServerUrl());
+    connect(m_syncServerEdit, &QLineEdit::editingFinished, this, [this] {
+        Settings::instance().setSyncServerUrl(m_syncServerEdit->text().trimmed());
+        if (m_services)
+            m_services->notifySettingsChanged();
+    });
+    serverCard->setTrailingWidget(m_syncServerEdit);
+    serverGroup->addCard(serverCard);
+
+    auto *caCard = new SettingCard(
+        QStringLiteral("CA 证书（TLS 钉扎）"),
+        QStringLiteral("自建 CA 证书文件（PEM）；留空 = 默认数据目录 sync\\ca.crt。"
+                       "https 请求只信此 CA 签发的服务器证书"), page);
+    m_syncCaEdit = new QLineEdit(caCard);
+    m_syncCaEdit->setPlaceholderText(QStringLiteral("数据目录 sync\\ca.crt"));
+    m_syncCaEdit->setFixedWidth(220);
+    m_syncCaEdit->setText(s.syncCaCertPath());
+    connect(m_syncCaEdit, &QLineEdit::editingFinished, this, [this] {
+        Settings::instance().setSyncCaCertPath(m_syncCaEdit->text().trimmed());
+        if (m_services)
+            m_services->notifySettingsChanged();
+    });
+    auto *caBrowse = new QPushButton(QStringLiteral("浏览…"), caCard);
+    connect(caBrowse, &QPushButton::clicked, this, [this] {
+        const QString file = QFileDialog::getOpenFileName(
+            this, QStringLiteral("选择 CA 证书"), QString(),
+            QStringLiteral("证书 (*.pem *.crt *.cer)"));
+        if (!file.isEmpty()) {
+            m_syncCaEdit->setText(file);
+            Settings::instance().setSyncCaCertPath(file);
+            if (m_services)
+                m_services->notifySettingsChanged();
+        }
+    });
+    auto *caRow = new QWidget(caCard);
+    auto *caLay = new QHBoxLayout(caRow);
+    caLay->setContentsMargins(0, 0, 0, 0);
+    caLay->setSpacing(8);
+    caLay->addWidget(m_syncCaEdit, 1);
+    caLay->addWidget(caBrowse);
+    caCard->setTrailingWidget(caRow);
+    serverGroup->addCard(caCard);
+
+    // ---- 账号（登录态 + 三弹窗入口，T-132 重做）----
+    auto *accountGroup = new SettingCardGroup(QStringLiteral("账号"), page);
+    lay->addWidget(accountGroup);
+
+    auto *accountCard = new SettingCard(
+        QStringLiteral("账号"),
+        QStringLiteral("登录后待办自动双向同步；密码不落盘，token 只存本机 ini"),
+        page);
+    m_syncAccountLabel = new QLabel(accountCard);
+    m_syncAccountLabel->setObjectName("settingsHint");
+    const auto refreshAccount = [this] {
+        const Settings &st = Settings::instance();
+        if (st.syncToken().isEmpty())
+            m_syncAccountLabel->setText(QStringLiteral("未登录"));
+        else
+            m_syncAccountLabel->setText(QStringLiteral("已登录：%1")
+                                            .arg(st.syncUsername()));
+    };
+    refreshAccount();
+    auto *loginBtn = new QPushButton(QStringLiteral("登录…"), accountCard);
+    auto *registerBtn = new QPushButton(QStringLiteral("注册…"), accountCard);
+    auto *passwordBtn = new QPushButton(QStringLiteral("修改密码…"), accountCard);
+    auto *logoutBtn = new QPushButton(QStringLiteral("退出登录"), accountCard);
+    // 登录成功统一动作：刷新账号卡 + 广播（token 就位，模块起跑/长轮询挂单）
+    const auto afterAuth = [this, refreshAccount] {
+        refreshAccount();
+        if (m_services)
+            m_services->notifySettingsChanged();
+    };
+    connect(loginBtn, &QPushButton::clicked, accountCard, [this, afterAuth] {
+        if (!m_services)
+            return;
+        SyncLoginDialog dlg(m_services, this);
+        connect(&dlg, &QDialog::accepted, this, afterAuth);
+        dlg.exec();
+    });
+    connect(registerBtn, &QPushButton::clicked, accountCard, [this, afterAuth] {
+        if (!m_services)
+            return;
+        SyncRegisterDialog dlg(m_services, this);
+        connect(&dlg, &QDialog::accepted, this, afterAuth);
+        dlg.exec();
+    });
+    connect(passwordBtn, &QPushButton::clicked, accountCard, [this] {
+        if (!m_services || !m_services->syncChangePassword)
+            return;
+        if (Settings::instance().syncToken().isEmpty()) {
+            m_syncAccountLabel->setText(QStringLiteral("未登录（先登录再改密码）"));
+            return;
+        }
+        SyncPasswordDialog dlg(m_services, this);
+        dlg.exec();
+    });
+    connect(logoutBtn, &QPushButton::clicked, accountCard, [this, refreshAccount] {
+        if (!m_services || !m_services->syncLogout)
+            return;
+        m_services->syncLogout([this, refreshAccount](const QString &) {
+            refreshAccount();
+            if (m_services)
+                m_services->notifySettingsChanged();
+        });
+    });
+    auto *accountRow = new QWidget(accountCard);
+    auto *accountLay = new QHBoxLayout(accountRow);
+    accountLay->setContentsMargins(0, 0, 0, 0);
+    accountLay->setSpacing(8);
+    accountLay->addWidget(m_syncAccountLabel, 1);
+    accountLay->addWidget(loginBtn);
+    accountLay->addWidget(registerBtn);
+    accountLay->addWidget(passwordBtn);
+    accountLay->addWidget(logoutBtn);
+    accountCard->setTrailingWidget(accountRow);
+    accountGroup->addCard(accountCard);
+
+    // ---- 状态 ----
+    auto *statusGroup = new SettingCardGroup(QStringLiteral("状态"), page);
+    lay->addWidget(statusGroup);
+
+    auto *statusCard = new SettingCard(
+        QStringLiteral("同步状态"),
+        QStringLiteral("上次同步 / 游标 / 待推条数；失败原因就地显示"), page);
+    m_syncStatusLabel = new QLabel(statusCard);
+    m_syncStatusLabel->setObjectName("settingsHint");
+    if (m_services && m_services->syncStatusLine)
+        m_syncStatusLabel->setText(m_services->syncStatusLine());
+    auto *statusTimer = new QTimer(statusCard);
+    connect(statusTimer, &QTimer::timeout, statusCard, [this, refreshAccount] {
+        refreshAccount(); // 登录态可能被 401 清凭据（登录失效）——同拍刷新
+        if (m_syncStatusLabel && m_services && m_services->syncStatusLine)
+            m_syncStatusLabel->setText(m_services->syncStatusLine());
+    });
+    statusTimer->start(1000);
+    auto *syncNowBtn = new QPushButton(QStringLiteral("立即同步"), statusCard);
+    connect(syncNowBtn, &QPushButton::clicked, statusCard, [this] {
+        if (m_services && m_services->syncNow)
+            m_services->syncNow();
+    });
+    auto *statusRow = new QWidget(statusCard);
+    auto *statusLay = new QHBoxLayout(statusRow);
+    statusLay->setContentsMargins(0, 0, 0, 0);
+    statusLay->setSpacing(8);
+    statusLay->addWidget(m_syncStatusLabel, 1);
+    statusLay->addWidget(syncNowBtn);
+    statusCard->setTrailingWidget(statusRow);
+    statusGroup->addCard(statusCard);
+
+    lay->addWidget(makeHint(QStringLiteral(
+        "同步口径：ai 标记条目（agent 自管）不出桌面；提醒已弹标记是本机本地态"
+        "不参与同步。冲突按条目「新者胜」（有同步基线后），首次登录以服务端"
+        "为准收编本地。")));
     lay->addStretch();
     return page;
 }
