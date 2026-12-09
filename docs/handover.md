@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-09 18:1x（**T-132 同步策略修订 + 服务端迁 Java 21 + 登录体验重做**——用户四点批注全落地：①对账改两段式「先拉后判」修「A 老版本以本地为准」缺陷 ②服务端迁 **Java 21/Spring Boot3/MyBatis-Plus**（yudao 分层范式，裁到登录+数据库）落**腾讯云 MySQL**，协议 wire 不变 ③长轮询 /sync/wait 秒级唤醒（实测服务端→桌面 1.9s）④登录·注册·改密三弹窗+已登录账号卡；Java 测试 34/34 绿 + 桌面 ctest 146/146 绿 + 生产重链 0 警 + **MySQL 上注册→18 条上云→墓碑传播全链真机复验**） · Agent_20261209150500
+> 最后更新：2026-12-09 19:2x（**T-081 钩子 DLL 孤儿态根修落地**（用户批注「开工」）——宿主死亡自检（hostWnd 进程句柄+1s 看门狗 WaitForSingleObject）+ 撤子类化 + FreeLibraryAndExitThread 自卸载 + **LoadLibrary 自持引用**（关键：实测宿主强杀时系统摘钩即刻卸载 DLL，看门狗抢不过、消息窗/定时器滞留成悬垂 wndproc=P-080 闪退机制，自持后系统卸载不归零、清理确定性执行）；真机验证：强杀 GoodyBox 2 秒内三行日志（died→cleanup→self-unload）+ explorer 模块零残留 + 重拉重注入 ✓；修复途中抓出 GetWindowThreadProcessId 返回值误用（线程 id≠进程 id）；18:48 卡死=P-105 崩溃事件，后续 explorer 多代重启均正常（探针假 0 误导已澄清），双端已恢复） · Agent_20261209150500
 
 
 
@@ -73,6 +73,12 @@
 - **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dd2af0b**=T-127 批 4 补遗（做梦网页卡），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；**T-130 同步模块已落码未编入生产**（12-09 build-check 实测 ctest 142 槽全绿，生产 exe 仍是 9158fce 重链产物，待用户优雅退出后串行重链）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
+
+### T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+自卸载）
+- **执行智能体**：Agent_20261209150500
+- **结果**：✅ calendar_hook.cpp 三处——①RefreshHostHandle：按共享头 hostWnd 维护宿主进程句柄（SYNCHRONIZE，GetWindowThreadProcessId **出参**取 pid），1s 看门狗每秒刷新+WaitForSingleObject 判死亡；②EnsureInit 成功后 LoadLibrary **自持引用**（实测宿主强杀时系统摘钩即刻卸载 DLL，1s 粒度看门狗永远抢不过，消息窗+定时器滞留成悬垂 wndproc=P-080 闪退机制；自持后系统卸载不归零）；③OrphanShutdown（explorer 桌面线程上下文）：停看门狗→CleanupExplorer 撤双子类/GDI/映射→销毁消息窗→FreeLibraryAndExitThread 归零卸载
+- **相关坑**：无 ｜ **验证**：强杀 GoodyBox 后 2 秒内日志三行（host process died→orphan cleanup→self-unload）+ explorer 模块表 GoodyBoxCalendarHook 零残留 + explorer 存活响应；重拉 GoodyBox 重注入/dock 全链 ✓；构建零警告
+- **遗留**：优雅 STOP 路径 pin 常驻（清理后零活动滞留，无害）；GoodyBox 自身静默死亡的根因（P-105 前半段）不在本修复范围，孤儿后果已根除
 
 ### T-132 同步策略修订 + 服务端迁 Java 21 + 登录体验重做
 - **执行智能体**：Agent_20261209150500
@@ -291,7 +297,7 @@
 
 **/optimize 遗留（T-082+T-123）**：运行 #1~#4 台账、待用户决策 16 项（#1/#2 的 11 项+#3 的 2 项+#4 新 3 项）与后置批（覆盖率工具 OpenCppCoverage 待授权安装、domain_tests 拆分、F1 主链线程池化、UI 纯逻辑抽测等）见 [docs/optimization/ledger.md](../optimization/ledger.md)；运行 #4 真机验证清单见当前任务 T-123 块
 
-**候修**：T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+孤儿自卸载，见 P-080）；T-079 运行中换屏回归待用户下次换屏验证。
+**候修**：T-079 运行中换屏回归待用户下次换屏验证。（T-081 钩子 DLL 孤儿态根修 ✅ 2026-12-09 落地，见历史 T-081/P-080/P-105；宿主静默死亡前半段根因候修观察）
 
 > 已提交待验收（验收清单原文 → [handover/archive/current-pending-acceptance-1118-1121.md](handover/archive/current-pending-acceptance-1118-1121.md)）：T-072 日程编辑器双修
 >（f4f0f4f）｜ T-071 UI 收编+效率批（5887ee9..78abd32）｜ T-070 Goody 按 dsh 形式重构（4e153c6）｜ T-069b 托盘精简+F1 打桩（8ebd1cd）｜ T-069 Win11 Fluent 改版（2cbd47d）｜
@@ -384,6 +390,7 @@
 - **解决**：退出路径可观测化（main 事件循环退出 rc 留痕+MainWindow 反装配开始留痕→qt 日志）——下次再发生即可辨「有序退出 vs 崩溃/强杀」；教训：宿主进程自身退出无痕迹是长驻应用的观测盲区，退出路径要有行车记录仪。
 - **二次实锤（12-05 22:10，运行 #5 取证）**：explorer 再崩（事件日志 Application Error，ntdll c0000409）前后 GoodyBox 31836 静默消失——qt 日志 mtime 停在其启动时刻（无「事件循环退出」行=非有序退出）、crash 目录零转储，与首例形态一致；候修 T-081（钩子 DLL 孤儿态根修）仍是候选根治。实例已重新拉起（28224）。
 - **三次实锤（12-09 18:48，用户报「卡死」）**：事件日志一秒内 ZCode 挂起（1002）→ explorer 崩（1000，ntdll c0000409 同签名）；GoodyBox 17232（**T-132 exe**，已运行约 40 分钟、同步已跑）静默消失，同窗 Java 同步服务同亡（node 侧车孤儿残留）——与 T-132 同步代码无因果证据（签名与 P-105 一致、ZCode 无关同步），T-081 根修升级为优先候修。实例已重新拉起（36912）+ Java 服务重启。
+- **孤儿态根修已落地（12-09 19:0x，T-081）**：钩子 DLL 自持引用+宿主死亡自检+撤子类化+自卸载（见 T-081 历史条目）；真机强杀验证 2 秒内自卸载零残留、explorer 稳定。宿主静默死亡的前半段根因仍未定（候修观察）
 
 ### P-113 提案 JSON 定位键与自身 id 同键覆盖
 - **关联任务**：T-122 ｜ 记录智能体：Agent_20261203163000（T-122 会话发现，运行 #4 补编号）
@@ -480,21 +487,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-09 19:2x | Agent_20261209150500 | hook(calendar_hook.cpp 孤儿自检三件套) / 本机(生产 DLL 部署+强杀/重拉真机验证+explorer 21080/7220 重启链+截图澄清探针假 0) / handover(头部/历史 T-081/P-105 落地行/快照候修行/台账) / git(提交+推送 7440d05..) | 用户批注「开工」：T-081 钩子 DLL 孤儿态根修落地——宿主句柄守护+自持引用+死亡自检→撤子类→自卸载；真机强杀 2 秒内三行日志零残留、重拉重注入 ✓；构建零警告 | 途中抓出 GetWindowThreadProcessId 返回值（线程 id）误用；P-080/P-105 孤儿态滞留链路根除（宿主静默死亡前半段根因候修观察）；explorer 多代重启均正常（探针假 0 已澄清） |
 | 2026-12-09 18:5x | Agent_20261209150500 | 本机(18:48 explorer 崩 c0000409+ZCode 挂起+GoodyBox/Java 同亡=P-105 三次实锤→GoodyBox 36912+Java 18080 重启恢复) / git(三仓推送：desktop 9158fce..152a6db、server 5127e40 首推、mobile de9daac 首推，均经代理 17890) / handover(P-105 三次实锤行/台账) | 用户报「卡死」→事件日志定位 P-105 家族第三次实锤（候修 T-081 升优先）；恢复双端后完成用户令「提交+开仓指引+推送」 | 三仓上库：desktop origin/master=152a6db、server=goodybox-sync-server(新私仓)、mobile=goodybox-mobile(新私仓)；18:48 事件细节见 P-105 三次实锤行 |
 | 2026-12-09 18:1x | Agent_20261209150500 | core(sync 引擎两段式重写) / app(SyncModule 长轮询+两段式对账+改密槽/SyncClient wait·changePassword/AppServices 改密槽) / ui(三弹窗 SyncAccountDialogs+同步页重做) / tests(同步用例改写+四策略专项) / CMake(ui_settings 加文件) / server(全仓 Java 迁移+protocol v1.1+deploy 重写，提交 5127e40) / 本机(生产重链 0 警 exe 18:01+Java/MySQL 服务常驻 18080) / handover(头部/历史 T-132/当前任务/坑 P-125/台账剪切 ledger-arch) | 用户四点批注（同步策略/推送/登录拆弹窗+登录态/数据库分层）→ Java 21 迁移+两段式对账+长轮询+三弹窗全落地；Java 34 绿+桌面 146 绿+真机复验（重注册 18 条重上云，长轮询实测服务端→桌面 1.9s，墓碑传播无残留） | C2511 坑=P-125（前置声明作用域）；探测条目已墓碑清理；两仓桌面树未提交待令；server 已提交未推送 |
-| 2026-12-09 17:0x | Agent_20261209150500 | 本机(服务端拉起 18080 常驻 data\+生产优雅退出 19204→串行重链 0 警 exe 16:46>源码→拉起 9700) / temp_scripts(pywinauto 验收脚本+托盘三坑修复) / handover(头部/历史 T-131 验收行/台账) / .venv(pywinauto 安装) | 用户令「真机验收，拉起服务端桌面端试注册登录」+用户手动完成同步：注册 Xiaopenggu→18 条真实待办上云，cursor=18/pending=0 与服务端互证，请求链全 200 | 真机验收通过；pywinauto 托盘自动化未走完（三坑已修备查）；服务端在跑、桌面同步开 |
-| 2026-12-09 16:4x | Agent_20261209150500 | server(package/tsconfig/src 七域/test 六文件/scripts 两件/docs deploy.md+protocol 回改+README 重写) / temp_scripts(冒烟脚本) / handover(头部/历史 T-131/当前任务/台账) | 用户令「Windows 上模拟服务端，接口一个个写好测试」：服务端 MVP 本地落地，vitest 41 全绿+tsc 干净+真实例冒烟 13 项全过（桌面线上格式互通实证）；protocol.md 回改 rev/404/413/logout | M1 收官只剩 CVM 上机；两仓产物均未提交待令；测试中途根修：业务错误缺 expose 不达 4xx/限体 destroy 致 RST 改有界丢弃/SQLite changes() 计匹配行 |
-| 2026-12-09 15:3x | Agent_20261209150500 | server\docs(protocol.md v1 落盘) / core(sync 三件套+Paths::syncDir+Settings 同步键组) / app(AppServices 八槽+SyncModule/SyncClient 新模块+CalendarModule 发布两槽+MainWindow 注册) / ui(CalendarPanel 两槽+SettingsDialog「同步」页导航 8→9) / tests(同步域五用例) / CMake(core/app/tests 三处) / README(功能表+目录树+设置表三行) / handover(头部/快照/历史 T-130/当前任务/坑 P-124/台账) | 用户令「先开发服务端和桌面端，服务端先搁置」：桌面 M2 全链落地（服务端只落协议文档零代码），ctest 137→142 全绿三连跑、0 代码警告 | build-check 旁路验证，生产 exe 未重链；真机对拍待 M1 服务端；两仓产物均未提交待令 |
 | 2026-12-09 14:5x | Agent_20261209144750 | requirements(需求单+需求书落盘+§4/§13 布局决议) / 父目录(整仓搬 desktop\+mobile\server\ 骨架仓 git init) / 本机(优雅退出 31832+侧车 10632→ini 保全→build 双树清→重配重链 0 警→ini 回填→拉起 19204+侧车 33284) / handover(头部/快照布局与生产行/历史 T-129/当前任务新块+T-128 重链项结清/台账) / _migrate_backup(迁移脚本+ini 备份) | 用户令「大目录分成三个小目录」：父目录式三仓落地（T-129）；三端同步需求书同步成稿 | git 树零改动无提交；_migrate_backup 留 ini 备份与迁移脚本（运行确认后可删）；ctest 未重跑（同源提交 12-08 已验 137 绿） |
-| 2026-12-08 18:1x | Agent_20261208135508 | git(合并推入) / 头部 / 快照(当前状态) / 历史(T-128) / 当前任务(T-128 块) / 踩坑(P-123) / 台账 / ledger(运行 #6 节+编号让位) / 代码(T-124→T-128 注释改号) / temp_scripts(合并解算+回植脚本) | 并行线合并：merge origin/master（T-125~T-127）+本地 T-124 改号 T-128/P-116→P-123/运行 #5→#6；冲突 7 文件手解（docs 取远端基底回植/loop.ts 两线并集/测试双方保留）；合并树 vitest 238/ctest 137/0 警全绿 | 单笔合并提交后推送；推送后口径另记 |
-| 2026-12-04 22:4x | Agent_20261204200000 | 头部 / 快照(当前状态) / 当前任务(T-123 块) / 台账 / ledger(运行后记) | 用户令「推送」：单笔 d4ba4ca 提交运行 #4 全部改动（57 文件）+基线 4cba793 推上 origin/master（82d88b7..d4ba4ca）；文档口径随改 | 工作区干净；生产重链与侧车重启待办不变 |
-| 2026-12-04 23:3x | Agent_20261204200000 | 当前任务(T-123 生效口径) / 本机(生产重链 exe 23:31+拉起 18428+侧车 36592) / ledger(运行后记) | 用户托盘退出后生产重链：0 代码警告、exe 23:31>提交 23:27（P-103 口径）、mcp_todo 等 9 模块 exe 同批重链；拉起后侧车随启=TS 改动生效 | 运行 #4 全部改动生产生效；待用户真机验证清单不变 |
-| 2026-12-04 21:0x | Agent_20261203163000 | 头部 / 历史(T-122) / 当前任务(T-122 块) / 台账 / core(CalendarTaskItem.ai+TodoScheduler 过滤+TodoProposal 新协议) / mcpserver(四改类工具提案制+reason 必填+ai 输出) / ui(渲染/面板/搜索滤 ai+TodoProposalDialog) / app(watcher 新信号+MainWindow 防抖弹窗) / app(AgentInboxModule kTodoPrompt 重写) / tests(todo 两用例重写+新用例) / requirements(需求单) / 本机(双树重链重启) | 用户需求+三批注：AI 待办带标记用户不可见；增删改弹窗裁决（ZCode 提问式逐条含原因：认可/保留/其他提示回注）；prompt 去倾向+防幻觉复核+判断用户完成（用户待办不删只提案）；批三侧栏两修同批 | 双树 0 警；ctest 117 全绿；生产重链重启；真实弹窗待整点触发验收 |
-| 2026-12-04 19:4x | Agent_20261203163000 | 历史(T-121) / 踩坑(P-112) / 台账 / 细档(t121 诊断) | 用户问「待办管理为什么从没写过」：四源取证（wake.jsonl 51 任务/gah.db events/tasks.json/ini 开关）——①26 次模型调用失败（12-03 基线 400+12-04 401 key 发散）②成功 25 次全为只读判定（todo_add 全库调用=0）③12-03「新增 3 条」系幻觉完成（P-112，当时台账被误导） | 纯诊断零代码改动；候选动作（清 9 条过期档/放宽宁少勿滥/防幻觉校验）待用户裁决 |
-| 2026-12-04 19:1x | Agent_20261203163000 | 细档(t120 §9 批三) / gah/web(.eti-bar z-index:2 压 hover 灰底 / 侧栏差异化 margin：组内 gap 1px、组间 16px) / 本机(测试侧车清场误杀生产侧车——看门狗补拉实证) | 用户复验两连：①悬停灰底盖住蓝条（条在 DOM 前列被后绘制项背景压住）→ z-index 提层；②分组间距无层级 → 组内紧凑/组间拉开的差异化 margin | 浏览器实证：MCP 项 hover 灰底+蓝条共存；截图底部重复文字经 DOM 探查证实为 IAB 截图合成残影（页面无此元素，勿据截图改 DOM）；纯 web 改动刷新即生效 |
-| 2026-12-04 18:3x | Agent_20261203163000 | 细档(t120 §8/§9) / ui(SettingsDialog QSS 选中唯一化+ElasticNavIndicator 收编 fluent::) / gah/web(Fluent 暗色 token 对齐+交叉淡出 retireView+ETI 联动色) / 本机(重链重启 4444+测试侧车清场) | 用户三连反馈批二：①原生设置双高亮根修（QSS selected 行底+静态左条退役，弹性条唯一指示）②网页「消失再出现」根修（取证排除条本身——轨迹连续；真凶=旧页瞬隐+新页透明淡入空窗，改交叉淡出叠层驻留 160ms）③网页风格对齐软件设置（:root 整组换 Fluent dark token+硬编码色全量替换+Segoe UI Variable）④复用收口（减少动态探测调 fluent:: 单一出处） | 浏览器复验：Fluent 配色截图+蓝条唯一高亮+交叉淡出采样（80ms 旧页 0.28 驻留新页同屏）；build 0 代码警告 ctest 116 绿；生产重链重启 |
-| 2026-12-04 17:4x | Agent_20261203163000 | 头部 / 快照(五处 T-120 口径) / 历史(T-120) / 当前任务(T-120 块+六块 12-02 老验证块归档 current-superseded-1202) / 踩坑(P-111) / 台账 / mcpserver(九模块拆分+McpModules+改名别名) / app(GahModule 迁移+GAH_MCP_DIR+gahOpenView / SettingsDialog 跳转卡+ElasticNavIndicator / Settings config 优先 / AppServices 槽) / gah(config v2+McpHub+provider 热更新+新端点+web 侧边栏/ETI/智能体页/MCP 页) / tests(domain_tests 模块组+mcp/gateway 用例) / requirements(需求单) / 本机(双树重链+旧 server exe 删+重启恢复) | 用户五项裁决+弹性侧划线追加：网页三分区侧边栏/智能体设置全量上网页（config.json 唯一真源热生效）/MCP 真拆 9 模块 exe/打开文件夹根修/双端弹性侧划线；T-119 的 INI→config 联动退役 | vitest 106 绿+typecheck 干净；双树 0 代码警告 ctest 116 绿；浏览器 E2E 全过（弹性条几何/热操作端到端）；主档 455/500 |
-| 2026-12-04 15:5x | Agent_20261203163000 | 历史(T-119 追加去抖) / app(GahModule m_cfgSyncDebounce 3s) / 本机(重链重启 2104——--quit 净退二次实证) / git(一笔) | 用户批注确认「修改即保存」语义（即时保存 2026-11-19 起即设计）——顺手修逐字输入连发热重启的抖动隐患（3s 去抖合并） | 重链重启 2104；config.json 保持 glm |
-| 2026-12-04 15:2x | Agent_20261203163000 | 历史(T-119) / app(GahModule settingsChanged 联动重写 config.json provider+hotRestartSidecar) / 本机(重链重启 12056+侧车 28656) | 用户四条验收反馈：GLM 401 根修（智能体页从没写过 GAH config.json，ini 直测成功掩盖发散——联动重写+热重启，生产收敛 glm）/设置非模态（exec 挡应用级窗口与截图 overlay 两案同根）/监控卡顿红线检查合规+探针取证方案（909ms 泵停摆实证，需监控开启复现归因） | 16:00 整点任务为 GLM 修复验证点；测试连接成功≠GAH 侧生效（ini 直测 vs env+config） |
-| 2026-12-04 11:2x | Agent_20261203163000 | 历史任务(T-118) / 头部 / 台账 / ui(CalendarTodoPanel m_descScroll+wheel 分流+绘制平移) / git(一笔) / 本机(重链重启 34592) | 用户报代办卡片简介超 4 行滚不到底：展开简介块内滚动在 T-100 编辑下沉重构时丢失（wheelEvent 只滚列表+圆角裁剪裁掉超出）——补按条目键的块内偏移（wheel 落简介视口且超高即驱动偏移，mutateItems 重置） | build-check 0 警 ctest 绿；生产重链；待用户双击格子实测滚轮 |
-| 2026-12-04 11:3x | Agent_20261203163000 | 历史(T-118 追加) / ui(简介视口 IntersectClip) / app(GahModule m_shuttingDown 闸+main 双实例弹窗后置) / 本机(重链重启 19136——--quit 一次净退=闸生效实证) / git(一笔) | 用户截图报简介与标题文字重叠——偏移上移需视口相交裁剪；重链时 --quit 卡死取证=反装配中补拉竞态（waitForFinished 派发点复活侧车）+双实例弹窗 qFatal，两处小修 | 生产重链（exe 11:30>源码 11:29）；卡死实例未强杀自解，强杀路径未动用 |
