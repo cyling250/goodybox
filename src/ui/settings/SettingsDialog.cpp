@@ -28,6 +28,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
+#include <QSignalBlocker>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -824,12 +825,11 @@ QWidget *SettingsDialog::buildSyncPage()
                        "后推送，服务端有变更秒级唤醒对账；离线静默重试不打扰。"
                        "关闭即行为与无此功能一致"), page);
     m_syncEnabledSwitch = new ToggleSwitch(enableCard);
-    m_syncEnabledSwitch->setChecked(s.syncEnabled());
-    connect(m_syncEnabledSwitch, &QAbstractButton::toggled, this, [this](bool on) {
-        Settings::instance().setSyncEnabled(on);
-        if (m_services)
-            m_services->notifySettingsChanged(); // SyncModule 在广播上启停
-    });
+    { // 程序性置位不发信号：QSignalBlocker 挡掉构造期 toggled(true)，否则
+      // 开页即误触「开启同步未登录」弹窗（QSignalBlocker 析构自动解封）
+        const QSignalBlocker blocker(m_syncEnabledSwitch);
+        m_syncEnabledSwitch->setChecked(s.syncEnabled());
+    }
     enableCard->setTrailingWidget(m_syncEnabledSwitch);
     serverGroup->addCard(enableCard);
 
@@ -912,19 +912,28 @@ QWidget *SettingsDialog::buildSyncPage()
         if (m_services)
             m_services->notifySettingsChanged();
     };
+    // 同步开关（连接点在账号卡之后：开启即检登录态——需求批注 2026-12-10
+    // 「开启同步后检查用户是否登录，未登录则弹窗提示登录或注册」，静默不
+    // 同步是无感坏状态）。登录窗带「去注册」链位，两路都通；用户取消则保
+    // 持开启、状态行提示未登录，账号卡登录入口兜底
+    connect(m_syncEnabledSwitch, &QAbstractButton::toggled, this,
+            [this, afterAuth](bool on) {
+                Settings::instance().setSyncEnabled(on);
+                if (m_services)
+                    m_services->notifySettingsChanged(); // 模块在广播上启停
+                if (on && Settings::instance().syncToken().isEmpty()
+                    && runSyncAccountFlow(m_services, this))
+                    afterAuth();
+            });
+    // 登录/注册按钮走同一弹窗流（互切循环：两窗底部「去注册/去登录」链位
+    // 随行用户名与服务器地址），成功即 afterAuth 刷新账号卡 + 广播
     connect(loginBtn, &QPushButton::clicked, accountCard, [this, afterAuth] {
-        if (!m_services)
-            return;
-        SyncLoginDialog dlg(m_services, this);
-        connect(&dlg, &QDialog::accepted, this, afterAuth);
-        dlg.exec();
+        if (runSyncAccountFlow(m_services, this))
+            afterAuth();
     });
     connect(registerBtn, &QPushButton::clicked, accountCard, [this, afterAuth] {
-        if (!m_services)
-            return;
-        SyncRegisterDialog dlg(m_services, this);
-        connect(&dlg, &QDialog::accepted, this, afterAuth);
-        dlg.exec();
+        if (runSyncAccountFlow(m_services, this, true))
+            afterAuth();
     });
     connect(passwordBtn, &QPushButton::clicked, accountCard, [this] {
         if (!m_services || !m_services->syncChangePassword)

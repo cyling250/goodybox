@@ -58,7 +58,13 @@ void SyncClient::request(const QString &method, const QString &url, const QByteA
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray raw = reply->readAll();
         if (reply->error() != QNetworkReply::NoError) {
-            done(serverError(status, reply->errorString()), {});
+            // 401/403/404/5xx 在 Qt 会映射成 NetworkError（errorString 是英文
+            // 泛化文案，协议 {"error"} 契约文案会丢）：服务端有响应（status>0）
+            // 时错误详情一律取自响应体；纯连接层失败（无状态码）才回落 errorString
+            QString detail = QString::fromUtf8(raw.left(200)).trimmed();
+            if (detail.isEmpty())
+                detail = reply->errorString();
+            done(serverError(status, detail), {});
             return;
         }
         if (status < 200 || status >= 300) {

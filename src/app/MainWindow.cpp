@@ -94,16 +94,11 @@ MainWindow::MainWindow(QObject *parent)
         box.setButtonText(QMessageBox::Ok, QStringLiteral("重新登录"));
         box.exec(); // 单按钮：任何关闭路径都返回 Ok，关闭即视为确认重登
         m_authLostPromptShown = false;
-        // 复用设置页同款登录弹窗（预填用户名/服务器地址）；accept 后广播
+        // 复用设置页同款账号弹窗流（预填用户名/服务器地址；登录窗带「去注册」
+        // 链位——401 重登链路同等覆盖无账号场景）。登录或注册成功后广播
         // settingsChanged（对齐设置页 afterAuth 链），模块起跑与状态行刷新
-        if (m_services) {
-            SyncLoginDialog dlg(m_services, nullptr);
-            connect(&dlg, &QDialog::accepted, this, [this] {
-                if (m_services)
-                    m_services->notifySettingsChanged();
-            });
-            dlg.exec();
-        }
+        if (m_services && runSyncAccountFlow(m_services, nullptr))
+            m_services->notifySettingsChanged();
     };
 
     // agent 死信角标（T-108 M2/D3）：n>0 在托盘底图右上角合成红点+计数，
