@@ -333,7 +333,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         calSetProps.insert(QStringLiteral("remind_lead_minutes"), intProp(QStringLiteral("代办提醒全局默认提前量（分钟，0=不提醒，上限 720）")));
         // 合法值写死 calendarThemeIds() 全集（ink/pine/cloud/sand；obsidian
         // 为旧档别名不收新值，与设置页下拉一致）
-        calSetProps.insert(QStringLiteral("appearance_theme"), strProp(QStringLiteral("配色方案 id：ink/pine/cloud/sand")));
+        calSetProps.insert(QStringLiteral("appearance_theme"), strProp(QStringLiteral("配色方向 id：paper/pine/gilt/dusk")));
         calSetProps.insert(QStringLiteral("appearance_opacity"), intProp(QStringLiteral("底板不透明度 20–100（%）")));
         reg.append(makeTool(
             QStringLiteral("goodybox_calendar_settings_set"),

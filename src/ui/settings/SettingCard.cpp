@@ -2,33 +2,66 @@
 
 #include <QLabel>
 #include <QHBoxLayout>
+#include <QPainter>
 
 namespace goodybox {
 
+namespace {
+
+// ⓘ 信息图标（T-137：描述小字退役后的悬停提示载体）：QPainter 画圆环 +
+// info 点划——矢量绘制非 emoji，色随主题经 setInfoIconColor 重设
+QPixmap renderInfoIcon(const QColor &c, qreal dpr)
+{
+    const int side = qRound(14 * dpr);
+    QPixmap pm(side, side);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(c, 1.2));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(QPointF(7, 7), 6.0, 6.0); // 外环
+    p.setPen(Qt::NoPen);
+    p.setBrush(c);
+    p.drawEllipse(QPointF(7, 4.7), 1.0, 1.0); // info 点
+    p.setPen(QPen(c, 1.6, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(7, 6.9), QPointF(7, 9.9)); // info 杆
+    return pm;
+}
+
+} // namespace
+
 SettingCard::SettingCard(const QString &title, const QString &desc, QWidget *parent)
     : QWidget(parent)
+    , m_desc(desc)
 {
     setObjectName("settingCard");
     setAttribute(Qt::WA_StyledBackground); // hover 底色经窗口 QSS 生效
 
     auto *lay = new QHBoxLayout(this);
-    lay->setContentsMargins(16, 12, 16, 12); // 垂直内边距对齐 Win11 卡片密度
-    lay->setSpacing(16);
+    lay->setContentsMargins(16, 12, 16, 12); // 单行密度对齐 Win11 卡片（T-137 小字退役）
+    lay->setSpacing(8);
 
-    // 左列：标题 + 可选描述（描述空则不建，行高自动收紧）
+    // 标题行：标题 + 可选 ⓘ 图标（悬停出描述全文 tooltip）
     m_title = new QLabel(title, this);
     m_title->setObjectName("settingCardTitle");
-    auto *textCol = new QVBoxLayout;
-    textCol->setContentsMargins(0, 0, 0, 0);
-    textCol->setSpacing(2);
-    textCol->addWidget(m_title);
+    lay->addWidget(m_title, 1, Qt::AlignVCenter);
     if (!desc.isEmpty()) {
-        m_desc = new QLabel(desc, this);
-        m_desc->setObjectName("settingCardDesc");
-        m_desc->setWordWrap(true);
-        textCol->addWidget(m_desc);
+        // tooltip 走富文本让长描述自动折行（QToolTip 纯文本不折行）
+        setToolTip(QStringLiteral("<p style='white-space:pre-wrap'>%1</p>")
+                       .arg(desc.toHtmlEscaped()));
+        m_infoIcon = new QLabel(this);
+        m_infoIcon->setPixmap(renderInfoIcon(QColor(150, 150, 150),
+                                             devicePixelRatioF()));
+        m_infoIcon->setToolTip(toolTip()); // 图标本体也吃悬停
+        lay->addWidget(m_infoIcon, 0, Qt::AlignVCenter);
     }
-    lay->addLayout(textCol, 1);
+}
+
+void SettingCard::setInfoIconColor(const QColor &c)
+{
+    if (m_infoIcon)
+        m_infoIcon->setPixmap(renderInfoIcon(c, devicePixelRatioF()));
 }
 
 void SettingCard::setTrailingWidget(QWidget *widget)

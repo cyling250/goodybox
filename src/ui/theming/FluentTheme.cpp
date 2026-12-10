@@ -1,5 +1,7 @@
 #include "FluentTheme.h"
 
+#include "core/calendar/CalendarSettings.h"
+
 #include <QColor>
 #include <QWidget>
 
@@ -21,45 +23,175 @@ QFont uiFluentFont(int pixelSize, QFont::Weight weight)
     return f;
 }
 
-// 明暗双套数值速查（Win11 官方 token 值 + 品牌主色）：
-//   文本四档 = Fluent 官方透明度档（浅色：黑 89/62/45/36%；深色：白 100/77/53/36%）
-//   预混到不透明 hex（浅色按白底、深色按 #202020 底），QSS 直接可用
-FluentTokens fluentTheme(bool dark)
+// ---- 方向主题缓存：真源 = CalendarSettings.appearanceTheme（与日历桌面层
+// 同键同值）；启动首用从设置加载，设置页保存时经 setFluentPaletteDirection
+// 同步。归一化：未知 id（含旧档 ink/cloud/sand）一律落默认方向 paper ----
+namespace {
+
+QString s_paletteDirection; // 空 = 尚未初始化
+
+QString normalizedDirection(const QString &id)
+{
+    if (id == QLatin1String("pine") || id == QLatin1String("gilt")
+        || id == QLatin1String("dusk"))
+        return id;
+    return QStringLiteral("paper"); // 默认方向（含未知 id 回退）
+}
+
+QString currentDirection()
+{
+    if (s_paletteDirection.isEmpty())
+        s_paletteDirection =
+            normalizedDirection(CalendarSettings::load().appearanceTheme);
+    return s_paletteDirection;
+}
+
+} // namespace
+
+void setFluentPaletteDirection(const QString &id)
+{
+    s_paletteDirection = normalizedDirection(id);
+}
+
+QString fluentPaletteDirection()
+{
+    return currentDirection();
+}
+
+// ---- 四方向 × 明暗八套数值速查（色值真源 = 原型/色卡/ 四张色卡 + 派生
+// 规则见 temp_scripts/script_20261210_233000_fluent_tables.py）：
+//   中性色族（窗底/卡面/描边/文本四档/控件四态/滚动条）按方向整体着色——
+//   paper 暖纸灰、pine 松青灰、gilt 黛蓝灰、dusk 暮紫灰；
+//   accent 浅色=方向深档（白字实底），深色=方向亮档（墨字 #1C1A17 实底，
+//   亮 accent 上白字过不了 4.5:1，墨字是唯一达标做法）
+//   文本四档沿用 Fluent 官方透明度档预混口径（按各自方向窗底预混）
+
+namespace {
+
+FluentTokens paperTokens(bool dark)
 {
     FluentTokens t;
     t.dark = dark;
     if (dark) {
-        t.bgBase = "#202020";       t.bgCard = "#2A2A2A";
-        t.bgCardHover = "#313131";  t.bgSubtle = "#1C1C1C";
-        t.cardStroke = "#383838";   t.divider = "#333333";
-        t.textPrimary = "#FFFFFF";  t.textSecondary = "#CBCBCB";
-        t.textTertiary = "#969696"; t.textDisabled = "#6B6B6B";
-        t.ctrlBg = "#323232";       t.ctrlBorder = "#454545";
-        t.ctrlHover = "#3D3D3D";    t.ctrlPressed = "#2A2A2A";
-        t.accent = "#5B93FF";       t.accentHover = "#79A6FF";
-        t.accentPressed = "#4A80F5"; t.accentSoft = "#2E5B93FF";
-        t.onAccent = "#FFFFFF";
-        t.accentAmber = "#E8A33D";
-        t.errText = "#FF6B6B";      t.errBg = "#2A1414";
-        t.successText = "#4CC38A";
-        t.scrollThumb = "#4D4D4D";  t.scrollThumbHover = "#666666";
+        t.bgBase = "#211D17";         t.bgCard = "#2A2620";           t.bgCardHover = "#343029";
+        t.bgSubtle = "#1C1914";       t.cardStroke = "#3B362D";       t.divider = "#343028";
+        t.textPrimary = "#EDE6D8";    t.textSecondary = "#A79E8C";    t.textTertiary = "#827A6C";
+        t.textDisabled = "#686256";   t.ctrlBg = "#36322B";           t.ctrlBorder = "#504B42";
+        t.ctrlHover = "#332E26";      t.ctrlPressed = "#26221C";      t.accent = "#D0764F";
+        t.accentHover = "#D68664";    t.accentPressed = "#B16443";    t.accentSoft = "#2ED0764F";
+        t.onAccent = "#1C1A17";       t.accentAmber = "#D08A3E";      t.errText = "#E07B68";
+        t.errBg = "#2A1A16";          t.successText = "#7FB685";      t.scrollThumb = "#706B60";
+        t.scrollThumbHover = "#8B857A";
     } else {
-        t.bgBase = "#F3F3F3";       t.bgCard = "#FFFFFF";
-        t.bgCardHover = "#F9F9F9";  t.bgSubtle = "#EEEEEE";
-        t.cardStroke = "#E4E4E4";   t.divider = "#E8E8E8";
-        t.textPrimary = "#1B1B1B";  t.textSecondary = "#616161";
-        t.textTertiary = "#8C8C8C"; t.textDisabled = "#A6A6A6";
-        t.ctrlBg = "#FFFFFF";       t.ctrlBorder = "#D6D6D6";
-        t.ctrlHover = "#F4F4F4";    t.ctrlPressed = "#EBEBEB";
-        t.accent = "#2B6FF2";       t.accentHover = "#3F7DF3";
-        t.accentPressed = "#1A5CDB"; t.accentSoft = "#1F2B6FF2";
-        t.onAccent = "#FFFFFF";
-        t.accentAmber = "#E8A33D";
-        t.errText = "#C0392B";      t.errBg = "#FDF0EF";
-        t.successText = "#1E8E3E";
-        t.scrollThumb = "#C8C8C8";  t.scrollThumbHover = "#ABABAB";
+        t.bgBase = "#F2EEE6";         t.bgCard = "#FBF9F4";           t.bgCardHover = "#F5F3ED";
+        t.bgSubtle = "#EAE6DE";       t.cardStroke = "#E0DACC";       t.divider = "#E9E4D9";
+        t.textPrimary = "#26221B";    t.textSecondary = "#5F594D";    t.textTertiary = "#928D83";
+        t.textDisabled = "#B0ABA1";   t.ctrlBg = "#FBF9F4";           t.ctrlBorder = "#CDC8BA";
+        t.ctrlHover = "#ECE5D8";      t.ctrlPressed = "#E2DBCF";      t.accent = "#A63D2B";
+        t.accentHover = "#B25849";    t.accentPressed = "#923626";    t.accentSoft = "#1FA63D2B";
+        t.onAccent = "#FFFFFF";       t.accentAmber = "#D08A3E";      t.errText = "#A63D2B";
+        t.errBg = "#F7ECE9";          t.successText = "#3E7346";      t.scrollThumb = "#C4BEB1";
+        t.scrollThumbHover = "#A8A397";
     }
     return t;
+}
+
+FluentTokens pineTokens(bool dark)
+{
+    FluentTokens t;
+    t.dark = dark;
+    if (dark) {
+        t.bgBase = "#1D2320";         t.bgCard = "#262D29";           t.bgCardHover = "#303733";
+        t.bgSubtle = "#191E1B";       t.cardStroke = "#36403A";       t.divider = "#303833";
+        t.textPrimary = "#E6EDE8";    t.textSecondary = "#9AA9A1";    t.textTertiary = "#77847D";
+        t.textDisabled = "#606B65";   t.ctrlBg = "#323934";           t.ctrlBorder = "#4B554F";
+        t.ctrlHover = "#2F3833";      t.ctrlPressed = "#222824";      t.accent = "#7FB9A2";
+        t.accentHover = "#8EC1AD";    t.accentPressed = "#6C9D8A";    t.accentSoft = "#2E7FB9A2";
+        t.onAccent = "#1C1A17";       t.accentAmber = "#C9A227";      t.errText = "#D97768";
+        t.errBg = "#2A1B18";          t.successText = "#6FBF9A";      t.scrollThumb = "#6B746E";
+        t.scrollThumbHover = "#858E88";
+    } else {
+        t.bgBase = "#EEF1EF";         t.bgCard = "#F8FAF8";           t.bgCardHover = "#F1F4F2";
+        t.bgSubtle = "#E6E9E7";       t.cardStroke = "#DCE3DF";       t.divider = "#E5EAE7";
+        t.textPrimary = "#1E2622";    t.textSecondary = "#5C6B63";    t.textTertiary = "#8F9A94";
+        t.textDisabled = "#ACB5B0";   t.ctrlBg = "#F8FAF8";           t.ctrlBorder = "#C9D0CC";
+        t.ctrlHover = "#E2E9E5";      t.ctrlPressed = "#D8DFDB";      t.accent = "#2E6B52";
+        t.accentHover = "#4B806A";    t.accentPressed = "#285E48";    t.accentSoft = "#1F2E6B52";
+        t.onAccent = "#FFFFFF";       t.accentAmber = "#C9A227";      t.errText = "#A54D48";
+        t.errBg = "#F8EDEB";          t.successText = "#2F7256";      t.scrollThumb = "#C0C7C3";
+        t.scrollThumbHover = "#A3AAA6";
+    }
+    return t;
+}
+
+FluentTokens giltTokens(bool dark)
+{
+    FluentTokens t;
+    t.dark = dark;
+    if (dark) {
+        t.bgBase = "#141A24";         t.bgCard = "#1C2430";           t.bgCardHover = "#262E3A";
+        t.bgSubtle = "#11161F";       t.cardStroke = "#2C3646";       t.divider = "#262F3D";
+        t.textPrimary = "#E7ECF4";    t.textSecondary = "#97A3B4";    t.textTertiary = "#727D8C";
+        t.textDisabled = "#5A6472";   t.ctrlBg = "#28303C";           t.ctrlBorder = "#424C5B";
+        t.ctrlHover = "#232D3B";      t.ctrlPressed = "#181F2A";      t.accent = "#D9B45C";
+        t.accentHover = "#DEBD70";    t.accentPressed = "#B8994E";    t.accentSoft = "#2ED9B45C";
+        t.onAccent = "#1C1A17";       t.accentAmber = "#D9B45C";      t.errText = "#E08268";
+        t.errBg = "#2A1D19";          t.successText = "#63B8A5";      t.scrollThumb = "#646D7A";
+        t.scrollThumbHover = "#808894";
+    } else {
+        t.bgBase = "#EFF1F4";         t.bgCard = "#F9FAFB";           t.bgCardHover = "#F2F4F5";
+        t.bgSubtle = "#E6E9EC";       t.cardStroke = "#DFE3E8";       t.divider = "#E7EAEE";
+        t.textPrimary = "#1A2230";    t.textSecondary = "#5D6875";    t.textTertiary = "#9098A1";
+        t.textDisabled = "#ADB3BB";   t.ctrlBg = "#F9FAFB";           t.ctrlBorder = "#CBD0D6";
+        t.ctrlHover = "#E4E8ED";      t.ctrlPressed = "#DADEE4";      t.accent = "#2B5378";
+        t.accentHover = "#496B8B";    t.accentPressed = "#26496A";    t.accentSoft = "#1F2B5378";
+        t.onAccent = "#FFFFFF";       t.accentAmber = "#D9B45C";      t.errText = "#A84A3C";
+        t.errBg = "#F8EEEA";          t.successText = "#327A6C";      t.scrollThumb = "#C1C6CC";
+        t.scrollThumbHover = "#A4A9B1";
+    }
+    return t;
+}
+
+FluentTokens duskTokens(bool dark)
+{
+    FluentTokens t;
+    t.dark = dark;
+    if (dark) {
+        t.bgBase = "#1B1823";         t.bgCard = "#242130";           t.bgCardHover = "#2E2B3A";
+        t.bgSubtle = "#17141E";       t.cardStroke = "#35313F";       t.divider = "#2E2B39";
+        t.textPrimary = "#EAE7F0";    t.textSecondary = "#A29DB0";    t.textTertiary = "#7C788A";
+        t.textDisabled = "#635F70";   t.ctrlBg = "#302D3C";           t.ctrlBorder = "#4B4754";
+        t.ctrlHover = "#2D2937";      t.ctrlPressed = "#201C2A";      t.accent = "#B295CE";
+        t.accentHover = "#BBA2D4";    t.accentPressed = "#977FAF";    t.accentSoft = "#2EB295CE";
+        t.onAccent = "#1C1A17";       t.accentAmber = "#C9A253";      t.errText = "#DD7E8E";
+        t.errBg = "#2A1B21";          t.successText = "#6FAF85";      t.scrollThumb = "#6B6874";
+        t.scrollThumbHover = "#86838F";
+    } else {
+        t.bgBase = "#EEEDF1";         t.bgCard = "#F9F8FA";           t.bgCardHover = "#F3F1F4";
+        t.bgSubtle = "#E6E5E9";       t.cardStroke = "#DFDDE4";       t.divider = "#E6E5EA";
+        t.textPrimary = "#211E28";    t.textSecondary = "#5E5B6A";    t.textTertiary = "#908E99";
+        t.textDisabled = "#ADABB4";   t.ctrlBg = "#F9F8FA";           t.ctrlBorder = "#CCCAD1";
+        t.ctrlHover = "#E6E4EB";      t.ctrlPressed = "#DCDAE1";      t.accent = "#6E5588";
+        t.accentHover = "#826D99";    t.accentPressed = "#614B78";    t.accentSoft = "#1F6E5588";
+        t.onAccent = "#FFFFFF";       t.accentAmber = "#C9A253";      t.errText = "#A03A4E";
+        t.errBg = "#F7ECEF";          t.successText = "#3E7351";      t.scrollThumb = "#C2C0C8";
+        t.scrollThumbHover = "#A6A4AC";
+    }
+    return t;
+}
+
+} // namespace
+
+FluentTokens fluentTheme(bool dark)
+{
+    const QString dir = currentDirection();
+    if (dir == QLatin1String("pine"))
+        return pineTokens(dark);
+    if (dir == QLatin1String("gilt"))
+        return giltTokens(dark);
+    if (dir == QLatin1String("dusk"))
+        return duskTokens(dark);
+    return paperTokens(dark); // 默认方向（含未知 id 回退）
 }
 
 QString fluentInputQss(const FluentTokens &t)
@@ -137,6 +269,25 @@ QString fluentScrollBarQss(const FluentTokens &t)
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
         .arg(t.scrollThumb, t.scrollThumbHover);
+}
+
+// 菜单基线（托盘菜单/右键菜单，2026-12-10 四方向落地起收编——此前是全应用
+// 唯一未改版死角：QMenu 走系统原生样式，不随方向也不随明暗）。悬停态 =
+// 方向悬停底 + accent 文字（与色卡 mock 一致，Fluent 菜单悬停特征的
+// 方向化表达）；窗底用 bgCard（菜单是卡片层级浮层，非窗体）
+QString fluentMenuQss(const FluentTokens &t)
+{
+    return QStringLiteral(
+        "QMenu { background: %1; color: %2; border: 1px solid %3;"
+        "  border-radius: 8px; padding: 5px; }"
+        "QMenu::item { background: transparent; padding: 6px 26px 6px 12px;"
+        "  border-radius: 4px; }"
+        "QMenu::item:selected { background: %4; color: %5; }"
+        "QMenu::item:disabled { color: %6; }"
+        "QMenu::separator { height: 1px; background: %7; margin: 4px 8px; }"
+        "QMenu::icon { padding-left: 6px; }")
+        .arg(t.bgCard, t.textPrimary, t.cardStroke, t.ctrlHover, t.accent,
+             t.textDisabled, t.divider);
 }
 
 // 系统「减少动态」探测的单一出处（声明见 FluentTheme.h fluent 区）。

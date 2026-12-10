@@ -71,7 +71,7 @@ CalendarSearchForm::CalendarSearchForm(const CalendarTaskStore &store, QWidget *
 // Qt 内置类走类型选择器（P-022），无 palette 钉扎（SettingsDialog 同款口径）
 void CalendarSearchForm::applyTheme()
 {
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
     setStyleSheet(QStringLiteral("#calendarSearchDialog { background: %1; }"
                                  "QLabel { color: %2; font-size: 14px; }")
                       .arg(t.bgBase, t.textPrimary) +
@@ -154,7 +154,7 @@ CalendarDatePickerForm::CalendarDatePickerForm(const QDate &initial, QWidget *pa
 // 走 token；按钮基线复用 fluentButtonQss
 void CalendarDatePickerForm::applyTheme()
 {
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
     setStyleSheet(QStringLiteral("#calendarDatePickerDialog { background: %1; }"
                                  "QCalendarWidget QWidget {"
                                  "  alternate-background-color: %2; }"

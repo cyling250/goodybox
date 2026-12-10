@@ -275,7 +275,7 @@ void GahModule::init(AppServices &services)
                        : QStringLiteral("运行中 · 网关已就绪");
         } else {
             base = Settings::instance().gahKeepAlive()
-                       ? QStringLiteral("未运行 · 看门狗待拉起")
+                       ? QStringLiteral("未运行 · 等待看门狗拉起")
                        : QStringLiteral("已停用");
         }
         const QString summary = queueSummary();

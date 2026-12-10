@@ -41,8 +41,8 @@ BoxManagerDialog::BoxManagerDialog(BoxCatalog &catalog, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
 
     auto *hint = new QLabel(QStringLiteral(
-        "每个收纳盒绑定一个真实文件夹：盒内条目随文件夹实时同步；\n"
-        "整理文件在资源管理器进行，删除盒只是解除绑定，不会删文件。"), this);
+        "每个收纳盒绑定一个真实文件夹，盒内条目随文件夹实时同步；\n"
+        "文件整理在资源管理器中完成，删除盒只是解除绑定，不会删除文件。"), this);
     hint->setObjectName("boxManagerHint");
     hint->setWordWrap(true);
     layout->addWidget(hint);
@@ -84,7 +84,7 @@ BoxManagerDialog::BoxManagerDialog(BoxCatalog &catalog, QWidget *parent)
 // 列表/按钮取 token；Qt 内置类走类型选择器（P-022）
 void BoxManagerDialog::applyTheme()
 {
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
     setStyleSheet(QStringLiteral("#boxManagerDialog { background: %1; }"
                                  "#boxManagerHint { color: %2; font-size: 12px; }"
                                  "QListWidget { background: %3; color: %4;"

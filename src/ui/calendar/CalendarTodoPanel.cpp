@@ -7,7 +7,8 @@
 #include "core/calendar/ChineseCalendar.h"
 #include "core/calendar/TodoScheduler.h" // kMaxLeadMinutes（提醒子菜单上限）
 #include "ui/ThemeColors.h" // overlay::warmAccent（T-071 橙收敛）
-#include "ui/theming/FluentTheme.h"
+#include "ui/theming/FluentTheme.h" // fluentPaletteDirection（方向真源缓存口）
+#include "core/calendar/CalendarTheme.h" // 待办三色随方向主题
 
 #include <QAccessible>
 #include <QAction>
@@ -447,7 +448,7 @@ void CalendarTodoPanel::confirmInput()
             m_titleHintActive = true;
             m_titleHintPh = m_input->placeholderText();
             m_titleHintCss = m_input->styleSheet();
-            const FluentTokens t = fluentTheme(systemSchemeDark());
+            const FluentTokens t = fluentTheme(uiColorSchemeDark());
             m_input->setStyleSheet(m_titleHintCss + QStringLiteral(
                 "QLineEdit#calendarTodoInput { placeholder-color: %1; }").arg(t.errText));
             m_input->setPlaceholderText(QStringLiteral("标题不能为空"));
@@ -1263,14 +1264,17 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
 
     // 单卡绘制：delta 位移 / alpha 透明度 / lift 抬起缩放 / dragging 阴影档。
     // 卡内容整体裁进圆角框——accordion 与收高动画中简介随之显露/裁没。
+    // 三色语义随方向主题（本面板恒暗语境，固定取深色套；CalendarPaintUtils
+    // 唯一口径，2026-12-10 四方向落地起色值随 CalendarTheme 主题表）
+    const CalendarThemeTokens stateTok =
+        calendarThemeTokens(fluentPaletteDirection(), true);
     auto paintCard = [&](int row, QPointF delta, qreal alpha, qreal lift, bool dragging) {
         const CalendarTaskItem &it = m_items.at(row);
         const QRect card = cardRect(row);
         const QRectF frame(card);
-        // 三色语义（T-089：白等待/绿完成/红超时；CalendarPaintUtils 唯一口径）
         const TodoVisualState st =
             todoVisualState(it, m_date, QDate::currentDate(), QTime::currentTime());
-        const QColor stateColor = todoStateColor(st);
+        const QColor stateColor = todoStateColor(st, stateTok);
 
         g.save();
         if (alpha < 1.0)
@@ -1406,7 +1410,11 @@ void CalendarTodoPanel::paintEvent(QPaintEvent *)
                            Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
                            QStringLiteral("简介为空——点右上 ✏ 填写标题与简介"));
             } else {
-                g.setPen(QColor(236, 236, 236, 205));
+                // 简介正文随方向主题（T-136/T-137：原硬编码 (236,236,236) 只在
+                // 墨玉底成立，四方向下随 Fluent 深色套文字基色）
+                QColor descColor = QColor(t.textPrimary);
+                descColor.setAlpha(205);
+                g.setPen(descColor);
                 int lh = 0;
                 const int lines = descLines(row, &lh);
                 const int visible = qMax(0, descArea.height() - kDescPad);

@@ -277,31 +277,35 @@ private slots:
         QCOMPARE(hotKeyDisplayName(0xAB), QStringLiteral("0xAB"));
     }
 
-    // ---- FluentTokens（2026-11-19 Fluent 改版：token 表完整性 + 明暗两套
-    // 关键值；原 ThemeColors"无灰字"约定已被 Fluent 文本四档取代） ----
+    // ---- FluentTokens（2026-11-19 Fluent 改版；2026-12-10 四方向制——
+    // 显式钉住默认方向 paper 断言锚点值，不依赖测试机真实设置）----
     void theme_colors_light_and_dark()
     {
+        // 本用例是测试进程首个 fluentTheme 消费点：先钉方向，避免读到
+        // 测试机真实设置档（方向真源 = CalendarSettings.appearanceTheme）
+        setFluentPaletteDirection(QStringLiteral("paper"));
         const FluentTokens light = fluentTheme(false);
         const FluentTokens dark = fluentTheme(true);
         QVERIFY(!light.dark);
         QVERIFY(dark.dark);
-        // 基底：浅色 #F3F3F3 / 深色 #202020（Win11 SolidBackgroundFillColorBase）
-        QCOMPARE(QByteArray(light.bgBase), QByteArray("#F3F3F3"));
-        QCOMPARE(QByteArray(dark.bgBase), QByteArray("#202020"));
-        // 卡面：浅色纯白 / 深色 #2A2A2A（Win11 CardBackgroundFillColorDefault）
-        QCOMPARE(QByteArray(light.bgCard), QByteArray("#FFFFFF"));
-        QCOMPARE(QByteArray(dark.bgCard), QByteArray("#2A2A2A"));
+        // 基底：宣纸墨朱浅/深窗底（方向主题色值锚点，真源 = 原型/色卡/）
+        QCOMPARE(QByteArray(light.bgBase), QByteArray("#F2EEE6"));
+        QCOMPARE(QByteArray(dark.bgBase), QByteArray("#211D17"));
+        // 卡面：浅色近纸白 / 深色暖墨卡
+        QCOMPARE(QByteArray(light.bgCard), QByteArray("#FBF9F4"));
+        QCOMPARE(QByteArray(dark.bgCard), QByteArray("#2A2620"));
         // 文本四档齐全（主/次/三级/禁用），主文本浅深反转
         QVERIFY(light.textPrimary && light.textSecondary
                 && light.textTertiary && light.textDisabled);
         QVERIFY(dark.textPrimary && dark.textSecondary
                 && dark.textTertiary && dark.textDisabled);
-        QCOMPARE(QByteArray(dark.textPrimary), QByteArray("#FFFFFF"));
+        QCOMPARE(QByteArray(dark.textPrimary), QByteArray("#EDE6D8"));
         QVERIFY(QByteArray(light.textPrimary) != QByteArray(dark.textPrimary));
-        // 品牌主色保留：浅色 #2B6FF2；深色套预提亮为 #5B93FF；accent 实底文字白
-        QCOMPARE(QByteArray(light.accent), QByteArray("#2B6FF2"));
-        QCOMPARE(QByteArray(dark.accent), QByteArray("#5B93FF"));
+        // 主色：宣纸墨朱浅=朱砂深档（白字实底）；深=朱砂亮档（墨字实底）
+        QCOMPARE(QByteArray(light.accent), QByteArray("#A63D2B"));
+        QCOMPARE(QByteArray(dark.accent), QByteArray("#D0764F"));
         QCOMPARE(QByteArray(light.onAccent), QByteArray("#FFFFFF"));
+        QCOMPARE(QByteArray(dark.onAccent), QByteArray("#1C1A17"));
         // 低透明选区底（#AARRGGBB）与描边/分隔线齐全
         QVERIFY(QByteArray(light.accentSoft).startsWith("#"));
         QVERIFY(light.cardStroke && *light.cardStroke);
@@ -1857,34 +1861,36 @@ private slots:
     }
 
     // ---- T-103 桌面日历外观设置：新键往返 + 旧档缺键兼容 + 透明度钳制 ----
+    // 2026-12-10 四方向制：paper/pine/gilt/dusk，旧 id（ink/cloud/sand/
+    // obsidian）由 token 表回退 paper，存储层不迁移改写
     void calendar_settings_appearance()
     {
         // JSON 直解：新键往返
         {
             CalendarSettings s;
-            s.appearanceTheme = QStringLiteral("cloud");
+            s.appearanceTheme = QStringLiteral("dusk");
             s.appearanceOpacity = 45;
             const QJsonObject o = s.toJson();
             CalendarSettings back;
             back.fromJson(o);
-            QCOMPARE(back.appearanceTheme, QStringLiteral("cloud"));
+            QCOMPARE(back.appearanceTheme, QStringLiteral("dusk"));
             QCOMPARE(back.appearanceOpacity, 45);
         }
-        // 旧档缺键 → 默认 ink/100（观感与历史版本一致）
+        // 旧档缺键 → 默认 paper/100
         {
             CalendarSettings back;
             back.fromJson(QJsonObject{});
-            QCOMPARE(back.appearanceTheme, QStringLiteral("ink"));
+            QCOMPARE(back.appearanceTheme, QStringLiteral("paper"));
             QCOMPARE(back.appearanceOpacity, 100);
         }
-        // 越界值 → 20–100 钳制；未知主题 id 由渲染端回退 ink（此处只验存储原样）
+        // 越界值 → 20–100 钳制；旧档已存的主题 id 由渲染端回退（存储原样）
         {
             CalendarSettings back;
             back.fromJson(QJsonObject{{QStringLiteral("AppearanceOpacity"), 5},
                                       {QStringLiteral("AppearanceTheme"),
-                                       QStringLiteral("sand")}});
+                                       QStringLiteral("gilt")}});
             QCOMPARE(back.appearanceOpacity, 20);
-            QCOMPARE(back.appearanceTheme, QStringLiteral("sand"));
+            QCOMPARE(back.appearanceTheme, QStringLiteral("gilt"));
             back.fromJson(QJsonObject{{QStringLiteral("AppearanceOpacity"), 999}});
             QCOMPARE(back.appearanceOpacity, 100);
         }
@@ -1894,39 +1900,96 @@ private slots:
             QVERIFY(dataDir.isValid());
             CalendarSettings::setDataDirOverride(dataDir.path());
             CalendarSettings saved;
-            saved.appearanceTheme = QStringLiteral("obsidian");
+            saved.appearanceTheme = QStringLiteral("dusk");
             saved.appearanceOpacity = 70;
             saved.save();
             const CalendarSettings back = CalendarSettings::load();
-            QCOMPARE(back.appearanceTheme, QStringLiteral("obsidian"));
+            QCOMPARE(back.appearanceTheme, QStringLiteral("dusk"));
             QCOMPARE(back.appearanceOpacity, 70);
             CalendarSettings::setDataDirOverride(QString());
         }
-        // 主题 token 表：四套齐全 + ink 保持历史观感锚点 + 未知 id 回退 ink
-        {
-            const QStringList ids = calendarThemeIds();
-            QCOMPARE(ids.size(), 4);
-            QVERIFY(ids.contains(QStringLiteral("ink")));
-            QVERIFY(ids.contains(QStringLiteral("pine")));
-            QVERIFY(ids.contains(QStringLiteral("cloud")));
-            QVERIFY(ids.contains(QStringLiteral("sand")));
-            const CalendarThemeTokens ink = calendarThemeTokens(QStringLiteral("ink"));
-            QCOMPARE(ink.panelTint, QColor(6, 6, 14));
-            QCOMPARE(ink.panelTintBaseAlpha, 182);
-            QCOMPARE(ink.textPrimary, QColor(246, 246, 246));
-            QCOMPARE(ink.accentWarm, QColor(240, 166, 72)); // warmAccent 同值
-            // 别名兼容：旧曜石 id 落到松烟
-            QCOMPARE(calendarThemeTokens(QStringLiteral("obsidian")).id, QStringLiteral("pine"));
-            // 浅色主题：等待态文字必须非白（白字浅底不可读）
-            QVERIFY(calendarThemeTokens(QStringLiteral("cloud")).todoWaiting.lightness()
-                    < 128);
-            // 未知 id 回退 ink
-            const CalendarThemeTokens fallback =
-                calendarThemeTokens(QStringLiteral("whatever"));
-            QCOMPARE(fallback.id, QStringLiteral("ink"));
-            QCOMPARE(calendarThemeTokens(QStringLiteral("cloud")).id,
-                     QStringLiteral("cloud"));
+    }
+
+    // ---- 四方向主题 token 表（2026-12-10）：四套齐全、明暗两套、锚点色、
+    // 新增周末列/待办三色字段、未知 id（含旧 id）回退 paper ----
+    void calendar_theme_four_directions()
+    {
+        const QStringList ids = calendarThemeIds();
+        QCOMPARE(ids.size(), 4);
+        QVERIFY(ids.contains(QStringLiteral("paper")));
+        QVERIFY(ids.contains(QStringLiteral("pine"))); // id 沿用承接老松烟用户
+        QVERIFY(ids.contains(QStringLiteral("gilt")));
+        QVERIFY(ids.contains(QStringLiteral("dusk")));
+        // 方向锚点（深色套）：宣纸墨朱暖墨底 / 松烟青瓷墨松底 / 黛夜鎏金黛夜底 /
+        // 暮山紫暮夜底
+        QCOMPARE(calendarThemeTokens(QStringLiteral("paper"), true).panelTint,
+                 QColor(0x1D, 0x1A, 0x15));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("pine"), true).panelTint,
+                 QColor(0x17, 0x1D, 0x1A));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("gilt"), true).panelTint,
+                 QColor(0x0F, 0x14, 0x1C));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("dusk"), true).panelTint,
+                 QColor(0x16, 0x13, 0x20));
+        // 明暗两套确实不同（同方向底板色不同）
+        QVERIFY(calendarThemeTokens(QStringLiteral("paper"), false).panelTint
+                != calendarThemeTokens(QStringLiteral("paper"), true).panelTint);
+        // 新增字段齐全：周末列两色 + 待办三态互不相同且有效
+        for (const QString &id : ids) {
+            for (const bool dark : {false, true}) {
+                const CalendarThemeTokens t = calendarThemeTokens(id, dark);
+                QCOMPARE(t.id, id);
+                QVERIFY(t.weekendDate.isValid());
+                QVERIFY(t.weekendTint.isValid());
+                QVERIFY(t.weekendTint.alpha() > 0 && t.weekendTint.alpha() < 64);
+                QVERIFY(t.todoWaiting.isValid() && t.todoDone.isValid()
+                        && t.todoOver.isValid());
+                QVERIFY(t.todoWaiting != t.todoDone);
+                QVERIFY(t.todoDone != t.todoOver);
+                QVERIFY(t.todoWaiting != t.todoOver);
+            }
+            // 浅色套待办等待字必须深（浅玻璃上亮字不可读），深色套必须亮
+            QVERIFY(calendarThemeTokens(id, false).todoWaiting.lightness() < 128);
+            QVERIFY(calendarThemeTokens(id, true).todoWaiting.lightness() > 128);
         }
+        // 未知 id 回退默认方向 paper；旧档 id（ink/cloud/sand/obsidian）同落
+        QCOMPARE(calendarThemeTokens(QStringLiteral("whatever"), true).id,
+                 QStringLiteral("paper"));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("ink"), true).id,
+                 QStringLiteral("paper"));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("cloud"), false).id,
+                 QStringLiteral("paper"));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("sand"), true).id,
+                 QStringLiteral("paper"));
+        QCOMPARE(calendarThemeTokens(QStringLiteral("obsidian"), true).id,
+                 QStringLiteral("paper"));
+        // pine 沿用：展示名已是松烟青瓷
+        QCOMPARE(calendarThemeTitle(QStringLiteral("pine")),
+                 QStringLiteral("松烟青瓷"));
+    }
+
+    // ---- Fluent 方向主题（2026-12-10）：八套表随方向/明暗切换、未知 id
+    // 归一化回退 paper、深色套 accent 实底文字为墨字 ----
+    void fluent_theme_palette_directions()
+    {
+        // 设置方向 → token 表随动
+        setFluentPaletteDirection(QStringLiteral("gilt"));
+        QCOMPARE(QByteArray(fluentTheme(false).accent), QByteArray("#2B5378"));
+        QCOMPARE(QByteArray(fluentTheme(true).accent), QByteArray("#D9B45C"));
+        setFluentPaletteDirection(QStringLiteral("dusk"));
+        QCOMPARE(QByteArray(fluentTheme(false).accent), QByteArray("#6E5588"));
+        // 未知 id（含旧档 id）归一化回退默认方向 paper
+        setFluentPaletteDirection(QStringLiteral("ink"));
+        QCOMPARE(fluentPaletteDirection(), QStringLiteral("paper"));
+        QCOMPARE(QByteArray(fluentTheme(false).accent), QByteArray("#A63D2B"));
+        QCOMPARE(QByteArray(fluentTheme(false).bgBase), QByteArray("#F2EEE6"));
+        // 深色套 accent 实底文字 = 墨字（亮 accent 上白字过不了 4.5:1）
+        QCOMPARE(QByteArray(fluentTheme(true).onAccent), QByteArray("#1C1A17"));
+        QCOMPARE(QByteArray(fluentTheme(false).onAccent), QByteArray("#FFFFFF"));
+        // 方向缓存口直接可读（BoxRenderer 等消费口）
+        QCOMPARE(fluentPaletteDirection(), QStringLiteral("paper"));
+        // 明暗结构位仍正确
+        QVERIFY(!fluentTheme(false).dark);
+        QVERIFY(fluentTheme(true).dark);
     }
 
     void calendar_task_store_corrupt_file_bad_evidence()
@@ -3814,8 +3877,9 @@ private slots:
         QCOMPARE(due.at(2).remindAt, QDateTime(QDate(2026, 11, 30), QTime(10, 0)));
     }
 
-    // 守护日历主题 token 表完整性：每个注册 id 的全部颜色 token 非空合法、
-    // id/标题自洽；无效 id 回退 ink（旧档手改 JSON 的兜底口径）
+    // 守护日历主题 token 表完整性：每个注册 id × 明暗两套的全部颜色 token
+    // 非空合法、id/标题自洽；无效 id（含旧档 id）回退 paper（2026-12-10
+    // 四方向制，旧档手改 JSON 的兜底口径不变）
     void calendar_theme_tokens_complete()
     {
         // 全部颜色 token 成员指针表：逐成员 isValid 守住「非空且合法」
@@ -3825,27 +3889,32 @@ private slots:
             &CalendarThemeTokens::textWeekHeader, &CalendarThemeTokens::solarTerm,
             &CalendarThemeTokens::link,           &CalendarThemeTokens::linkHover,
             &CalendarThemeTokens::accentWarm,     &CalendarThemeTokens::accentBar,
+            &CalendarThemeTokens::weekendDate,    &CalendarThemeTokens::weekendTint,
             &CalendarThemeTokens::gridLine,       &CalendarThemeTokens::pillBg,
             &CalendarThemeTokens::pillBorder,     &CalendarThemeTokens::pillText,
-            &CalendarThemeTokens::todoWaiting,
+            &CalendarThemeTokens::todoWaiting,    &CalendarThemeTokens::todoDone,
+            &CalendarThemeTokens::todoOver,
         };
         const QStringList ids = calendarThemeIds();
-        QCOMPARE(ids.size(), 4); // ink / pine / cloud / sand
+        QCOMPARE(ids.size(), 4); // paper / pine / gilt / dusk
         for (const QString &id : ids) {
-            const CalendarThemeTokens t = calendarThemeTokens(id);
-            QCOMPARE(t.id, id); // id 自洽
-            QVERIFY(!t.title.isEmpty());
-            QCOMPARE(t.title, calendarThemeTitle(id));
-            QVERIFY(t.panelTintBaseAlpha > 0);
-            for (const auto color : colors)
-                QVERIFY2((t.*color).isValid(),
-                         qPrintable(QStringLiteral("主题 %1 存在无效颜色 token").arg(id)));
+            for (const bool dark : {false, true}) {
+                const CalendarThemeTokens t = calendarThemeTokens(id, dark);
+                QCOMPARE(t.id, id); // id 自洽
+                QVERIFY(!t.title.isEmpty());
+                QCOMPARE(t.title, calendarThemeTitle(id));
+                QVERIFY(t.panelTintBaseAlpha > 0);
+                for (const auto color : colors)
+                    QVERIFY2((t.*color).isValid(),
+                             qPrintable(QStringLiteral("主题 %1（%2）存在无效颜色 token")
+                                            .arg(id, dark ? QStringLiteral("深")
+                                                          : QStringLiteral("浅"))));
+            }
         }
-        // 无效 id 回退 ink；旧曜石 id obsidian 别名到松烟
-        const CalendarThemeTokens fallback = calendarThemeTokens(QStringLiteral("no-such"));
-        QCOMPARE(fallback.id, QStringLiteral("ink"));
-        QCOMPARE(calendarThemeTokens(QStringLiteral("obsidian")).id,
-                 QStringLiteral("pine"));
+        // 无效 id 回退默认方向 paper
+        const CalendarThemeTokens fallback =
+            calendarThemeTokens(QStringLiteral("no-such"), true);
+        QCOMPARE(fallback.id, QStringLiteral("paper"));
     }
 
     // ============================================================
@@ -4008,7 +4077,7 @@ private slots:
             const CalendarSettings recovered = CalendarSettings::load();
             QCOMPARE(recovered.x, 640); // 默认几何
             QCOMPARE(recovered.appearanceOpacity, 100); // 默认透明度
-            QCOMPARE(recovered.appearanceTheme, QStringLiteral("ink")); // 默认主题
+            QCOMPARE(recovered.appearanceTheme, QStringLiteral("paper")); // 默认主题
             const QString badPath =
                 CalendarSettings::settingsPath() + QStringLiteral(".bad");
             QVERIFY(QFileInfo::exists(badPath));
@@ -4085,23 +4154,23 @@ private slots:
         QVERIFY(dataDir.isValid());
         CalendarSettings::setDataDirOverride(dataDir.path());
         McpToolResult r;
-        // 写路径：合法主题 sand + 越界不透明度 150 → 落 sand、钳制 100
+        // 写路径：合法主题 gilt + 越界不透明度 150 → 落 gilt、钳制 100
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
                 QStringLiteral("goodybox_calendar_settings_set"),
-                QJsonObject{{"appearance_theme", QStringLiteral("sand")},
+                QJsonObject{{"appearance_theme", QStringLiteral("gilt")},
                             {"appearance_opacity", 150}}, &r));
         QVERIFY(!r.isError);
         QCOMPARE(r.payload.value(QStringLiteral("ok")).toBool(), true);
         QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("appearance_theme")).toString(),
-                 QStringLiteral("sand"));
+                 QStringLiteral("gilt"));
         QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("appearance_opacity")).toDouble(),
                  100.0);
         // 持久化一致：绕过 MCP 直读设置档
         {
             const CalendarSettings persisted = CalendarSettings::load();
-            QCOMPARE(persisted.appearanceTheme, QStringLiteral("sand"));
+            QCOMPARE(persisted.appearanceTheme, QStringLiteral("gilt"));
             QCOMPARE(persisted.appearanceOpacity, 100);
         }
         // 非法主题：主题不变（合法值全集外整段忽略），note 说明「无效已忽略」
@@ -4111,12 +4180,12 @@ private slots:
         QVERIFY(!r.isError);
         QCOMPARE(r.payload.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("appearance_theme")).toString(),
-                 QStringLiteral("sand"));
+                 QStringLiteral("gilt"));
         QVERIFY(r.payload.value(QStringLiteral("note")).toString()
                     .contains(QStringLiteral("无效已忽略")));
         {
             const CalendarSettings persisted = CalendarSettings::load();
-            QCOMPARE(persisted.appearanceTheme, QStringLiteral("sand"));
+            QCOMPARE(persisted.appearanceTheme, QStringLiteral("gilt"));
         }
         // 读路径：settings 含外观两键
         QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QFontMetrics>
 #include <QHash>
 #include <QImage>
@@ -56,7 +57,8 @@ private:
     void drawShadow(QPainter *g, const QRect &panel);
     void drawShadowText(QPainter *g, const QString &text, const QFont &f, const QColor &color,
                         const QPointF &pos);
-    void drawHeaderIcon(QPainter *g, BoxHeaderKind kind, const QRect &r, bool enabled);
+    void drawHeaderIcon(QPainter *g, BoxHeaderKind kind, const QRect &r, bool enabled,
+                        const QColor &enabledColor, const QColor &disabledColor);
 
     static QPainterPath roundedPath(const QRectF &r, qreal radius);
 

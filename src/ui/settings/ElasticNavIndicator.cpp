@@ -58,7 +58,7 @@ ElasticNavIndicator::ElasticNavIndicator(QListWidget *nav)
 
 void ElasticNavIndicator::refreshAccent()
 {
-    m_accent = QColor(QString::fromLatin1(fluentTheme(systemSchemeDark()).accent));
+    m_accent = QColor(QString::fromLatin1(fluentTheme(uiColorSchemeDark()).accent));
 }
 
 QRect ElasticNavIndicator::rowBarRect(int row) const

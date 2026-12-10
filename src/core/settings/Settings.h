@@ -7,6 +7,8 @@
 #include <QSettings>
 #include <QPair>
 #include <QList>
+#include <QGuiApplication>
+#include <QStyleHints>
 
 namespace goodybox {
 
@@ -82,6 +84,11 @@ public:
     // 开机自启（HKCU\...\Run 注册表项）
     bool autoStartEnabled() const;
     void setAutoStartEnabled(bool on);
+
+    // 颜色模式（T-137 设置页通用外观组）：system 跟随 Windows 深浅色，
+    // light/dark 手动钉死。消费口统一走 ThemeColors.h 的 uiColorSchemeDark()
+    QString uiColorMode() const; // "system" / "light" / "dark"（缺键/乱值 = system）
+    void setUiColorMode(const QString &mode);
 
     // 划词翻译热键（默认 Ctrl+T，VK_T = 0x54 + MOD_CONTROL；T-097 批注用户
     // 拍板，原 Ctrl+Alt+Shift+X 退役）
@@ -197,5 +204,20 @@ private:
     QSettings m_s;
     int m_batchDepth = 0; // 批量静默写嵌套计数
 };
+
+// UI 明暗判定唯一出口（T-137 设置页通用外观组「颜色模式」）：跟随系统之外
+// 可手动钉死浅色/深色。原 systemSchemeDark() 全部调用点改走此函数——系统
+// 深浅色只在「跟随系统」档生效，手动漫档即刻全局换肤。放 Settings.h（core）
+// 而非 ui/ThemeColors.h：core/calendar 的主题表便利口同样要吃手动档，
+// core 不许反向 include ui
+inline bool uiColorSchemeDark()
+{
+    const QString mode = Settings::instance().uiColorMode();
+    if (mode == QLatin1String("light"))
+        return false;
+    if (mode == QLatin1String("dark"))
+        return true;
+    return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+}
 
 } // namespace goodybox

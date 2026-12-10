@@ -107,6 +107,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->addItem(QStringLiteral("全盘秒搜"));
     m_nav->addItem(QStringLiteral("智能体"));
     m_nav->addItem(QStringLiteral("同步"));
+    m_nav->addItem(QStringLiteral("收纳盒")); // T-137：自通用页拆出独立成页
     m_nav->addItem(QStringLiteral("桌面日历"));
 
     // 弹性侧划线（T-120）：左导航竖直弹性指示条，与 GAH 网页侧边栏同物理
@@ -135,6 +136,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_pages->addWidget(wrapInScroll(buildSearchPage()));
     m_pages->addWidget(wrapInScroll(buildGoodyPage()));
     m_pages->addWidget(wrapInScroll(buildSyncPage()));
+    m_pages->addWidget(wrapInScroll(buildBoxPage())); // T-137：收纳盒独立成页
     m_pages->addWidget(wrapInScroll(buildCalendarPage()));
 
     connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
@@ -152,7 +154,7 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
         m_dirEdit, m_monEnabledSwitch, m_monOcrSwitch, m_monIdleSpin, m_monRetentionSpin,
         m_calLunarSwitch, m_calWeekNumSwitch, m_calEventsSwitch,
         m_calGuideSwitch, m_calListSwitch, m_calFontSpin, m_calRemindSpin,
-        m_calThemeCombo, m_calOpacitySlider,
+        m_calThemeCombo, m_calOpacitySlider, m_colorModeCombo,
     };
     for (QWidget *w : instantControls)
         connectInstant(w);
@@ -209,7 +211,7 @@ void SettingsDialog::commitSettings()
 {
     // 控件齐套防御：任何分页控件为空说明构建未完成，不落盘
     if (!m_domainEdit || !m_calFontSpin || !m_calRemindSpin || !m_calThemeCombo
-        || !m_calOpacitySlider)
+        || !m_calOpacitySlider || !m_colorModeCombo)
         return;
 
     Settings &s = Settings::instance();
@@ -223,6 +225,7 @@ void SettingsDialog::commitSettings()
     s.setMonitorOcrSnapshot(m_monOcrSwitch->isChecked());
     s.setMonitorIdleThresholdSec(m_monIdleSpin->value());
     s.setMonitorRetentionDays(m_monRetentionSpin->value());
+    s.setUiColorMode(m_colorModeCombo->currentData().toString()); // T-137 颜色模式
     // Goody 模型/权限/总结配置已随 dsh 常驻服务交由其自身设置管理（T-074）；
     // 悬浮球开关已随球退役，本页无 dsh 写盘项
     s.endBatch(); // 批量写收口：一次整 INI sync（其后日历 JSON 与广播不变）
@@ -240,8 +243,15 @@ void SettingsDialog::commitSettings()
     cal.appearanceTheme = m_calThemeCombo->currentData().toString(); // T-103 外观
     cal.appearanceOpacity = m_calOpacitySlider->value(); // 20–100（%）
     cal.save();
+    // Fluent 层方向缓存同步（2026-12-10 四方向制：菜单/对话框与日历桌面层
+    // 同键同方向）；先于 settingsChanged 广播，托盘菜单重取时已换表
+    setFluentPaletteDirection(cal.appearanceTheme);
     if (m_services && m_services->calendarApplySettings)
         m_services->calendarApplySettings();
+
+    // 主题/颜色模式变化实时重绘本对话框（T-137：QSS 全量重设，任何提交都
+    // 重跑一次，方向或明暗变了即换肤，没变则无害）
+    applyTheme();
 
     // 即时生效广播：有缓存外观的模块重应用（原 Accepted 后统一广播的路径，
     // 改版后由这里逐次触发；m_services 为空=单测场景跳过）
@@ -322,8 +332,9 @@ const HotkeySpec kHotkeySpecs[] = {
 };
 } // namespace
 
-// 通用页：应用简介 + 开机启动开关。开关即点即写注册表（HKCU Run），
-// 不经 commitSettings（自有持久化路径），文案按钮自翻转
+// 通用页：应用简介 + 开机启动 + 外观（T-137：配色方向与颜色模式自日历页/
+// 新增处收拢于此）。开关即点即写注册表（HKCU Run），不经 commitSettings
+//（自有持久化路径），文案按钮自翻转
 QWidget *SettingsDialog::buildGeneralPage()
 {
     auto *page = newPage(QStringLiteral("通用"));
@@ -352,7 +363,58 @@ QWidget *SettingsDialog::buildGeneralPage()
     autoCard->setTrailingWidget(m_autoStart);
     group->addCard(autoCard);
 
-    // ---- 收纳盒（T-069b 菜单精简：托盘「收纳盒管理/隐藏收纳盒」的等价入口） ----
+    // ---- 外观（T-137 收拢：配色方向与颜色模式，全局生效即时重绘） ----
+    auto *appearanceGroup = new SettingCardGroup(QStringLiteral("外观"), page);
+    lay->addWidget(appearanceGroup);
+
+    auto *themeCard = new SettingCard(
+        QStringLiteral("配色方向"),
+        QStringLiteral("全局配色：日历、收纳盒与菜单；切换即时生效"), page);
+    m_calThemeCombo = new QComboBox(themeCard);
+    for (const QString &id : calendarThemeIds()) {
+        // 色卡小图标：取各方向当前明暗的底板色，下拉里一眼分辨
+        const CalendarThemeTokens tk = calendarThemeTokens(id, uiColorSchemeDark());
+        QPixmap swatch(28, 28);
+        swatch.fill(tk.panelSolid);
+        QPainter swatchPainter(&swatch);
+        swatchPainter.setPen(QPen(QColor(255, 255, 255, 70), 2));
+        swatchPainter.drawRect(1, 1, 25, 25);
+        swatchPainter.end();
+        m_calThemeCombo->addItem(QIcon(swatch), calendarThemeTitle(id), id);
+    }
+    const CalendarSettings cal = CalendarSettings::load();
+    const qsizetype themeIdx = calendarThemeIds().indexOf(cal.appearanceTheme);
+    m_calThemeCombo->setCurrentIndex(themeIdx < 0 ? 0 : int(themeIdx));
+    m_calThemeCombo->setMinimumWidth(150);
+    themeCard->setTrailingWidget(m_calThemeCombo);
+    appearanceGroup->addCard(themeCard);
+
+    auto *modeCard = new SettingCard(
+        QStringLiteral("颜色模式"),
+        QStringLiteral("浅色 / 深色界面；跟随系统时随 Windows 深浅色自动切换"), page);
+    m_colorModeCombo = new QComboBox(modeCard);
+    m_colorModeCombo->addItem(QStringLiteral("跟随系统"), QStringLiteral("system"));
+    m_colorModeCombo->addItem(QStringLiteral("浅色"), QStringLiteral("light"));
+    m_colorModeCombo->addItem(QStringLiteral("深色"), QStringLiteral("dark"));
+    const QString mode = Settings::instance().uiColorMode();
+    const int modeIdx = m_colorModeCombo->findData(mode);
+    m_colorModeCombo->setCurrentIndex(modeIdx < 0 ? 0 : modeIdx);
+    m_colorModeCombo->setMinimumWidth(150);
+    modeCard->setTrailingWidget(m_colorModeCombo);
+    appearanceGroup->addCard(modeCard);
+
+    lay->addStretch();
+    return page;
+}
+
+// ---- 收纳盒页（T-137 自通用页拆出独立成页；T-069b 菜单精简：托盘
+// 「收纳盒管理/隐藏收纳盒」的等价入口） ----
+QWidget *SettingsDialog::buildBoxPage()
+{
+    auto *page = newPage(QStringLiteral("收纳盒"));
+    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
+    Q_ASSERT(lay);
+
     auto *boxGroup = new SettingCardGroup(QStringLiteral("收纳盒"), page);
     lay->addWidget(boxGroup);
 
@@ -431,7 +493,7 @@ QWidget *SettingsDialog::buildHotkeysPage()
                     // 语义色与「测试连接」状态行同口径：失败红字（errText），
                     // 成功/中性灰档（textTertiary）——原先统一灰档，失败与
                     // 普通提示视觉权重相同，用户易漏看
-                    const FluentTokens t = fluentTheme(systemSchemeDark());
+                    const FluentTokens t = fluentTheme(uiColorSchemeDark());
                     if (m_services && m_services->rebindHotKey(name, vk, mods, &err)) {
                         saveHotkeySetting(name, vk, mods); // 失败不落盘，绑定居旧键位
                         m_hotkeyStatus->setText(
@@ -472,7 +534,7 @@ QWidget *SettingsDialog::buildHotkeysPage()
             }
         }
         // 语义色同「测试连接」状态行口径（部分失败红字，全成灰档）
-        const FluentTokens t = fluentTheme(systemSchemeDark());
+        const FluentTokens t = fluentTheme(uiColorSchemeDark());
         m_hotkeyStatus->setText(failed.isEmpty()
                                     ? QStringLiteral("已恢复默认键位")
                                     : QStringLiteral("部分失败：%1").arg(failed.join(QStringLiteral("；"))));
@@ -658,7 +720,7 @@ QWidget *SettingsDialog::buildMonitorPage()
 
     auto *ocrCard = new SettingCard(
         QStringLiteral("中文上屏 OCR 快照"),
-        QStringLiteral("全局键盘钩子拿不到输入法的上屏中文，只记得到拼音。开启后"
+        QStringLiteral("全局键盘钩子拿不到输入法的上屏中文，只能记录拼音。开启后"
                        "检测到中文上屏（按空格/回车）会截取前台窗口做本地 OCR，"
                        "识别出新增文字后立即删除截图。"), page);
     m_monOcrSwitch = new ToggleSwitch(ocrCard);
@@ -714,7 +776,7 @@ QWidget *SettingsDialog::buildGoodyPage()
 
     auto *webCard = new SettingCard(
         QStringLiteral("模型 API · 生成参数 · 提示词 · MCP"),
-        QStringLiteral("已迁驻 GAH 管家网页「智能体设置」：接口格式 / Base URL / "
+        QStringLiteral("现位于 GAH 管家网页「智能体设置」：接口格式 / Base URL / "
                        "API Key / 模型 / 思考强度 / 上下文上限 / 提示词 / MCP "
                        "模块与自定义 server——保存后热生效；翻译与划词共用此配置"), page);
     auto *openWebBtn = new QPushButton(QStringLiteral("打开网页设置"), webCard);
@@ -736,7 +798,7 @@ QWidget *SettingsDialog::buildGoodyPage()
         QStringLiteral("GAH 管家随 GoodyBox 常驻"),
         QStringLiteral("自研 always-on 智能体：事件唤醒工作，启动即后台拉起、"
                        "每分钟检查自动拉回；模型与 API Key 在上方「智能体设置"
-                       "（网页）」入口的网页页配置。关闭即停看门狗并收口侧车"), page);
+                       "（网页）」入口的网页中配置。关闭即停看门狗并退出侧车"), page);
     m_gahKeepAliveSwitch = new ToggleSwitch(gahKeepCard);
     m_gahKeepAliveSwitch->setChecked(Settings::instance().gahKeepAlive());
     connect(m_gahKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
@@ -781,7 +843,7 @@ QWidget *SettingsDialog::buildGoodyPage()
     // 入两小时一次的归纳 run）：开关即写 ini，键不变（agentTodoAutoManage）
     auto *todoCard = new SettingCard(
         QStringLiteral("归纳时顺带整理待办"),
-        QStringLiteral("每 2 小时的记录归纳 run 顺带从活动与记录推断待办线索，"
+        QStringLiteral("每 2 小时的记录归纳任务顺带从活动与记录推断待办线索，"
                        "经桌面弹窗提案后增删改查日历代办（代办颜色：白=等待、绿=完成、红=超时）"), page);
     m_agentTodoSwitch = new ToggleSwitch(todoCard);
     m_agentTodoSwitch->setChecked(Settings::instance().agentTodoAutoManage());
@@ -823,7 +885,7 @@ QWidget *SettingsDialog::buildSyncPage()
         QStringLiteral("开启待办云同步"),
         QStringLiteral("桌面待办与云端双向同步：启动后拉取一次，本地变更约 3 秒"
                        "后推送，服务端有变更秒级唤醒对账；离线静默重试不打扰。"
-                       "关闭即行为与无此功能一致"), page);
+                       "关闭后行为与无此功能时一致"), page);
     m_syncEnabledSwitch = new ToggleSwitch(enableCard);
     { // 程序性置位不发信号：QSignalBlocker 挡掉构造期 toggled(true)，否则
       // 开页即误触「开启同步未登录」弹窗（QSignalBlocker 析构自动解封）
@@ -999,9 +1061,9 @@ QWidget *SettingsDialog::buildSyncPage()
     statusGroup->addCard(statusCard);
 
     lay->addWidget(makeHint(QStringLiteral(
-        "同步口径：ai 标记条目（agent 自管）不出桌面；提醒已弹标记是本机本地态"
+        "同步口径：ai 标记条目（agent 自管）不出桌面；提醒已弹标记是本机本地态，"
         "不参与同步。冲突按条目「新者胜」（有同步基线后），首次登录以服务端"
-        "为准收编本地。")));
+        "为准收编本地数据。")));
     lay->addStretch();
     return page;
 }
@@ -1064,28 +1126,10 @@ QWidget *SettingsDialog::buildCalendarPage()
 
     // ---- 外观（T-103）：配色方案 + 底板透明度，即时生效（落盘后经能力槽
     // 通知面板 reloadSettings 重绘） ----
+    // T-137：配色方向下拉已迁往「通用」外观组（全局生效），本组只留日历
+    // 专属的底板不透明度
     auto *appearanceGroup = new SettingCardGroup(QStringLiteral("外观"), page);
     lay->addWidget(appearanceGroup);
-
-    auto *themeCard = new SettingCard(QStringLiteral("配色方案"),
-                                      QStringLiteral("日历底色与文字配色，即时生效"), page);
-    m_calThemeCombo = new QComboBox(themeCard);
-    for (const QString &id : calendarThemeIds()) {
-        // 色卡小图标：取各主题底板色，下拉里一眼分辨
-        const CalendarThemeTokens tk = calendarThemeTokens(id);
-        QPixmap swatch(28, 28);
-        swatch.fill(tk.panelSolid);
-        QPainter swatchPainter(&swatch);
-        swatchPainter.setPen(QPen(QColor(255, 255, 255, 70), 2));
-        swatchPainter.drawRect(1, 1, 25, 25);
-        swatchPainter.end();
-        m_calThemeCombo->addItem(QIcon(swatch), calendarThemeTitle(id), id);
-    }
-    const qsizetype themeIdx = calendarThemeIds().indexOf(cal.appearanceTheme);
-    m_calThemeCombo->setCurrentIndex(themeIdx < 0 ? 0 : int(themeIdx));
-    m_calThemeCombo->setMinimumWidth(150);
-    themeCard->setTrailingWidget(m_calThemeCombo);
-    appearanceGroup->addCard(themeCard);
 
     auto *opacityCard = new SettingCard(
         QStringLiteral("底板不透明度"),
@@ -1243,7 +1287,7 @@ void SettingsDialog::updateAutoStartButton()
 // 布局类声明（ID 选择器）+ 控件基线（类型选择器，经通用 QSS 片段生成器）
 void SettingsDialog::applyTheme()
 {
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
     // 多参 .arg 单趟替换：占位符须从 %1 连续编号且与实参个数相等（Qt 按占位符
     // 名次取参，删占位符不同步删实参会让后面的配色整体错位，见 P-118）
     setStyleSheet(QStringLiteral(
@@ -1275,8 +1319,10 @@ void SettingsDialog::applyTheme()
                       "QWidget#settingCard:hover { background: %7; }"
                       "#settingCardTitle { color: %3; font-size: 14px; font-weight: 600;"
                       "  background: transparent; }"
-                      "#settingCardDesc { color: %8; font-size: 12px;"
-                      "  background: transparent; }")
+                      // T-137：描述小字退役（改 ⓘ 悬停提示），#settingCardDesc
+                      // 规则同步移除；QToolTip 全局随主题
+                      "QToolTip { background: %5; color: %3; border: 1px solid %6;"
+                      "  padding: 4px 8px; }")
                       .arg(t.bgBase, t.divider, t.textPrimary, t.bgSubtle,
                            t.bgCard, t.cardStroke, t.bgCardHover, t.textSecondary) +
                   QStringLiteral("QWidget#settingCardSeparator { background: %1; }"
@@ -1288,6 +1334,10 @@ void SettingsDialog::applyTheme()
                            t.textPrimary, t.ctrlHover) +
                   fluentInputQss(t) + fluentButtonQss(t) + fluentScrollBarQss(t));
     applyFluentWindowChrome(this, t.dark);
+    // T-137：SettingCard 的 ⓘ 信息图标色随主题重设（描述小字退役后的新载体）
+    const QColor infoColor{QColor(t.textSecondary)};
+    for (SettingCard *card : findChildren<SettingCard *>())
+        card->setInfoIconColor(infoColor);
 }
 
 } // namespace goodybox

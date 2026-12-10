@@ -1,6 +1,7 @@
 #include "CalendarRenderer.h"
 
 #include "CalendarPaintUtils.h" // 圆角矩形路径（S-03 模块内收敛）
+#include "ui/ThemeColors.h"    // systemSchemeDark（桌面玻璃明暗随系统）
 #include "ui/shared/DesktopSharedCanvas.h"
 #include "core/calendar/CalendarTheme.h" // T-103 外观主题 token（唯一取色口）
 #include "core/calendar/ChineseCalendar.h"
@@ -119,7 +120,9 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
     drawShadow(g, panel);
     // T-103 终案（用户裁决删毛玻璃）：纯透明度模式——底板色 × 用户透明度，
     // 透明区直接透出真实桌面壁纸（画布与屏幕 1:1 对位，文字/图标恒不透明）
-    const CalendarThemeTokens tok = calendarThemeTokens(settings.appearanceTheme);
+    // 2026-12-10 四方向制：方向 = settings.appearanceTheme，明暗随系统
+    const CalendarThemeTokens tok =
+        calendarThemeTokens(settings.appearanceTheme, uiColorSchemeDark());
     const QColor textMuted = [t = tok]() { QColor c = t.textSecondary; c.setAlpha(220); return c; }();
     const qreal opacity =
         std::clamp(settings.appearanceOpacity, 20, 100) / 100.0;
@@ -155,6 +158,10 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             const QImage &bg = !m_cellBgDark.isNull() ? m_cellBgDark : m_cellBg;
             if (!bg.isNull())
                 drawNinePatch(g, bg, cell, 12, 12, true);
+            // 周末列色染（2026-12-10 四方向落地新增语义；col 0=周一 … 5=周六
+            // 6=周日，中文日历惯例：周末与节日同用节日红族，列底低 alpha 色染）
+            if (col >= 5)
+                g->fillRect(cell, tok.weekendTint);
             if (!inMonth)
                 continue;
 
@@ -162,7 +169,7 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             const qreal dateTextW = fm.horizontalAdvance(QString::number(date.day()));
             const QPointF datePos(cell.left() + 8, cell.top() + 3);
             drawShadowText(g, QString::number(date.day()), dateFont,
-                           tok.textPrimary, datePos);
+                           col >= 5 ? tok.weekendDate : tok.textPrimary, datePos);
             qreal rowTextW = dateTextW; // 日期行已占宽（农历/记录标识顺次排布）
             if (!label.text.isEmpty()) {
                 QColor lc = tok.textSecondary;
@@ -233,11 +240,9 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
                             break;
                         }
                         const TodoVisualState st = todoVisualState(t, date, today, nowT);
-                        // T-103：等待态文字随主题（浅色主题白字不可读），
-                        // 完成/超时绿红语义色保持通用
-                        QColor c = (st == TodoVisualState::Waiting)
-                                       ? QColor(tok.todoWaiting)
-                                       : todoStateColor(st);
+                        // 三色语义随主题（CalendarPaintUtils 唯一口径；
+                        // 2026-12-10 四方向落地起完成/超时也随主题表）
+                        QColor c = todoStateColor(st, tok);
                         c.setAlpha(255);
                         drawShadowTextInRect(
                             g, txt, f, c, QRectF(cell.left() + 8, ey, wrapW, lines * lineH),
@@ -296,7 +301,9 @@ CalendarLayout CalendarRenderer::render(QPainter *g, DesktopSharedCanvas &canvas
             const QRectF col(layout.gridContent.left() + c * layout.cellWidth,
                              layout.weekHeader.top() + 3, layout.cellWidth,
                              layout.kWeekHeaderHeight);
-            drawShadowTextInRect(g, text, weekHeaderFont, tok.textWeekHeader, col,
+            // 周末表头同节日红族（与周末列日期字同语义）
+            drawShadowTextInRect(g, text, weekHeaderFont,
+                                 c >= 5 ? tok.weekendDate : tok.textWeekHeader, col,
                                  Qt::AlignHCenter | Qt::AlignTop);
         }
     }

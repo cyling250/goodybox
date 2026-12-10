@@ -86,7 +86,7 @@ TodoProposalDialog::TodoProposalDialog(const QString &dataRoot,
     setAttribute(Qt::WA_DeleteOnClose);
     setModal(false); // 非模态：用户可以先不处理（提案保留，稍后再裁决）
 
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
     QString sheet = QStringLiteral(
         "TodoProposalDialog { background: %1; }"
         "#todoProposalTitle { color: %2; font-size: 20px; font-weight: 600; }"

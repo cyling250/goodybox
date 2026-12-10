@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head><meta charset="utf-8"><title>GoodyBox 配色 · 黛夜鎏金</title><style>
+:root{
+ --pg:#FAF9F7; --ink:#1B1A18; --mut:#6E6A64; --rule:#E3E0DB; --chip-rule:#D8D4CE;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--pg);color:var(--ink);font-family:"Segoe UI","Microsoft YaHei",sans-serif;
+ font-size:14px;line-height:1.55;width:1280px}
+.wrap{padding:44px 56px 40px}
+.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--mut);text-transform:uppercase}
+h1{font-family:Georgia,"Times New Roman","STZhongsong","SimSun",serif;font-size:44px;
+ font-weight:600;letter-spacing:-0.015em;margin:6px 0 10px}
+.tagline{max-width:62ch;color:#3B3833}
+.note{max-width:62ch;color:var(--mut);margin-top:4px;font-size:13px}
+.tri{display:flex;gap:10px;margin:22px 0 4px}
+.tri .tb{flex:1;height:64px;border-radius:10px;position:relative}
+.tri .tb span{position:absolute;left:12px;bottom:8px;font-size:11px;letter-spacing:.05em;
+ opacity:.85;font-family:ui-monospace,Consolas,monospace}
+h2{font-family:Georgia,"Times New Roman","STZhongsong","SimSun",serif;font-size:22px;
+ letter-spacing:-0.01em;margin:36px 0 4px}
+h2 small{font-family:"Segoe UI","Microsoft YaHei",sans-serif;font-size:12px;color:var(--mut);
+ letter-spacing:.06em;margin-left:10px;font-weight:400}
+.sec-note{color:var(--mut);font-size:12.5px;margin-bottom:14px;max-width:96ch}
+.mode-block{margin:16px 0 24px}
+.mb-head{display:flex;align-items:baseline;gap:12px;margin-bottom:10px}
+.mb-tag{font-size:11px;letter-spacing:.14em;font-weight:600;border:1px solid var(--chip-rule);
+ padding:2px 9px;border-radius:999px}
+.mb-note{color:var(--mut);font-size:12px}
+.mock-row{display:flex;gap:14px;align-items:flex-start}
+.mock{border-radius:12px;flex-shrink:0}
+.cal{width:300px;padding:14px 14px 10px;background:var(--panel);color:var(--date);
+ box-shadow:0 1px 0 rgba(0,0,0,.05)}
+.cal-title{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.cal-month{font-family:Georgia,"STZhongsong","SimSun",serif;font-size:19px;letter-spacing:.02em}
+.cal-year{font-size:11px;color:var(--lunar);letter-spacing:.08em}
+.cal-head{display:grid;grid-template-columns:repeat(7,1fr);margin-bottom:2px}
+.ch{text-align:center;font-size:11px;color:var(--header)}
+.ch.wkhead{color:var(--festival)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--wl)}
+.cc{height:46px;text-align:center;padding-top:6px;border-bottom:1px solid var(--wl)}
+.cc b{font-size:13px;font-weight:560;display:block}
+.cc .lunar{font-size:9.5px;color:var(--lunar);display:block;margin-top:1px}
+.cc.wk{background:var(--wk)}
+.cc.fest b{color:var(--festival)}
+.cc.solar b{color:var(--solar)}
+.cc.solar .lunar{color:var(--solar)}
+.cc.off{opacity:.32}
+.cc.today{outline:1.5px solid var(--accent);outline-offset:-3px;border-radius:6px}
+.cc.today b{color:var(--accent)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 3px;vertical-align:middle}
+.dot.wait{background:var(--wait)}.dot.done{background:var(--done)}.dot.over{background:var(--over)}
+.cal-foot{margin-top:7px;font-size:10px;color:var(--lunar)}
+.cal-hint{float:right;letter-spacing:.06em}
+.box{width:236px;padding:12px;background:var(--panel);color:var(--fg);border:1px solid var(--gline)}
+.bx-head{font-size:13.5px;font-weight:600;margin-bottom:8px}
+.bx-sub{font-size:11px;color:var(--mut);font-weight:400;margin-left:4px}
+.bx-item{display:flex;justify-content:space-between;font-size:12px;padding:6px 8px;border-radius:7px;margin-bottom:2px}
+.bx-item.hover{background:var(--accent);color:var(--panel)}
+.bx-item.hover .bx-t{color:var(--panel);opacity:.75}
+.bx-t{font-size:10px;color:var(--mut)}
+.bx-item.dim{opacity:.45}
+.bx-dots{display:flex;gap:5px;justify-content:center;margin-top:8px}
+.bx-dots i{width:5px;height:5px;border-radius:50%;background:var(--mut);opacity:.4}
+.bx-dots i.on{background:var(--accent);opacity:1}
+.menu{width:225px;background:var(--win);border:1px solid var(--stroke);padding:5px;border-radius:10px;
+ box-shadow:0 6px 18px rgba(0,0,0,.10)}
+.mn-item{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;
+ color:var(--text);padding:7px 10px;border-radius:7px}
+.mn-item.hover{background:var(--hover);color:var(--accent)}
+.kbd{font-size:10px;color:var(--t2);letter-spacing:.03em}
+.mn-item.dim{color:var(--t2);opacity:.75}
+.mn-sep{height:1px;background:var(--gline);margin:4px 8px}
+.arr{font-size:10px;color:var(--t2)}
+.dlg{width:270px;background:var(--card);border:1px solid var(--stroke);padding:16px;border-radius:10px}
+.dl-title{font-size:15px;font-weight:600;color:var(--text)}
+.dl-desc{font-size:12px;color:var(--t2);margin:4px 0 12px}
+.dl-input{border:1px solid var(--stroke);border-radius:7px;padding:7px 10px;font-size:12.5px;
+ color:var(--text);margin-bottom:8px;background:var(--win)}
+.dl-input.pw{letter-spacing:.2em;color:var(--t2)}
+.dl-row{display:flex;gap:8px;margin-top:2px}
+.dl-row button{flex:1;border:none;border-radius:7px;padding:8px 0;font-size:13px;cursor:default;
+ font-family:inherit}
+.dl-row .pri{background:var(--accent);color:var(--btnfg)}
+.dl-row .sec{background:transparent;border:1px solid var(--stroke);color:var(--text)}
+.dl-foot{margin-top:10px;font-size:11px;color:var(--err)}
+.sw-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.sw{width:106px}
+.sw-label{display:block;font-size:10.5px;color:var(--mut);letter-spacing:.03em;margin-bottom:4px;
+ white-space:nowrap}
+.sw-chip{display:block;height:34px;border-radius:7px;border:1px solid var(--chip-rule)}
+.sw-hex{display:block;font-size:10px;font-family:ui-monospace,Consolas,monospace;color:#55524D;
+ margin-top:3px}
+h3{font-family:Georgia,"STZhongsong","SimSun",serif;font-size:17px;margin:30px 0 8px}
+.land{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px;font-size:13px;color:#3B3833;max-width:120ch}
+.land b{font-weight:600}
+footer{margin-top:32px;border-top:1px solid var(--rule);padding-top:14px;color:var(--mut);font-size:12px}
+</style></head>
+<body><div class="wrap">
+<div class="eyebrow">GoodyBox Desktop · Palette C · INDIGO NIGHT & GOLD</div>
+<h1>黛夜鎏金</h1>
+<p class="tagline">黛蓝夜空，鎏金点睛——现网「当前周金条」的直系进化，金作主强调。</p>
+<p class="note">沉稳、夜巡、微微华贵；深色模式是主力（金 on 黛夜极出效果），浅色退为黛蓝冷静版。</p>
+<div class="tri">
+ <div class="tb" style="background:#F1F3F6"><span style="color:#1A2230">#F1F3F6</span></div>
+ <div class="tb" style="background:#2B5378"><span style="color:#FFFFFF">#2B5378</span></div>
+ <div class="tb" style="background:#0F141C"><span style="color:#E7ECF4">#0F141C</span></div>
+ <div class="tb" style="background:#D9B45C"><span style="color:#1C1A17">#D9B45C</span></div>
+</div>
+<h2>桌面层<small>CALENDAR &amp; BOX · 贴壁纸玻璃面板</small></h2>
+<p class="sec-note">日历与收纳盒直接贴在壁纸上：底板自带透明度（默认 90–96%），文字带 1px 投影保可读；周末列与「今日盖印」为本次新增语义。格内农历为示意样张，非真实历表。</p>
+<div class="mode-block" data-mode="light"><div class="mb-head"><span class="mb-tag">LIGHT</span><span class="mb-note">浅色主按钮=白字 on accent · 玻璃面板=底板色 α90–96% · 圆角 12 · 文字 1px 投影</span></div><div class="mock-row"><div class="mock cal" style="--panel:#F1F3F6;--date:#1A2230;--lunar:#64707F;--header:#3B485A;--accent:#2B5378;--festival:#A84A3C;--solar:#3D6B80;--wait:#232C3A;--done:#327A6C;--over:#A84A3C;--wl:rgba(0,0,0,.08);--wk:rgba(0,0,0,.045)"><div class="cal-title"><span class="cal-month">十二月</span><span class="cal-year">2026</span></div><div class="cal-head"><span class="ch">一</span><span class="ch">二</span><span class="ch">三</span><span class="ch">四</span><span class="ch">五</span><span class="ch wkhead">六</span><span class="ch wkhead">日</span></div><div class="cal-grid"><div class="cc off"></div><div class="cc"><b>1</b></div><div class="cc"><b>2</b></div><div class="cc"><b>3</b><span class="lunar">初五</span></div><div class="cc"><b>4</b></div><div class="wk fest"><b>5</b><i class="dot over"></i></div><div class="wk fest"><b>6</b></div><div class="cc"><b>7</b></div><div class="cc"><b>8</b><span class="lunar">初十</span><i class="dot done"></i></div><div class="cc"><b>9</b></div><div class="today"><b>10</b><span class="lunar">十二</span></div><div class="cc"><b>11</b><span class="lunar">十三</span><i class="dot wait"></i></div><div class="wk fest"><b>12</b></div><div class="wk fest"><b>13</b></div><div class="cc"><b>14</b><span class="lunar">十六</span></div><div class="cc"><b>15</b></div><div class="cc"><b>16</b></div><div class="cc"><b>17</b><span class="lunar">十九</span></div><div class="cc"><b>18</b></div><div class="wk fest"><b>19</b></div><div class="wk fest"><b>20</b></div><div class="cc"><b>21</b><span class="lunar">廿三</span></div><div class="solar"><b>22</b><span class="lunar">冬至</span></div><div class="cc"><b>23</b></div><div class="cc"><b>24</b><i class="dot wait"></i></div><div class="fest"><b>25</b><span class="lunar">圣诞</span></div><div class="wk fest"><b>26</b></div><div class="wk fest"><b>27</b></div><div class="cc"><b>28</b><span class="lunar">二十</span></div><div class="cc"><b>29</b></div><div class="cc"><b>30</b></div><div class="cc"><b>31</b><span class="lunar">廿三</span></div><div class="cc off"></div><div class="cc off"></div><div class="cc off"></div></div><div class="cal-foot"><i class="dot over"></i>超时<i class="dot done"></i>完成<i class="dot wait"></i>进行中<span class="cal-hint">今日盖印</span></div></div><div class="mock box" style="--panel:#F1F3F6;--fg:#1A2230;--mut:#64707F;--accent:#2B5378;--gline:rgba(0,0,0,.08)"><div class="bx-head">收纳盒 <span class="bx-sub">12 月 · 14 件</span></div><div class="bx-item">需求单-云同步.md<span class="bx-t">12-09</span></div><div class="bx-item hover">色卡-四方向.html<span class="bx-t">12-10</span></div><div class="bx-item">T-135 服务端优化.pdf<span class="bx-t">12-08</span></div><div class="bx-item dim">wallpaper-旧图.jpg<span class="bx-t">11-30</span></div><div class="bx-item">会议纪要-周四.docx<span class="bx-t">12-05</span></div><div class="bx-dots"><i class="on"></i><i></i><i></i></div></div></div><div class="sw-row"><div class="sw"><span class="sw-label">底板 panel</span><span class="sw-chip" style="background:#F1F3F6"></span><span class="sw-hex">#F1F3F6</span></div><div class="sw"><span class="sw-label">日期 date</span><span class="sw-chip" style="background:#1A2230"></span><span class="sw-hex">#1A2230</span></div><div class="sw"><span class="sw-label">农历/次级 muted</span><span class="sw-chip" style="background:#64707F"></span><span class="sw-hex">#64707F</span></div><div class="sw"><span class="sw-label">表头 header</span><span class="sw-chip" style="background:#3B485A"></span><span class="sw-hex">#3B485A</span></div><div class="sw"><span class="sw-label">强调 accent</span><span class="sw-chip" style="background:#2B5378"></span><span class="sw-hex">#2B5378</span></div><div class="sw"><span class="sw-label">节日/周末 festival</span><span class="sw-chip" style="background:#A84A3C"></span><span class="sw-hex">#A84A3C</span></div><div class="sw"><span class="sw-label">节气 solar</span><span class="sw-chip" style="background:#3D6B80"></span><span class="sw-hex">#3D6B80</span></div><div class="sw"><span class="sw-label">待办·等待</span><span class="sw-chip" style="background:#232C3A"></span><span class="sw-hex">#232C3A</span></div><div class="sw"><span class="sw-label">待办·完成</span><span class="sw-chip" style="background:#327A6C"></span><span class="sw-hex">#327A6C</span></div><div class="sw"><span class="sw-label">待办·超时</span><span class="sw-chip" style="background:#A84A3C"></span><span class="sw-hex">#A84A3C</span></div></div></div>
+<div class="mode-block" data-mode="dark"><div class="mb-head"><span class="mb-tag">DARK</span><span class="mb-note">深色主按钮=墨字 on accent · 玻璃面板=底板色 α90–96% · 圆角 12 · 文字 1px 投影</span></div><div class="mock-row"><div class="mock cal" style="--panel:#0F141C;--date:#E7ECF4;--lunar:#8894A6;--header:#B6C2D4;--accent:#D9B45C;--festival:#D97A62;--solar:#6FA3B5;--wait:#DCE3EC;--done:#63B8A5;--over:#E08268;--wl:rgba(255,255,255,.09);--wk:rgba(255,255,255,.055)"><div class="cal-title"><span class="cal-month">十二月</span><span class="cal-year">2026</span></div><div class="cal-head"><span class="ch">一</span><span class="ch">二</span><span class="ch">三</span><span class="ch">四</span><span class="ch">五</span><span class="ch wkhead">六</span><span class="ch wkhead">日</span></div><div class="cal-grid"><div class="cc off"></div><div class="cc"><b>1</b></div><div class="cc"><b>2</b></div><div class="cc"><b>3</b><span class="lunar">初五</span></div><div class="cc"><b>4</b></div><div class="wk fest"><b>5</b><i class="dot over"></i></div><div class="wk fest"><b>6</b></div><div class="cc"><b>7</b></div><div class="cc"><b>8</b><span class="lunar">初十</span><i class="dot done"></i></div><div class="cc"><b>9</b></div><div class="today"><b>10</b><span class="lunar">十二</span></div><div class="cc"><b>11</b><span class="lunar">十三</span><i class="dot wait"></i></div><div class="wk fest"><b>12</b></div><div class="wk fest"><b>13</b></div><div class="cc"><b>14</b><span class="lunar">十六</span></div><div class="cc"><b>15</b></div><div class="cc"><b>16</b></div><div class="cc"><b>17</b><span class="lunar">十九</span></div><div class="cc"><b>18</b></div><div class="wk fest"><b>19</b></div><div class="wk fest"><b>20</b></div><div class="cc"><b>21</b><span class="lunar">廿三</span></div><div class="solar"><b>22</b><span class="lunar">冬至</span></div><div class="cc"><b>23</b></div><div class="cc"><b>24</b><i class="dot wait"></i></div><div class="fest"><b>25</b><span class="lunar">圣诞</span></div><div class="wk fest"><b>26</b></div><div class="wk fest"><b>27</b></div><div class="cc"><b>28</b><span class="lunar">二十</span></div><div class="cc"><b>29</b></div><div class="cc"><b>30</b></div><div class="cc"><b>31</b><span class="lunar">廿三</span></div><div class="cc off"></div><div class="cc off"></div><div class="cc off"></div></div><div class="cal-foot"><i class="dot over"></i>超时<i class="dot done"></i>完成<i class="dot wait"></i>进行中<span class="cal-hint">今日盖印</span></div></div><div class="mock box" style="--panel:#0F141C;--fg:#E7ECF4;--mut:#8894A6;--accent:#D9B45C;--gline:rgba(255,255,255,.09)"><div class="bx-head">收纳盒 <span class="bx-sub">12 月 · 14 件</span></div><div class="bx-item">需求单-云同步.md<span class="bx-t">12-09</span></div><div class="bx-item hover">色卡-四方向.html<span class="bx-t">12-10</span></div><div class="bx-item">T-135 服务端优化.pdf<span class="bx-t">12-08</span></div><div class="bx-item dim">wallpaper-旧图.jpg<span class="bx-t">11-30</span></div><div class="bx-item">会议纪要-周四.docx<span class="bx-t">12-05</span></div><div class="bx-dots"><i class="on"></i><i></i><i></i></div></div></div><div class="sw-row"><div class="sw"><span class="sw-label">底板 panel</span><span class="sw-chip" style="background:#0F141C"></span><span class="sw-hex">#0F141C</span></div><div class="sw"><span class="sw-label">日期 date</span><span class="sw-chip" style="background:#E7ECF4"></span><span class="sw-hex">#E7ECF4</span></div><div class="sw"><span class="sw-label">农历/次级 muted</span><span class="sw-chip" style="background:#8894A6"></span><span class="sw-hex">#8894A6</span></div><div class="sw"><span class="sw-label">表头 header</span><span class="sw-chip" style="background:#B6C2D4"></span><span class="sw-hex">#B6C2D4</span></div><div class="sw"><span class="sw-label">强调 accent</span><span class="sw-chip" style="background:#D9B45C"></span><span class="sw-hex">#D9B45C</span></div><div class="sw"><span class="sw-label">节日/周末 festival</span><span class="sw-chip" style="background:#D97A62"></span><span class="sw-hex">#D97A62</span></div><div class="sw"><span class="sw-label">节气 solar</span><span class="sw-chip" style="background:#6FA3B5"></span><span class="sw-hex">#6FA3B5</span></div><div class="sw"><span class="sw-label">待办·等待</span><span class="sw-chip" style="background:#DCE3EC"></span><span class="sw-hex">#DCE3EC</span></div><div class="sw"><span class="sw-label">待办·完成</span><span class="sw-chip" style="background:#63B8A5"></span><span class="sw-hex">#63B8A5</span></div><div class="sw"><span class="sw-label">待办·超时</span><span class="sw-chip" style="background:#E08268"></span><span class="sw-hex">#E08268</span></div></div></div>
+<h2>菜单层<small>MENU &amp; DIALOGS · 托盘菜单 / 右键菜单 / 全部对话框</small></h2>
+<p class="sec-note">实底卡片层（不透壁纸）。accent 纪律：一屏至多两处强调（一处选中态 + 一处主按钮）；hover 与 soft 态由 accent 派生（提亮一档 / α10% 底），不单独占色。</p>
+<div class="mode-block" data-mode="light"><div class="mb-head"><span class="mb-tag">LIGHT</span><span class="mb-note">浅色主按钮=白字 on accent · 玻璃面板=底板色 α90–96% · 圆角 12 · 文字 1px 投影</span></div><div class="mock-row"><div class="mock menu" style="--win:#EFF1F4;--stroke:#DFE3E8;--text:#1A2230;--t2:#5D6875;--accent:#2B5378;--hover:#E4E8ED;--gline:rgba(0,0,0,.08)"><div class="mn-item">截图贴图<span class="kbd">Alt+A</span></div><div class="mn-item hover">待办清单<span class="kbd">Alt+T</span></div><div class="mn-item">全盘秒搜<span class="kbd">Alt+S</span></div><div class="mn-sep"></div><div class="mn-item">收纳盒<span class="arr">▸</span></div><div class="mn-item dim">离线 OCR<span class="kbd">Alt+O</span></div><div class="mn-sep"></div><div class="mn-item">设置…</div><div class="mn-item quit">退出 GoodyBox</div></div><div class="mock dlg" style="--win:#EFF1F4;--card:#F9FAFB;--stroke:#DFE3E8;--text:#1A2230;--t2:#5D6875;--accent:#2B5378;--btnfg:#FFFFFF;--err:#A84A3C"><div class="dl-title">同步账号</div><div class="dl-desc">登录后待办将云同步，离线亦可编辑。</div><div class="dl-input">Xiaopenggu</div><div class="dl-input pw">••••••••••</div><div class="dl-row"><button class="pri">登 录</button><button class="sec">去注册</button></div><div class="dl-foot">登录已失效，请重新登录</div></div></div><div class="sw-row"><div class="sw"><span class="sw-label">窗底 window</span><span class="sw-chip" style="background:#EFF1F4"></span><span class="sw-hex">#EFF1F4</span></div><div class="sw"><span class="sw-label">卡片 card</span><span class="sw-chip" style="background:#F9FAFB"></span><span class="sw-hex">#F9FAFB</span></div><div class="sw"><span class="sw-label">描边 stroke</span><span class="sw-chip" style="background:#DFE3E8"></span><span class="sw-hex">#DFE3E8</span></div><div class="sw"><span class="sw-label">正文 text</span><span class="sw-chip" style="background:#1A2230"></span><span class="sw-hex">#1A2230</span></div><div class="sw"><span class="sw-label">次级 text2</span><span class="sw-chip" style="background:#5D6875"></span><span class="sw-hex">#5D6875</span></div><div class="sw"><span class="sw-label">强调 accent</span><span class="sw-chip" style="background:#2B5378"></span><span class="sw-hex">#2B5378</span></div><div class="sw"><span class="sw-label">悬停 hover</span><span class="sw-chip" style="background:#E4E8ED"></span><span class="sw-hex">#E4E8ED</span></div><div class="sw"><span class="sw-label">成功 success</span><span class="sw-chip" style="background:#327A6C"></span><span class="sw-hex">#327A6C</span></div><div class="sw"><span class="sw-label">警告 warning</span><span class="sw-chip" style="background:#8A6D24"></span><span class="sw-hex">#8A6D24</span></div><div class="sw"><span class="sw-label">错误 error</span><span class="sw-chip" style="background:#A84A3C"></span><span class="sw-hex">#A84A3C</span></div></div></div>
+<div class="mode-block" data-mode="dark"><div class="mb-head"><span class="mb-tag">DARK</span><span class="mb-note">深色主按钮=墨字 on accent · 玻璃面板=底板色 α90–96% · 圆角 12 · 文字 1px 投影</span></div><div class="mock-row"><div class="mock menu" style="--win:#141A24;--stroke:#2C3646;--text:#E7ECF4;--t2:#97A3B4;--accent:#D9B45C;--hover:#232D3B;--gline:rgba(255,255,255,.09)"><div class="mn-item">截图贴图<span class="kbd">Alt+A</span></div><div class="mn-item hover">待办清单<span class="kbd">Alt+T</span></div><div class="mn-item">全盘秒搜<span class="kbd">Alt+S</span></div><div class="mn-sep"></div><div class="mn-item">收纳盒<span class="arr">▸</span></div><div class="mn-item dim">离线 OCR<span class="kbd">Alt+O</span></div><div class="mn-sep"></div><div class="mn-item">设置…</div><div class="mn-item quit">退出 GoodyBox</div></div><div class="mock dlg" style="--win:#141A24;--card:#1C2430;--stroke:#2C3646;--text:#E7ECF4;--t2:#97A3B4;--accent:#D9B45C;--btnfg:#1C1A17;--err:#E08268"><div class="dl-title">同步账号</div><div class="dl-desc">登录后待办将云同步，离线亦可编辑。</div><div class="dl-input">Xiaopenggu</div><div class="dl-input pw">••••••••••</div><div class="dl-row"><button class="pri">登 录</button><button class="sec">去注册</button></div><div class="dl-foot">登录已失效，请重新登录</div></div></div><div class="sw-row"><div class="sw"><span class="sw-label">窗底 window</span><span class="sw-chip" style="background:#141A24"></span><span class="sw-hex">#141A24</span></div><div class="sw"><span class="sw-label">卡片 card</span><span class="sw-chip" style="background:#1C2430"></span><span class="sw-hex">#1C2430</span></div><div class="sw"><span class="sw-label">描边 stroke</span><span class="sw-chip" style="background:#2C3646"></span><span class="sw-hex">#2C3646</span></div><div class="sw"><span class="sw-label">正文 text</span><span class="sw-chip" style="background:#E7ECF4"></span><span class="sw-hex">#E7ECF4</span></div><div class="sw"><span class="sw-label">次级 text2</span><span class="sw-chip" style="background:#97A3B4"></span><span class="sw-hex">#97A3B4</span></div><div class="sw"><span class="sw-label">强调 accent</span><span class="sw-chip" style="background:#D9B45C"></span><span class="sw-hex">#D9B45C</span></div><div class="sw"><span class="sw-label">悬停 hover</span><span class="sw-chip" style="background:#232D3B"></span><span class="sw-hex">#232D3B</span></div><div class="sw"><span class="sw-label">成功 success</span><span class="sw-chip" style="background:#63B8A5"></span><span class="sw-hex">#63B8A5</span></div><div class="sw"><span class="sw-label">警告 warning</span><span class="sw-chip" style="background:#D9B45C"></span><span class="sw-hex">#D9B45C</span></div><div class="sw"><span class="sw-label">错误 error</span><span class="sw-chip" style="background:#E08268"></span><span class="sw-hex">#E08268</span></div></div></div>
+<h3>落地口径</h3>
+<div class="land">
+<span><b>CalendarTheme</b> 新增本主题表：底板/日期/农历/表头/节日/节气/链接/网格线 + 周末列新增 token</span>
+<span><b>todoStateColor</b> 三态对齐本表（等待/完成/超时）</span>
+<span><b>FluentTheme</b> 明暗双套全表替换：accent 及 hover/pressed/soft、语义三色；圆角与间距沿用现有刻度</span>
+<span><b>BoxRenderer</b> 豁免色改读主题表；托盘菜单接 QSS（现状系统原生样式，是全应用唯一死角）</span>
+<span><b>今日高亮</b> 九宫格贴图保留或改 accent 描边环，二选一落地时定</span>
+<span><b>对比度</b> 全部文字对已过 WCAG AA（正文 4.5:1 / 组件 3:1），验证脚本随卡片归档</span>
+</div>
+<footer>GoodyBox 桌面端配色提案 · 方向 C「黛夜鎏金」 · INDIGO NIGHT & GOLD · 浅/深双模式 · 2026-12-10</footer>
+</div></body></html>

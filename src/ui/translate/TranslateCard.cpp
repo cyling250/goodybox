@@ -233,7 +233,7 @@ TranslateCard::TranslateCard(QWidget *parent)
 void TranslateCard::applyTheme()
 {
     // 2026-11-19 改版 M3：ThemeColors → Fluent token（值替换，双通道纪律不变）
-    const FluentTokens c = fluentTheme(systemSchemeDark());
+    const FluentTokens c = fluentTheme(uiColorSchemeDark());
     // 注意：文本框（QTextEdit）的颜色不走本样式表——故障机（Win10）实测
     // 父级样式表的 QTextEdit color 不生效而控件内联样式生效，见下方 m_editSheet
     setStyleSheet(QString(
@@ -354,7 +354,7 @@ void TranslateCard::showError(const QString &errorMsg)
 {
     m_busyBar->setVisible(false); // 失败/超时回包：撤等待占位条
     m_translateText->setPlainText(errorMsg);
-    const FluentTokens c = fluentTheme(systemSchemeDark());
+    const FluentTokens c = fluentTheme(uiColorSchemeDark());
     m_translateText->setStyleSheet(fluentTextEditSheet(QColor(c.errText), QColor(c.errBg),
                                                        QColor(c.cardStroke), QColor()));
     m_translateBtn->setEnabled(true);
@@ -433,7 +433,7 @@ void TranslateCard::translateNow()
     m_translateBtn->setText(QStringLiteral("翻译中…"));
     // 盲等待占位：等待期结果区不再是纯空白——置灰"正在翻译…"（textTertiary）
     // + 底部不定进度条；回包/失败/超时在 setTranslateResult/showError 撤下
-    const FluentTokens c = fluentTheme(systemSchemeDark());
+    const FluentTokens c = fluentTheme(uiColorSchemeDark());
     m_translateText->setStyleSheet(fluentTextEditSheet(QColor(c.textTertiary),
                                                        QColor(c.ctrlBg),
                                                        QColor(c.cardStroke), QColor()));

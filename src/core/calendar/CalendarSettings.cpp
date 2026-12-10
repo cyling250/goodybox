@@ -68,7 +68,9 @@ void CalendarSettings::fromJson(const QJsonObject &o)
     showGuide = o.value("ShowGuide").toBool(true);
     showNextMonthPill = o.value("ShowNextMonthPill").toBool(true);
     remindLeadMinutes = o.value("RemindLeadMinutes").toInt(15);
-    appearanceTheme = o.value("AppearanceTheme").toString(QStringLiteral("ink"));
+    // 2026-12-10 四方向制：旧档缺键 → 默认 paper；旧 id（ink/cloud/sand）由
+    // CalendarThemeTokens 回退 paper，无需迁移改写
+    appearanceTheme = o.value("AppearanceTheme").toString(QStringLiteral("paper"));
     // 20–100 钳制（旧档缺键 → 默认 100，观感与历史版本一致）
     appearanceOpacity =
         std::clamp(o.value("AppearanceOpacity").toInt(100), 20, 100);

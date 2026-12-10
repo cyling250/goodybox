@@ -151,7 +151,7 @@ RapidOcrService::RapidOcrService(QObject *parent)
             return;
         if (m_process)
             m_process->kill(); // 触发 CrashExit finished，收尾路径不会重复报错
-        fail(QStringLiteral("OCR 引擎无响应已终止（20 秒超时），请重试"));
+        fail(QStringLiteral("OCR 引擎无响应，已终止本次识别（20 秒超时），请重试"));
     });
 
     // 空闲自动回收：识别完成即开表（finishRequest），新请求即停（recognizeBoxes）。

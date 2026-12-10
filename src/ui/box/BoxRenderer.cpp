@@ -1,5 +1,8 @@
 #include "BoxRenderer.h"
 
+#include "core/calendar/CalendarTheme.h" // 2026-12-10 四方向：色相来源=方向主题
+#include "ui/theming/FluentTheme.h"     // fluentPaletteDirection（方向缓存口）
+
 #include <QFontMetrics>
 #include <QLinearGradient>
 #include <QPainter>
@@ -90,12 +93,13 @@ void BoxRenderer::drawShadowText(QPainter *g, const QString &text, const QFont &
     g->drawText(QPointF(pos.x(), pos.y()), text);
 }
 
-// 头部按钮矢量图标：‹/› 翻页箭头或 ✛ 十字箭头；enabled=false 降透明度（灰）表示不可翻页。
-// 灰白 alpha 两档是贴桌玻璃家族的 enabled/disabled 语义（FluentTheme.h 纪律注
-// 已定案豁免，此处注释声明）
-void BoxRenderer::drawHeaderIcon(QPainter *g, BoxHeaderKind kind, const QRect &r, bool enabled)
+// 头部按钮矢量图标：‹/› 翻页箭头或 ✛ 十字箭头；enabled=false 降透明度表示不可翻页。
+// 明暗两档 alpha 是贴桌玻璃家族的 enabled/disabled 语义（alpha 配方沿用豁免
+// 口径）；色相来源 = 方向主题表（2026-12-10 四方向落地，正文/标题同源）
+void BoxRenderer::drawHeaderIcon(QPainter *g, BoxHeaderKind kind, const QRect &r, bool enabled,
+                                 const QColor &enabledColor, const QColor &disabledColor)
 {
-    const QColor c = enabled ? QColor(226, 226, 226, 220) : QColor(160, 160, 160, 70);
+    const QColor c = enabled ? enabledColor : disabledColor;
     QPen pen(c, 2);
     pen.setCapStyle(Qt::RoundCap);
     pen.setJoinStyle(Qt::RoundJoin);
@@ -151,7 +155,11 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
         return layout;
     }
 
-    // 投影 + 玻璃面板（与日历同一配方：壁纸模糊底 + 深色玻璃 + 顶部渐变）
+    // 投影 + 玻璃面板（与日历同一配方：壁纸模糊底 + 深色玻璃 + 顶部渐变）。
+    // 色相来源 = 方向主题表深色套（本面板恒暗玻璃家族；alpha 配方沿用豁免
+    // 口径不变，2026-12-10 四方向落地起 RGB 换主题表）
+    const CalendarThemeTokens tok =
+        calendarThemeTokens(fluentPaletteDirection(), true);
     drawShadow(g, layout.panel);
     const QPainterPath panelPath = roundedPath(QRectF(layout.panel), 8);
     g->save();
@@ -161,8 +169,12 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
     if (!bg.isNull())
         g->drawImage(0, 0, bg);
     // 深色玻璃底 alpha 语义：贴桌玻璃家族核心配方色，与日历渲染器同一配方
-    //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
-    g->fillRect(layout.panel, QColor(6, 6, 14, 190));
+    //（alpha 沿用豁免口径；RGB = 方向主题底板色）
+    {
+        QColor glass = tok.panelTint;
+        glass.setAlpha(190);
+        g->fillRect(layout.panel, glass);
+    }
     QLinearGradient grad(layout.panel.left(), layout.panel.top(), layout.panel.left(),
                          layout.panel.top() + std::min(180, layout.panel.height()));
     // 顶部渐隐高光黑 alpha：贴桌玻璃家族语义（豁免同上，注释声明）
@@ -180,14 +192,15 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
     //（10+57+标签）一致
     const int iconSize = qRound(38.0 * m_dpr);
 
-    // 标题（盒名，单行省略）。近白实色为贴桌玻璃家族标题语义
-    //（深玻璃底上的固定可读层次，不随系统明暗——FluentTheme.h 纪律注
-    // 已定案豁免，此处注释声明）
+    // 标题（盒名，单行省略）。正文实色取方向主题表 textPrimary（深玻璃底上
+    // 的可读层次，恒暗套；alpha 配方沿用豁免口径）
     {
         const QFontMetrics &tfm = fontMetricsFor(titleFont);
         const QString title = tfm.elidedText(
             def.name, Qt::ElideRight, layout.titleRect.width());
-        drawShadowText(g, title, titleFont, QColor(250, 250, 250, 255),
+        QColor titleColor = tok.textPrimary;
+        titleColor.setAlpha(255);
+        drawShadowText(g, title, titleFont, titleColor,
                        QPointF(layout.titleRect.left(),
                                layout.titleRect.top()
                                    + (layout.titleRect.height() - tfm.height()) / 2.0));
@@ -209,7 +222,11 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
             const bool enabled = i == int(BoxHeaderKind::Prev) ? canPrev
                                : i == int(BoxHeaderKind::Next) ? canNext
                                                                : true;
-            drawHeaderIcon(g, BoxHeaderKind(i), r, enabled);
+            QColor iconEnabled = tok.textPrimary;
+            iconEnabled.setAlpha(220);
+            QColor iconDisabled = tok.textSecondary;
+            iconDisabled.setAlpha(70);
+            drawHeaderIcon(g, BoxHeaderKind(i), r, enabled, iconEnabled, iconDisabled);
         }
     }
 
@@ -225,11 +242,13 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
         const bool isSelected = idx == selected;
         if (hovered || isSelected) {
             const QRect bg = cell.adjusted(3, 3, -3, -3);
-            // 选中底色比悬停深一档；同格同时选中+悬停时取选中色。
-            // 白 alpha 两档为贴桌玻璃家族 hover/selected 语义（FluentTheme.h
-            // 纪律注已定案豁免，此处注释声明）
-            g->fillPath(roundedPath(QRectF(bg), 6),
-                        QColor(255, 255, 255, isSelected ? 58 : 34));
+            // 悬停/选中底 = 方向 accent（色卡 mock 口径：悬停条目亮 accent 底）；
+            // 选中比悬停深一档，同格同时选中+悬停取选中。alpha 沿用玻璃家族
+            // 半透配方（原白 alpha 两档的 accent 化替换）；accentBar 取 RGB
+            // 后重设 alpha（其自带 235 是周数条语义，格底用悬停/选中两档）
+            QColor fill = tok.accentBar;
+            fill.setAlpha(isSelected ? 190 : 140);
+            g->fillPath(roundedPath(QRectF(bg), 6), fill);
         }
         // 图标（缓存未命中画首字符占位块，后台提取完成后面板会再渲染）
         const BoxItem &e = items.at(idx);
@@ -240,35 +259,44 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
             g->drawImage(iconRect, icon);
         } else {
             const QRect ph = iconRect.adjusted(4, 4, -4, -4);
-            // 占位块白 alpha 底 + 近白首字：贴桌玻璃家族占位语义
-            //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
+            // 占位块白 alpha 底（玻璃家族配方豁免不变）+ 主题色首字
             g->fillPath(roundedPath(QRectF(ph), 6), QColor(255, 255, 255, 22));
-            g->setPen(QColor(235, 235, 235, 200));
+            QColor phColor = tok.textPrimary;
+            phColor.setAlpha(200);
+            g->setPen(phColor);
             g->setFont(labelFont);
             const QString initial = e.name.left(1).toUpper();
             g->drawText(QRectF(ph), Qt::AlignCenter, initial);
         }
         // 标签（单行省略，阴影字）。基线 = 图标底 + 间距 + ascent（T-061：旧式
         // “iconSize+14” 漏了图标顶偏移与 ascent，文字顶叠进图标底缘）；
-        // 极端 DPI 兜底：文字底（含 descent）不许压出格子
+        // 极端 DPI 兜底：文字底（含 descent）不许压出格子。
+        // 色相来源 = 方向主题表；悬停/选中格压 accent 底时文字翻底板深色
+        //（色卡 mock 口径：accent 实底上用面板深字保对比）
         const QFontMetrics &lfm = fontMetricsFor(labelFont);
         const QString label = lfm.elidedText(e.name, Qt::ElideRight, cell.width() - 10);
         const qreal lw = lfm.horizontalAdvance(label);
         const qreal baseline =
             std::min(qreal(iconRect.bottom() + 1 + qRound(7.0 * m_dpr) + lfm.ascent()),
                      qreal(cell.bottom()) - lfm.descent() - 2.0);
-        // 近白标签实色：贴桌玻璃家族正文语义（比标题 250 低一档的既定层次；
-        // FluentTheme.h 纪律注已定案豁免，此处注释声明）
-        drawShadowText(g, label, labelFont, QColor(235, 235, 235, 255),
+        QColor labelColor;
+        if (hovered || isSelected) {
+            labelColor = tok.panelSolid;
+        } else {
+            labelColor = tok.textPrimary;
+            labelColor.setAlpha(225);
+        }
+        drawShadowText(g, label, labelFont, labelColor,
                        QPointF(cell.left() + (cell.width() - lw) / 2.0, baseline));
     }
 
-    // 空盒提示。灰白 alpha 提示字：贴桌玻璃家族次级文本语义
-    //（FluentTheme.h 纪律注已定案豁免，此处注释声明）
+    // 空盒提示。次级文本取方向主题表 textSecondary（alpha 配方沿用豁免口径）
     if (items.isEmpty()) {
         QFont hintFont = font(8.6f * scale);
         g->setFont(hintFont);
-        g->setPen(QColor(200, 200, 200, 190));
+        QColor hintColor = tok.textSecondary;
+        hintColor.setAlpha(190);
+        g->setPen(hintColor);
         const int hintY = layout.headerBar.bottom() + 1
                           + (layout.rows * BoxLayout::kCellH) / 2;
         g->drawText(QRectF(layout.panel.left(), hintY - 20, layout.panel.width(), 40),
@@ -279,13 +307,18 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
                     QStringLiteral("把文件放进绑定的文件夹\n（设置 → 收纳盒管理 → 打开文件夹）"));
     }
 
-    // 页指示：≤9 页画圆点，否则「n/m」文本。白 alpha 两档（当前页实/他页淡）
-    // 为贴桌玻璃家族页指示语义（FluentTheme.h 纪律注已定案豁免，此处注释声明）
+    // 页指示：≤9 页画圆点，否则「n/m」文本。当前页 = 方向 accent，他页 =
+    // 主题正文淡档（原白 alpha 两档页指示语义的方向化替换，alpha 配方不变）
     if (layout.pageCount > 1) {
         if (!layout.dots.isEmpty()) {
             for (int i = 0; i < layout.dots.size(); ++i) {
-                QColor c = i == layout.page ? QColor(240, 240, 240, 235)
-                                            : QColor(240, 240, 240, 70);
+                QColor c;
+                if (i == layout.page) {
+                    c = tok.accentBar;
+                } else {
+                    c = tok.textPrimary;
+                    c.setAlpha(70);
+                }
                 g->fillPath(roundedPath(QRectF(layout.dots.at(i)), 4), c);
             }
         } else {
@@ -293,7 +326,9 @@ BoxLayout BoxRenderer::render(QPainter *g, const BoxDef &def, const BoxLayout &l
             const QString text =
                 QStringLiteral("%1/%2").arg(layout.page + 1).arg(layout.pageCount);
             g->setFont(pageFont);
-            g->setPen(QColor(235, 235, 235, 160));
+            QColor pageColor = tok.textPrimary;
+            pageColor.setAlpha(160);
+            g->setPen(pageColor);
             g->drawText(QRectF(layout.panel.left(), layout.panel.bottom() + 1
                                                      - BoxLayout::kDotsHeight,
                                layout.panel.width(), BoxLayout::kDotsHeight),

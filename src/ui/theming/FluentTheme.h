@@ -9,11 +9,16 @@ class QWidget;
 namespace goodybox {
 
 // ============================================================
-// Fluent 主题 token 体系（2026-11-19 UI 现代化改版 M0 底座）。
+// Fluent 主题 token 体系（2026-11-19 UI 现代化改版 M0 底座；
+// 2026-12-10 起四方向主题制：中性色族整体随方向着色，明暗仍随系统）。
 //
 // 设计基准：Windows 11 Fluent Design 官方规范（圆角 8/4px、4px 间距网格、
-// Segoe UI Variable 字体刻度、明暗双套色板），主色保留品牌蓝 #2B6FF2。
-// 数值速查见 docs/design/20261119-ui-fluent-restyle-proposal.md 第三节。
+// Segoe UI Variable 字体刻度、明暗双套色板）+ 四方向配色
+//（paper 宣纸墨朱 / pine 松烟青瓷 / gilt 黛夜鎏金 / dusk 暮山紫，色值真源
+// = 原型/色卡/ 与 requirements/20261210-palette-four-directions.md）。
+// 方向真源 = CalendarSettings.appearanceTheme（设置页「配色方案」下拉，
+// 与日历桌面层同键）；本层持缓存副本，设置保存时经
+// setFluentPaletteDirection 同步，启动首用从设置加载。
 //
 // 与 ThemeColors 的关系：ThemeColors 是 2026-09 起翻译类浮窗的旧配色表
 // （"文字一律纯黑/纯白"约定），继续服务于既有浮窗；本表是全局新基准，
@@ -90,12 +95,12 @@ struct FluentTokens
     const char *ctrlHover = nullptr;
     const char *ctrlPressed = nullptr;
 
-    // 主色（品牌蓝；深色主题整体提亮一档保证对比）
+    // 主色（随方向；深色模式取方向亮档 + 墨字实底，浅色取方向深档 + 白字）
     const char *accent = nullptr;
     const char *accentHover = nullptr;
     const char *accentPressed = nullptr;
     const char *accentSoft = nullptr; // #AARRGGBB 低透明主色（导航选中底/选区底）
-    const char *onAccent = nullptr;   // accent 实底上的文字
+    const char *onAccent = nullptr;   // accent 实底上的文字（浅=白 / 深=墨）
 
     // 琥珀强调色（暖强调语义，深浅同值）：供常暗浮层的徽章/警示类暖强调
     // 使用；取值沿用 ManualCommandCard 管家徽章既有琥珀，深玻璃底对比达标
@@ -112,6 +117,14 @@ struct FluentTokens
 };
 
 FluentTokens fluentTheme(bool dark);
+
+// ---- 方向主题（四方向 × 明暗） ----
+// 方向 id 真源 = CalendarSettings.appearanceTheme；此处持缓存副本。
+// 启动后首次取 token 时自动从设置加载；设置页保存时调用 setter 同步
+void setFluentPaletteDirection(const QString &id);
+// 当前生效方向 id（归一化后的 paper/pine/gilt/dusk 之一）；BoxRenderer 等
+// 拿不到设置对象的日历家族消费口用此取方向
+QString fluentPaletteDirection();
 
 // ---- 通用控件 QSS 片段（类型选择器；拼进窗口级样式表作控件基线） ----
 
@@ -132,6 +145,10 @@ QString fluentButtonQss(const FluentTokens &t);
 
 // 细滚动条（10px 胶囊手柄，轨道透明）
 QString fluentScrollBarQss(const FluentTokens &t);
+
+// 菜单（QMenu：托盘菜单/右键菜单）。悬停态 = 方向悬停底 + accent 文字
+//（与色卡 mock 一致）；分隔线/禁用态齐全。调用方 setStyleSheet 一次即可
+QString fluentMenuQss(const FluentTokens &t);
 
 // ---- 窗口 chrome（Win11） ----
 // 深浅色标题栏（DWMWA_USE_IMMERSIVE_DARK_MODE，Win10 1809+ 生效）+ Mica

@@ -50,7 +50,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
     QPainter g(this);
     g.setRenderHint(QPainter::Antialiasing);
 
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
 
     // 胶囊：选中 accent 实底；未选中 hover 时底色加深一档便于发现可点
     QRectF track(0.5, 0.5, kTrackW - 1.0, kTrackH - 1.0);

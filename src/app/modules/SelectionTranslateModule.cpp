@@ -99,7 +99,7 @@ void SelectionTranslateModule::onTextAcquired(const QString &text)
     if (m_translator->busy()) {
         if (m_services->notify)
             m_services->notify(QStringLiteral("划词翻译"),
-                               QStringLiteral("上一次翻译尚未完成，请待其结束后再划词"));
+                               QStringLiteral("上一次翻译尚未完成，请等它结束后再划词"));
         return;
     }
 

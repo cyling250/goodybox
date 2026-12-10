@@ -61,6 +61,7 @@ private:
     QWidget *buildSearchPage(); // 全盘秒搜（T-112 独立成页：索引/重建/快照目录）
     QWidget *buildGoodyPage();
     QWidget *buildSyncPage(); // 待办云同步（T-130：开关/服务器/登录/状态行）
+    QWidget *buildBoxPage();  // 收纳盒（T-137 自通用页拆出独立成页）
     QWidget *buildCalendarPage();
     void updateAutoStartButton();
     void commitSettings();       // 表单当前值 → Settings/CalendarSettings + 广播
@@ -79,8 +80,11 @@ private:
     QStackedWidget *m_pages = nullptr;
     ElasticNavIndicator *m_navIndicator = nullptr; // T-120：左导航弹性侧划线
 
-    // 通用
+    // 通用（T-137：外观组配色方向/颜色模式也在此页）
     QPushButton *m_autoStart = nullptr; // 开机启动开关（加入/取消）
+    QComboBox *m_colorModeCombo = nullptr;      // 颜色模式（跟随系统/浅色/深色）
+
+    // 收纳盒页（T-137 独立成页）
     ToggleSwitch *m_boxVisibleSwitch = nullptr; // 收纳盒显示开关（T-069b，即时槽不走 commit）
 
     // 快捷键（T-097）
@@ -122,7 +126,7 @@ private:
     ToggleSwitch *m_calListSwitch = nullptr;    // 显示日历清单（=hidden 取反）
     QSpinBox *m_calFontSpin = nullptr;          // 字号 70-160%
     QSpinBox *m_calRemindSpin = nullptr;        // 代办提醒全局默认提前量（分钟，0=不提醒）
-    QComboBox *m_calThemeCombo = nullptr;       // 配色方案（T-103 外观：墨玉/曜石/云白/暖沙）
+    QComboBox *m_calThemeCombo = nullptr;       // 配色方向（T-136 四方向制；T-137 迁通用外观组）
     QSlider *m_calOpacitySlider = nullptr;      // 底板不透明度 20-100%（T-103 外观）
     QLabel *m_calOpacityLabel = nullptr;        // 透明度当前值标签
 };

@@ -35,7 +35,7 @@ int AppServices::registerHotKey(quint32 vk, quint32 modifiers,
         // 无从发——补记失败名。当前装配下不可达（组合根先注入后 initAll），
         // 纯防御口径补全，行为仅在不可达路径变化
         m_failedHotKeyNames.append(hotKeyDisplayName(vk, modifiers)
-                                   + QStringLiteral("：内部热键注册器未注入"));
+                                   + QStringLiteral("：内部热键组件未就绪"));
     }
     // 失败注册同样占位 id：保证 id 分配与回调映射一一对应；失败的 id 永不
     // 触发，无需清理

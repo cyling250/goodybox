@@ -112,7 +112,7 @@ void PinModule::startPinOcr(const QPixmap &img)
     if (ocr->busy()) {
         if (m_services->notify)
             m_services->notify(QStringLiteral("贴图 OCR"),
-                               QStringLiteral("OCR 正忙（截图识别进行中），请稍后再试"));
+                               QStringLiteral("OCR 正在识别截图，请稍后再试"));
         return;
     }
     // 单次请求连接（SingleShotConnection：回包后自动断开，不与截图模块的常驻

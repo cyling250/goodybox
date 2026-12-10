@@ -23,6 +23,8 @@
 #include "core/settings/Settings.h"
 #include "core/update/UpdateChecker.h"
 #include "core/update/UpdateDownloader.h"
+#include "ui/ThemeColors.h"         // systemSchemeDark（菜单明暗随系统）
+#include "ui/theming/FluentTheme.h" // fluentMenuQss/方向（2026-12-10 四方向）
 #include "modules/ActivityMonitorModule.h"
 #include "modules/AgentInboxModule.h"
 #include "modules/AgentOutboxModule.h"
@@ -60,6 +62,13 @@ MainWindow::MainWindow(QObject *parent)
     m_menu = new QMenu();
     m_menu->setObjectName("TrayMenu");
     m_menu->setTitle("GoodyBox");
+    // 托盘菜单接 Fluent QSS（2026-12-10 四方向落地：此前系统原生样式是全应用
+    // 唯一死角）。方向随设置（fluentPaletteDirection 缓存口），明暗随系统；
+    // 设置保存广播后重取（方向切换即时生效），接线在 m_services 建好之后
+    const auto applyTrayMenuStyle = [this] {
+        m_menu->setStyleSheet(fluentMenuQss(fluentTheme(uiColorSchemeDark())));
+    };
+    applyTrayMenuStyle();
 
     // ---- 共享服务（组合根持有所有权，注入各功能模块） ----
     m_ocr = new RapidOcrService(this);
@@ -76,6 +85,11 @@ MainWindow::MainWindow(QObject *parent)
     };
     // 日历模块托盘「日历设置」入口：打开应用设置对话框并定位桌面日历页
     m_services->openCalendarSettings = [this] { onShowSettings(true); };
+
+    // 设置保存广播 → 托盘菜单样式随方向重取（setFluentPaletteDirection 已在
+    // SettingsDialog 保存路径先行更新，此处只重读）
+    connect(m_services, &AppServices::settingsChanged, this,
+            [this] { m_menu->setStyleSheet(fluentMenuQss(fluentTheme(uiColorSchemeDark()))); });
 
     // 401 登录失效强制重登弹窗（批 A2，协议 v1.2）：SyncModule 三路请求感知
     // 401 后触发。模态单按钮弹窗（文案与状态行同源 syncAuthLostMessage），
@@ -233,7 +247,7 @@ MainWindow::MainWindow(QObject *parent)
         // 构建时间用于辨别安装的是哪一版包（多轮修复期间包名相同易混淆）
         box.setText(QStringLiteral("GoodyBox v" GOODYBOX_VERSION "\n\n"
                                    "Windows 全局实用小工具箱：区域截图 + OCR + 划词翻译 + 贴图\n"
-                                   "+ 活动监控 + 桌面日历/代办 + 收纳盒 + 全盘秒搜 + GAH 智能体管家\n\n"
+                                   "+ 活动监控 + 桌面日历/待办 + 收纳盒 + 全盘秒搜 + GAH 智能体管家\n\n"
                                    "快捷键：F1 截图 · F3 贴图 · Ctrl+T 划词翻译 · Ctrl+G 智能体网页 · Ctrl+Q 全盘秒搜\n"
                                    "OCR 引擎：RapidOCR（本地离线）\n"
                                    "翻译：OpenAI 兼容 / Anthropic 双协议大模型 API（可配置）\n\n"
@@ -302,7 +316,7 @@ void MainWindow::doUpdateCheck(bool interactive)
                 box.setText(QStringLiteral("GoodyBox %1 已发布（当前版本 v%2）。\n\n%3")
                                 .arg(version, QLatin1String(GOODYBOX_VERSION),
                                      autoInstall
-                                         ? QStringLiteral("下载安装包后自动静默安装并重启 GoodyBox。")
+                                         ? QStringLiteral("下载安装包后将自动静默安装并重启 GoodyBox。")
                                          : QStringLiteral("是否前往下载页获取安装包？")));
                 // 标准按钮 + setButtonText（exec 返回值判定，绕开 QAbstractButton*）
                 box.setStandardButtons(QMessageBox::Yes | QMessageBox::No

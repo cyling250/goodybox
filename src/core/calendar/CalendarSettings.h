@@ -29,9 +29,10 @@ public:
     bool glassEffect = true;
     int fontScale = 100; // 70-160
     bool showGuide = true;
-    QString appearanceTheme = QStringLiteral("ink"); // 配色方案 id（T-103：
-                      // ink 墨玉/obsidian 曜石/cloud 云白/sand 暖沙；
-                      // CalendarTheme::tokensFor 未知 id 回退 ink）
+    QString appearanceTheme = QStringLiteral("paper"); // 配色方向 id（2026-12-10
+                      // 四方向制：paper 宣纸墨朱/pine 松烟青瓷/gilt 黛夜鎏金/
+                      // dusk 暮山紫；旧档 ink/cloud/sand/obsidian 未知 id
+                      // 由 CalendarThemeTokens 回退 paper）
     int appearanceOpacity = 100; // 底板不透明度 20-100（%，仅作用于日历底板
                                  // alpha；文字恒不透明保可读性；旧档缺键 =
                                  // 100 观感不变）

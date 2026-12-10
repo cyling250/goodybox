@@ -9,6 +9,7 @@
 #include <algorithm> // std::min
 
 #include "core/calendar/TodoScheduler.h" // TodoVisualState（T-089 三色语义）
+#include "core/calendar/CalendarTheme.h" // CalendarThemeTokens（三色随主题）
 
 namespace goodybox {
 
@@ -36,20 +37,21 @@ inline QPainterPath roundedPath(const QRectF &r, qreal radius)
     return path;
 }
 
-// ---- 代办三色语义（T-089，2026-11-30 用户裁决：白=等待做 / 绿=做完了 /
-// 红=超时了）：桌面格子（CalendarRenderer）与代办面板（CalendarTodoPanel）
-// 唯一口径，改色只动这里。深色玻璃底上的取值沿用既有白字基色 ----
-inline QColor todoStateColor(TodoVisualState state)
+// ---- 代办三色语义（T-089，2026-11-30 用户裁决：等待/完成/超时三态；
+// 2026-12-10 四方向落地起色值随主题——浅色玻璃用深字、深色玻璃用亮字，
+// 对比度各自过 WCAG AA）：桌面格子（CalendarRenderer）与代办面板
+// （CalendarTodoPanel）唯一口径，改色只动 CalendarTheme 主题表 ----
+inline QColor todoStateColor(TodoVisualState state, const CalendarThemeTokens &tok)
 {
     switch (state) {
         case TodoVisualState::Done:
-            return QColor(134, 226, 162); // 绿：做完了
+            return tok.todoDone; // 绿：做完了
         case TodoVisualState::Overdue:
-            return QColor(255, 107, 107); // 红：超时了
+            return tok.todoOver; // 红：超时了
         case TodoVisualState::Waiting:
             break;
     }
-    return QColor(236, 236, 236); // 白：等待做（原格子白字基色）
+    return tok.todoWaiting; // 等待做（正文基色族）
 }
 
 // 日历内容字体（SimSun 优先族：日历/代办域统一口径，逐处 setFamilies 收敛；

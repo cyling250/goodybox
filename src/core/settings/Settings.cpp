@@ -360,6 +360,24 @@ bool Settings::autoStartEnabled() const
     return autoStartRegistry().contains("GoodyBox");
 }
 
+// 颜色模式（T-137）：system/light/dark 三态；缺键与乱值一律按 system
+QString Settings::uiColorMode() const
+{
+    const QString mode = m_s.value("ui/colorMode").toString();
+    if (mode == QLatin1String("light") || mode == QLatin1String("dark"))
+        return mode;
+    return QStringLiteral("system");
+}
+
+void Settings::setUiColorMode(const QString &mode)
+{
+    if (mode != QLatin1String("light") && mode != QLatin1String("dark")
+        && mode != QLatin1String("system"))
+        return; // 乱值不落盘（手改 ini 乱值无害，同既有口径）
+    m_s.setValue("ui/colorMode", mode);
+    syncChecked();
+}
+
 void Settings::setAutoStartEnabled(bool on)
 {
     QSettings reg = autoStartRegistry();

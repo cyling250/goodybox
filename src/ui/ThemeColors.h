@@ -5,6 +5,8 @@
 #include <QStyleHints>
 #include <QtGlobal>
 
+#include "core/settings/Settings.h"
+
 namespace goodybox {
 
 // ============================================================
@@ -34,5 +36,8 @@ inline bool systemSchemeDark()
 {
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
+
+// 注：UI 明暗判定唯一出口 = Settings.h 的 uiColorSchemeDark()（T-137 颜色
+// 模式：跟随系统/浅色/深色）；本文件经 include 链可见，勿在此重复定义
 
 } // namespace goodybox

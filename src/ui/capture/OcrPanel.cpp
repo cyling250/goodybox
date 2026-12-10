@@ -161,7 +161,7 @@ OcrPanel::OcrPanel(QWidget *parent)
 void OcrPanel::applyTheme()
 {
     // 2026-11-19 改版 M3：ThemeColors → Fluent token（值替换，双通道纪律不变）
-    const FluentTokens t = fluentTheme(systemSchemeDark());
+    const FluentTokens t = fluentTheme(uiColorSchemeDark());
     // 文本框颜色直接写在控件自身：父级样式表的 QTextEdit color 在部分
     // Win10 渲染路径下不生效（统一收编为 fluentTextEditSheet，见 FluentTheme
     // 声明注释），存 m_editSheet 供 setBusy(false) 恢复正常色
@@ -261,7 +261,7 @@ void OcrPanel::setBusy(bool busy)
     // 处理器）、会话复位、OCR 失败收口（OcrController）全部经 setBusy(false)。
     // 【译】路径先经 setTranslateText("翻译中…") 再进本函数，此处统一覆盖
     if (busy) {
-        const FluentTokens t = fluentTheme(systemSchemeDark());
+        const FluentTokens t = fluentTheme(uiColorSchemeDark());
         m_translateEdit->setStyleSheet(fluentTextEditSheet(QColor(t.textTertiary),
                                                            QColor(t.ctrlBg),
                                                            QColor(t.cardStroke),
