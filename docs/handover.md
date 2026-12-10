@@ -70,7 +70,7 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **46dd289**（12-10 用户令推：46dd289=同步账号弹窗互切 / 23fc9bf=T-081b 孤儿清理不退线程 / 6555e79=T-134），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；**T-136/T-137 已落码已重链未提交**（T-136 色卡四方向+T-137 设置重构文案润色；build 全量 0 警 + ctest 149 绿；生产重链 exe 23:12>源码 23:08 拉起 18988；色卡原型与色值真源=desktop\原型\色卡\）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **46dd289**（12-10 用户令推：46dd289=同步账号弹窗互切 / 23fc9bf=T-081b 孤儿清理不退线程 / 6555e79=T-134），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；**T-136/T-137 已落码已重链已推送**（单笔 **7a9af2e** 上 origin/master，2026-12-11 用户令「推送提交」；色卡原型入库 desktop\原型\色卡\）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
 
@@ -212,7 +212,8 @@
 - 目标：用户六条反馈全落地——①通用页收拢【简介】【开机启动】【主题=配色方向】【颜色模式】②收纳盒自通用页拆独立页（导航插同步与桌面日历间）③切主题设置界面实时重绘④待办三态/正文色残余硬编码清零⑤卡片小字改 ⓘ 悬停提示⑥全软件 >10 字 UI 提示 humanizer 润色。需求单 [requirements/20261210-settings-general-revamp.md](../requirements/20261210-settings-general-revamp.md)
 - 已完成：Settings 键 `ui/colorMode`（system/light/dark）+ 明暗判定唯一出口 `uiColorSchemeDark()`（Settings.h 内联，core 可用；原 systemSchemeDark 22 处调用点全改）；通用页新增外观组（配色方向下拉自日历页迁入+颜色模式下拉，commitSettings 即时持久+applyTheme 实时重绘+settingsChanged 广播）；buildBoxPage 独立页；SettingCard 重写（描述小字退役→ⓘ QPainter 图标+富文本 tooltip，色随主题 applyTheme 统一重设，QToolTip 全局随主题）；CalendarTodoPanel 简介正文 (236,236,236) 等残余清零；文案润色=提取脚本 448 候选→三子代理并行（app 6 处/core 1 处/ui 7 处共 14 回写），协议契约串/提示词/日志/MCP 描述豁免
 - 验证：build 全量 0 代码警告；ctest **149 绿**
-- 待用户：①真机目验六条（设置→通用看四项、收纳盒独立页、切方向/明暗看设置界面即时变色、卡片 ⓘ 悬停、日历三态随方向）②工作树未提交（T-136+T-137 两批）待令
+- 待用户：①真机目验六条（设置→通用看四项、收纳盒独立页、切方向/明暗看设置界面即时变色、卡片 ⓘ 悬停、日历三态随方向）
+- 已提交：✅ 7a9af2e（2026-12-11 用户令「推送提交」，origin/master 46dd289..7a9af2e）
 - 关键上下文：颜色模式手动档下其余窗口重开生效（与既有 colorSchemeChanged 行为同口径，settingsChanged 广播已接）；ⓘ 图标 = QPainter 圆环+info 点划（非 emoji）；「代办」为作者既有用词（T-136 润色时保持，未强行统一为「待办」；仅关于框标题旁明显的「代办→待办」笔误纠正一处）
 
 **T-136 四配色方向全量落地（2026-12-10 落码+测试绿+生产重链；真机目验反馈已回=六条即 T-137，方向效果待随 T-137 一并看）**
@@ -220,7 +221,7 @@
 - 已完成：CalendarTheme 四方向×明暗表（新 token weekendDate/weekendTint/todoDone/todoOver；旧 id ink/cloud/sand/obsidian 未知回退 paper，pine id 沿用承接老用户）；FluentTheme 八套表+方向缓存口（setFluentPaletteDirection/fluentPaletteDirection，真源=appearanceTheme 单键，设置页「配色方向」下拉即选择器）+fluentMenuQss（托盘菜单收编，此前系统原生样式为唯一死角）；周末列（表头/日期字节日红族+列底色染）；待办三色随主题（CalendarPaintUtils 改双参，格子+面板两口）；BoxRenderer 豁免色改读主题表（悬停/选中=accent 底+面板深字，色卡 mock 口径）；TodoProposal/MCP schema 文案同步
 - 验证：build-check 全量构建 0 代码警告；ctest **149 绿**（+3：四方向 token 表/Fluent 方向切换/坏档默认值更新）
 - 待用户：①设置页「配色方向」切四方向目验（日历/收纳盒/托盘菜单/对话框应全联动；浅/深两种系统模式各看一遍）②工作树未提交待令
-- 生产：✅ 重链完成（12-10 22:41，build/Release 0 警，exe>源码 P-103 口径）+拉起 PID 34092（首启 cmd start 引号转义静默失败，直启后台成功——Git Bash 传参 native exe 的坑，非代码问题）
+- 生产：✅ 重链完成（12-10 22:41，build/Release 0 警，exe>源码 P-103 口径）+拉起 PID 34092（首启 cmd start 引号转义静默失败，直启后台成功——Git Bash 传参 native exe 的坑，非代码问题）；12-11 随 T-137 再重链（exe 23:12）拉起 18988
 - 关键上下文：明暗随系统 systemSchemeDark()（方向只定色系）；「今天」高亮保留九宫格贴图（用户裁定）；深色 accent 实底文字=墨字 #1C1A17（白字过不了 4.5:1）；当前周金条随方向 accent 化；色卡文件在 desktop\原型\色卡\（含淘汰的孔雀青/绛檀留存）；派生脚本 temp_scripts/script_20261210_233000_fluent_tables.py
 
 **三端待办云同步（T-129 立项；桌面 M2=T-130 ✅、服务端 M1 本地=T-131✅→迁 Java=T-132 ✅，待 CVM 上机）**
