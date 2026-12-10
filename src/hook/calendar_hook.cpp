@@ -66,11 +66,13 @@ static SharedHeader* g_hdr = NULL;
 static void* g_bits = NULL;
 // T-081 孤儿自检：宿主进程句柄（SYNCHRONIZE）+ 句柄对应的 hostWnd（共享头
 // 里的 hostWnd 被 StartDock/setHostWindow 更新，变化即重开句柄）。宿主死亡
-// 信号 → 撤子类化 + 自卸载（孤儿 DLL 不再滞留 explorer）。
+// 信号 → 撤子类化 + 状态清零（DLL 随 explorer 生命周期滞留，见 OrphanShutdown）。
 // g_selfPinned：自持引用（LoadLibrary 自身路径 +1）。实测宿主强杀时系统摘钩
 // 即刻卸载本 DLL——孤儿检测（1s 看门狗粒度）永远抢不过，消息窗+定时器滞留
 // 成悬垂 wndproc（P-080「数分钟后闪退」机制）。自持后系统卸载不归零，看门
-// 狗确定性执行 OrphanShutdown，由其 FreeLibraryAndExitThread 归零卸载
+// 狗确定性执行 OrphanShutdown；**严禁在该路径退线程**（P-008）：回调跑在
+// explorer 桌面线程上，该线程拥有 ProgMan/DefView/SysListView32，退线程 =
+// 桌面图标层全灭（右屏黑壁纸 + 全系统 no listview，P-007/P-008 实证）
 static HANDLE g_hostProc = NULL;
 static HWND g_hostWndSeen = NULL;
 static bool g_selfPinned = false;
@@ -92,22 +94,26 @@ static void RefreshHostHandle();
 static void Log(const wchar_t* fmt, ...);
 static void CleanupExplorer();
 
-// T-081 孤儿自卸载（T-062 BUG-06 同源纪律的孤儿侧补全）：宿主进程死亡后本
-// DLL 在 explorer 内的滞留态（双子类+消息窗+看门狗+共享映射）由本函数收口。
-// 必须在 explorer 桌面线程上下文执行（消息窗 WM_TIMER 恰是该线程）：先停
-// 看门狗，再撤子类/GDI/映射并重画桌面恢复原貌，最后销毁消息窗、
-// FreeLibraryAndExitThread 自卸载——钩子随宿主死亡已被系统摘除、子类移除后
-// 无代码引用，引用计数归零即卸载，孤儿态不再滞留（P-080/P-105 家族根修）
+// T-081 孤儿清理（T-081b 修订，P-008 根修）：宿主进程死亡后本 DLL 在
+// explorer 内的滞留态（双子类+消息窗+看门狗+共享映射）由本函数收口。
+// 必须在 explorer 桌面线程上下文执行（消息窗 WM_TIMER 恰是该线程）：停看
+// 门狗 → 撤子类/GDI/映射并重画桌面恢复原貌 → 销毁消息窗 → **原地返回**。
+// 曾以 FreeLibraryAndExitThread 收尾——其语义是「卸库并退出当前线程」，
+// 退出的是 explorer 桌面线程：ProgMan/DefView/SysListView32 全灭，任务栏
+// 却活着（Win11 分进程），桌面层从此无法自愈（P-007/P-008 实证）。自持
+// 引用本就使引用计数不归零、FreeLibrary 不真卸载，旧写法只会白白杀线程。
+// 修订后 DLL 以零活动态（无定时器/子类/映射/窗口）滞留至 explorer 退出，
+// 内存代价 ~几百 KB，换取桌面层安全——强杀宿主不再拖垮资源管理器
 static void OrphanShutdown(HWND timerWnd)
 {
-    Log(L"host process died -> orphan cleanup (T-081)");
+    Log(L"host process died -> orphan cleanup (T-081b)");
     if (timerWnd) KillTimer(timerWnd, 1);
     CleanupExplorer();
-    Log(L"orphan cleanup done, self-unload");
+    Log(L"orphan cleanup done, dll stays loaded (inert until explorer restarts)");
     HWND self = g_msgWnd;
     g_msgWnd = NULL;
     if (self && IsWindow(self)) DestroyWindow(self);
-    FreeLibraryAndExitThread(g_hInst, 0); // 不返回
+    // 到此为止，正常返回（P-008：绝不 FreeLibraryAndExitThread/ExitThread）
 }
 
 // 日志上限（批4）：诊断日志无轮转，超限先截断一次再追加，防 %TEMP% 永久膨胀
@@ -580,8 +586,8 @@ static bool EnsureInit()
     g_inited = s1 && s2;
     if (g_inited && !g_selfPinned) {
         // T-081 自持引用：宿主强杀时系统摘钩卸载不再归零，孤儿清理得以确定性
-        // 执行（OrphanShutdown 的 FreeLibraryAndExitThread 负责最终归零卸载；
-        // 优雅 STOP 路径保持 pin 常驻——清理后已无定时器/子类，零活动滞留）
+        // 执行（OrphanShutdown 清理后原地返回、DLL 常驻至 explorer 退出——
+        // P-008：该路径绝不退线程，见 OrphanShutdown 注释）
         wchar_t path[MAX_PATH];
         if (GetModuleFileNameW(g_hInst, path, MAX_PATH) > 0 && LoadLibraryW(path)) {
             g_selfPinned = true;
@@ -670,12 +676,12 @@ static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case WM_TIMER:
             if (wParam == 1) {
                 // T-081 孤儿自检：宿主进程句柄每秒刷新 + 死亡信号判定。宿主
-                // 死亡 → 撤子类/GDI/映射 + 消息窗自毁 + FreeLibraryAndExitThread
-                // 自卸载（本回调恰在 explorer 桌面线程，撤子类合法）
+                // 死亡 → 撤子类/GDI/映射 + 消息窗自毁后原地返回（P-008：
+                // 本回调恰在 explorer 桌面线程，绝不退线程）
                 RefreshHostHandle();
                 if (g_hostProc && WaitForSingleObject(g_hostProc, 0) == WAIT_OBJECT_0) {
                     OrphanShutdown(hwnd);
-                    return 0; // 不返回；防御性兜底
+                    return 0; // OrphanShutdown 现已正常返回（P-008 修订）
                 }
                 if (!g_inited || !g_defview || !IsWindow(g_defview)) {
                     EnsureInit();
