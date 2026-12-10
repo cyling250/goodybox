@@ -42,6 +42,8 @@ private slots:
 
 private:
     QPointer<SettingsDialog> m_settingsDlg; // T-119：非模态设置（应用级窗口互不遮挡）
+    bool m_authLostPromptShown = false; // 401 失效弹窗防重入（exec 嵌套事件循环
+                                        // 期间再触发槽直接返回，防叠弹，批 A2）
     // 更新自查：interactive=false 为启动静默检查（仅发现新版时提示），
     // true 为关于对话框手动检查（无更新/失败也反馈）
     void doUpdateCheck(bool interactive);

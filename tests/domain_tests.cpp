@@ -5424,6 +5424,17 @@ private slots:
 
         Paths::setDataRootOverride(QString());
     }
+
+    // 对账退避阶梯（§2.5）：30s→1min→2min→5min 封顶；负数入参钳制为首次档
+    void sync_reconcile_backoff_progression()
+    {
+        QCOMPARE(nextReconcileBackoffMs(0), 30'000);
+        QCOMPARE(nextReconcileBackoffMs(1), 60'000);
+        QCOMPARE(nextReconcileBackoffMs(2), 120'000);
+        QCOMPARE(nextReconcileBackoffMs(3), 300'000); // 进入封顶
+        QCOMPARE(nextReconcileBackoffMs(9), 300'000); // 封顶不再增长
+        QCOMPARE(nextReconcileBackoffMs(-4), 30'000); // 负数：钳制，有定义行为
+    }
 };
 
 QTEST_MAIN(DomainTests)

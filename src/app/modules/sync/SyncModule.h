@@ -29,7 +29,10 @@ class SyncClient;
 //   * 长轮询 /sync/wait：每轮对账收尾后挂单（服务端 ≤25s，同账号 push 即
 //     唤醒）——A 机变更秒级传导到 B 机；失败指数退避重挂（5s→60s 封顶），
 //     5 分钟定时器降级为兜底安全网；
-//   * 失败静默，等下轮重试（离线不打扰）。
+//   * 30 分钟状态探针（设计 §2.4）：业务请求过服务端即隐式校验 token，
+//     探针=一次普通对账，兜住零变更期服务端改密/吊销的感知空洞；
+//   * 失败静默，等下轮重试（离线不打扰）：对账网络失败按 30s→1min→2min
+//     →5min 封顶退避（§2.5）；401 清 token 门控，不退避。
 //
 // 对账 = 检测（两段式：有基线盖 pending，无基线待定性）→ 分页 pull →
 // applyRemoteChanges（无基线条目服务端权威覆盖，修「A 老版本以本地为准」
@@ -51,6 +54,7 @@ private:
     void reconcile();                         // 对账主流程（单飞护栏）
     void startPull();                         // 分页拉取循环（异步链）
     void finishCycle(bool ok);                // 收尾：状态/落盘/补跑/重挂长轮询
+    void resetReconcileBackoff();             // 对账退避复位（计数归零+停冷却表）
     void kickLongPoll();                      // 挂 /sync/wait（单飞 + 退避重挂）
     void handleAuthLost();                    // 401 → 清 token 引导重登
     void updateFileBaseline();                // 重取 tasks.json 指纹（自写消触）
@@ -63,9 +67,12 @@ private:
     QObject *m_hub = nullptr;            // 成员 QObject 生命周期锚（shutdown 删）
     SyncClient *m_client = nullptr;
     QTimer *m_reconcileTimer = nullptr;  // 5 分钟兜底对账（长轮询的安全网）
+    QTimer *m_probeTimer = nullptr;      // 30 分钟状态探针（§2.4，探针=普通对账）
     QTimer *m_watchDebounce = nullptr;   // 目录事件 300ms 合并
     QTimer *m_pushDebounce = nullptr;    // 本地变更 3s 防抖（需求书 §6 节奏）
-    QTimer *m_waitBackoff = nullptr;     // 长轮询失败退避重挂（单发）
+    QTimer *m_waitBackoff = nullptr;     // 长轮询失败退避重挂（单发，唤醒通道 5s→60s）
+    QTimer *m_reconcileBackoff = nullptr; // 对账失败冷却（单发，对账通道 30s→1min
+                                          // →2min→5min 封顶；401 不进，见 finishCycle）
     QFileSystemWatcher *m_watcher = nullptr;
     SyncState m_state;                   // 游标 + 镜像 + pending（state.json）
     QByteArray m_lastFileHash;           // tasks.json 内容指纹基准
@@ -73,7 +80,11 @@ private:
     bool m_kickAgain = false;
     bool m_startupPulled = false;        // 启动首拉只排一次
     bool m_waitInFlight = false;         // 长轮询单飞护栏
+    bool m_authLostPrompted = false;     // 401 弹窗去重护栏（pull/push/wait 三路
+                                         // 401 同拍可达只弹一次；重登成功/主动
+                                         // 登出复位，见 handleAuthLost）
     int m_waitBackoffMs = 5000;          // 长轮询退避（成功归零）
+    int m_reconcileTries = 0;            // 对账连续失败计数（成功/登录/激活归零）
     QString m_lastError;
     QDateTime m_lastSyncOk;
     QSet<QString> m_unbaselined;         // 跨页拉取期间暂存的无基线条目

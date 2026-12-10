@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-09 19:2x（**T-081 钩子 DLL 孤儿态根修落地**（用户批注「开工」）——宿主死亡自检（hostWnd 进程句柄+1s 看门狗 WaitForSingleObject）+ 撤子类化 + FreeLibraryAndExitThread 自卸载 + **LoadLibrary 自持引用**（关键：实测宿主强杀时系统摘钩即刻卸载 DLL，看门狗抢不过、消息窗/定时器滞留成悬垂 wndproc=P-080 闪退机制，自持后系统卸载不归零、清理确定性执行）；真机验证：强杀 GoodyBox 2 秒内三行日志（died→cleanup→self-unload）+ explorer 模块零残留 + 重拉重注入 ✓；修复途中抓出 GetWindowThreadProcessId 返回值误用（线程 id≠进程 id）；18:48 卡死=P-105 崩溃事件，后续 explorer 多代重启均正常（探针假 0 误导已澄清），双端已恢复） · Agent_20261209150500
+> 最后更新：2026-12-10 17:2x（**T-134 同步体系完善落地**——401 失效感知弹窗链路（去重护栏三复位点）+ 30 分钟状态探针 + 对账退避 30s→5min（纯函数可单测）；build-check 0 错 + domain_tests 147/147；生产 exe 待用户优雅退出后重链编入） · Agent_20261210110000
 
 
 
@@ -73,6 +73,12 @@
 - **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dd2af0b**=T-127 批 4 补遗（做梦网页卡），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；**T-130 同步模块已落码未编入生产**（12-09 build-check 实测 ctest 142 槽全绿，生产 exe 仍是 9158fce 重链产物，待用户优雅退出后串行重链）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
+
+### T-134 同步体系完善落地（401 失效弹窗 + 30min 探针 + 对账退避）
+- **执行智能体**：Agent_20261210110000
+- **结果**：✅ 按设计决策文档（F:\GoodyBox\docs\design\GoodyBox待加入设计.md）批 A2/B2 落地：①401 失效感知链路补全——handleAuthLost 文案统一"登录已失效，请重新登录"（协议 v1.2 契约）+ AppServices.syncAuthLostPrompt 槽 → MainWindow 模态单按钮弹窗 → SyncLoginDialog 重登 → notifySettingsChanged 广播复活同步；三路并发去重护栏 m_authLostPrompted（login/register/logout finish 三复位点，改密入口 token 空早退故无需第四处）②30 分钟状态探针（探针=普通对账，pull 即过服务端 token 校验=隐式状态查询）③对账退避 30s→60s→120s→300s 封顶（纯函数 nextReconcileBackoffMs 落 SyncEngine.h 可单测；401 清 token 门控天然不进退避；与长轮询唤醒通道 5s→60s 退避职责分界注释）
+- **相关坑**：无新增 ｜ **验证**：build-check 构建 0 错 + ctest domain_tests 147/147（146+1）；验收代理四项状态推演全绿（断网爬梯不堆积/非开关变更不打断爬梯/401 全链与退避零纠缠/探针与长轮询并存双向护栏收敛）；生产树未动（exe 18:01 旧链，待用户优雅退出后重链编入）
+- **遗留**：改密失败 401 不收口（既有行为，错误就地显示不触发失效链，观察项待用户裁决）
 
 ### T-081 钩子 DLL 孤儿态根修（宿主死亡自检+撤子类化+自卸载）
 - **执行智能体**：Agent_20261209150500

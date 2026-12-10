@@ -69,4 +69,20 @@ QVector<SyncItem> buildPushBatch(SyncState &state, const QVector<SyncEntry> &cur
 void commitPushResults(SyncState &state, const QVector<SyncItem> &pushed,
                        const QVector<bool> &applied);
 
+// ---- 对账失败退避（设计 §2.5：网络错误指数退避，401 不退避）----
+// tries = 本次失败前已连续失败次数（0 = 首次失败），返回下次对账的冷却毫秒：
+// 30s→1min→2min→5min 封顶。401 是确定性失效（重试无意义），由调用方
+// handleAuthLost 清 token 后门控拦截，不进本函数。负数入参按 0 钳制（首次
+// 失败档），有定义行为。无 IO 无时钟，纯推导可单测。
+inline int nextReconcileBackoffMs(int tries)
+{
+    if (tries <= 0)
+        return 30'000;
+    if (tries == 1)
+        return 60'000;
+    if (tries == 2)
+        return 2 * 60'000;
+    return 5 * 60'000; // ≥3 次失败封顶 5 分钟
+}
+
 } // namespace goodybox

@@ -18,6 +18,13 @@ class DesktopSurfaceHost;
 class GlobalHotKey;
 class RapidOcrService;
 
+// 401 登录失效契约文案（协议 v1.2，批 A2）：失效弹窗与同步状态行同源共用，
+// 改文案两处同步生效
+inline QString syncAuthLostMessage()
+{
+    return QStringLiteral("登录已失效，请重新登录");
+}
+
 // ============================================================
 // 应用级共享服务与贡献点（组合根装配，注入各功能模块）。
 //
@@ -122,6 +129,12 @@ public:
                        const std::function<void(const QString &)> &)> syncChangePassword;
     // 退出登录（SyncModule 发布；注销 token 并清 ini 凭据）
     std::function<void(const std::function<void(const QString &)> &)> syncLogout;
+    // 401 登录失效强制重登弹窗（组合根/UI 层发布，批 A2；SyncModule 消费）：
+    // pull/push/wait 任一路感知 401（token 被服务端吊销/改密失效）时由
+    // SyncModule::handleAuthLost 触发——模态弹「登录已失效，请重新登录」，
+    // 确认后接登录弹窗引导重登。可空判调用（UI 未装配时仅状态行提示）；
+    // 去重护栏在 SyncModule 侧（m_authLostPrompted），本槽不自行判重
+    std::function<void()> syncAuthLostPrompt;
 
     // 托盘气泡通知（组合根注入 tray->showMessage 实现）。
     // 模块用于非交互结果反馈（如贴图 OCR 完成/失败），不打断用户当前操作

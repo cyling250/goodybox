@@ -21,11 +21,13 @@ namespace goodybox {
 
 namespace {
 constexpr int kReconcileIntervalMs = 5 * 60 * 1000; // 兜底定时对账（长轮询安全网）
+constexpr int kProbeIntervalMs = 30 * 60 * 1000;    // 状态探针间隔（§2.4，见 init 装配）
 constexpr int kWatchDebounceMs = 300;
 constexpr int kPushDebounceMs = 3000;
 constexpr int kStartupDelayMs = 8000;               // 启动首拉（红线 6 避让）
 constexpr int kPullPageSize = 200;
-constexpr int kWaitBackoffMaxMs = 60 * 1000;
+constexpr int kWaitBackoffMaxMs = 60 * 1000;        // 唤醒通道退避封顶（≠对账通道
+                                                    // 冷却 nextReconcileBackoffMs）
 
 // 401 判据：SyncClient 错误串统一带 "[HTTP <status>]" 前缀（见 serverError），
 // 服务端 JSON error 会顶掉状态码文案，裸字符串比对必然漏判
@@ -99,9 +101,24 @@ void SyncModule::init(AppServices &services)
     m_reconcileTimer->setInterval(kReconcileIntervalMs);
     QObject::connect(m_reconcileTimer, &QTimer::timeout, m_hub, [this] { reconcile(); });
 
+    m_probeTimer = new QTimer(m_hub);
+    m_probeTimer->setInterval(kProbeIntervalMs);
+    // 30 分钟状态探针（§2.4）：探针=一次普通对账——pull 即过服务端 token
+    // 校验，401 走 handleAuthLost 弹窗链路；兜住「同步开着但长时间零变更」
+    // 期间服务端改密/吊销的感知空洞。首 tick 在 30 分钟后，天然避让启动首拉
+    QObject::connect(m_probeTimer, &QTimer::timeout, m_hub, [this] { reconcile(); });
+
     m_waitBackoff = new QTimer(m_hub);
     m_waitBackoff->setSingleShot(true);
     QObject::connect(m_waitBackoff, &QTimer::timeout, m_hub, [this] { kickLongPoll(); });
+
+    m_reconcileBackoff = new QTimer(m_hub);
+    m_reconcileBackoff->setSingleShot(true);
+    // 对账失败冷却（§2.5）：超时经 3s 防抖入口触发（scheduleReconcile 唯一
+    // 入口，单飞语义不变）。与 m_waitBackoff 职责不同——那边管唤醒通道的
+    // 快速重挂（5s→60s），这边管对账通道的失败冷却；401 清 token 门控不进
+    QObject::connect(m_reconcileBackoff, &QTimer::timeout, m_hub,
+            [this] { scheduleReconcile(); });
 
     // 设置变更广播：开关/地址变更即时启停（m_hub 作上下文，亡则自动断）
     QObject::connect(&services, &AppServices::settingsChanged, m_hub,
@@ -136,6 +153,9 @@ void SyncModule::init(AppServices &services)
                                 s.setSyncToken(token);
                                 s.setSyncDeviceId(deviceId);
                                 m_lastError.clear();
+                                m_authLostPrompted = false; // 重登成功：401 弹窗
+                                                            // 护栏复位（下次失效可再弹）
+                                resetReconcileBackoff(); // 登录成功：对账退避归零
                             } else {
                                 m_lastError = err;
                             }
@@ -169,6 +189,8 @@ void SyncModule::init(AppServices &services)
                                        s.setSyncToken(token);
                                        s.setSyncDeviceId(deviceId);
                                        m_lastError.clear();
+                                       m_authLostPrompted = false; // 同登录：护栏复位
+                                       resetReconcileBackoff(); // 注册即登录：退避归零
                                    } else {
                                        m_lastError = err;
                                    }
@@ -203,8 +225,10 @@ void SyncModule::init(AppServices &services)
     services.syncLogout = [this](const std::function<void(const QString &)> &done) {
         const QString url = serverUrl();
         const QString token = Settings::instance().syncToken();
-        const auto finish = [done](const QString &err) {
-            // 无论服务端结果如何，本地凭据一律清除（吊销后 401 同视为退出成功）
+        const auto finish = [this, done](const QString &err) {
+            // 无论服务端结果如何，本地凭据一律清除（吊销后 401 同视为退出成功）；
+            // 主动登出不接 401 弹窗，护栏一并复位（下次登录后失效可再弹）
+            m_authLostPrompted = false;
             Settings &s = Settings::instance();
             s.setSyncToken(QString());
             s.setSyncDeviceId(0);
@@ -236,9 +260,11 @@ void SyncModule::shutdown()
     m_client = nullptr;
     m_watcher = nullptr;
     m_reconcileTimer = nullptr;
+    m_probeTimer = nullptr;
     m_watchDebounce = nullptr;
     m_pushDebounce = nullptr;
     m_waitBackoff = nullptr;
+    m_reconcileBackoff = nullptr;
 }
 
 // 开关语义（需求书回归红线：关 = 行为与无此功能一致）——定时器/监听全停，
@@ -249,6 +275,10 @@ void SyncModule::applyEnabledState(bool startupKick)
         const bool wasActive = m_reconcileTimer && m_reconcileTimer->isActive();
         if (!wasActive && m_reconcileTimer)
             m_reconcileTimer->start();
+        if (!wasActive && m_probeTimer)
+            m_probeTimer->start(); // 30 分钟探针随兜底对账同拍启停（§2.4）
+        if (!wasActive)
+            resetReconcileBackoff(); // 关→开/重登：对账退避归零（不跨开关周期）
         if (startupKick && !m_startupPulled) {
             m_startupPulled = true; // 启动首拉只排一次（关→开不算启动）
             QTimer::singleShot(kStartupDelayMs, m_hub, [this] { reconcile(); });
@@ -260,10 +290,14 @@ void SyncModule::applyEnabledState(bool startupKick)
     } else {
         if (m_reconcileTimer)
             m_reconcileTimer->stop();
+        if (m_probeTimer)
+            m_probeTimer->stop();
         if (m_pushDebounce)
             m_pushDebounce->stop();
         if (m_waitBackoff)
             m_waitBackoff->stop();
+        if (m_reconcileBackoff)
+            m_reconcileBackoff->stop();
     }
 }
 
@@ -390,12 +424,29 @@ void SyncModule::startPull()
                    });
 }
 
+// 对账退避复位（成功/登录/激活路径）：计数归零 + 停冷却定时器
+void SyncModule::resetReconcileBackoff()
+{
+    m_reconcileTries = 0;
+    if (m_reconcileBackoff)
+        m_reconcileBackoff->stop();
+}
+
 void SyncModule::finishCycle(bool ok)
 {
     m_busy = false;
     if (ok) {
         m_lastError.clear();
         m_lastSyncOk = QDateTime::currentDateTime();
+        resetReconcileBackoff(); // 成功归零（对账通道冷却，仿 waitBackoff 语义）
+    } else if (active()) {
+        // 网络失败 → 对账冷却（§2.5，nextReconcileBackoffMs）。401 不进：
+        // handleAuthLost 已清 token，active() 为假天然跳过（确定性失效重试
+        // 无意义）；重登后广播 fresh 对账归零复位
+        if (m_reconcileBackoff) {
+            m_reconcileBackoff->start(nextReconcileBackoffMs(m_reconcileTries));
+            ++m_reconcileTries;
+        }
     }
     m_state.save(); // 体量条目级，收尾无条件落盘
     updateFileBaseline();
@@ -449,10 +500,21 @@ void SyncModule::kickLongPoll()
 void SyncModule::handleAuthLost()
 {
     // token 失效（设备被吊销/改密吊销会话）：清凭据引导重登；镜像保留
-    //（同账号重登后镜像仍然成立，续同步不重推）
+    //（同账号重登后镜像仍然成立，续同步不重推）。
+    // 主动登出走 syncLogout 自清凭据（logout 回调独立，不经本路径，无弹窗）；
+    // 本路径仅覆盖 pull/push/wait 被动感知到的失效。
     Settings::instance().setSyncToken(QString());
     Settings::instance().setSyncDeviceId(0);
-    m_lastError = QStringLiteral("登录已失效，请在设置页重新登录");
+    m_lastError = syncAuthLostMessage(); // 协议 v1.2 契约文案，与弹窗同源
+    // 去重护栏：三路 401 同拍可达（收尾/长轮询互撞），弹窗只触发一次；
+    // 复位点 = login/register 写凭据处 + syncLogout 清凭据处。改密回调虽
+    // 也写 token，但失效后 ini token 已空、改密入口先判「未登录」挡下，
+    // 复写前必经重登，故无需复位
+    if (m_authLostPrompted)
+        return;
+    m_authLostPrompted = true;
+    if (m_services && m_services->syncAuthLostPrompt)
+        m_services->syncAuthLostPrompt();
 }
 
 void SyncModule::updateFileBaseline()

@@ -35,6 +35,7 @@
 #include "modules/SelectionTranslateModule.h"
 #include "modules/sync/SyncModule.h"
 #include "ui/settings/SettingsDialog.h"
+#include "ui/settings/SyncAccountDialogs.h"
 #include "ui/shared/DesktopSurfaceHost.h"
 
 namespace goodybox {
@@ -75,6 +76,35 @@ MainWindow::MainWindow(QObject *parent)
     };
     // 日历模块托盘「日历设置」入口：打开应用设置对话框并定位桌面日历页
     m_services->openCalendarSettings = [this] { onShowSettings(true); };
+
+    // 401 登录失效强制重登弹窗（批 A2，协议 v1.2）：SyncModule 三路请求感知
+    // 401 后触发。模态单按钮弹窗（文案与状态行同源 syncAuthLostMessage），
+    // 确认后接登录弹窗引导重登。父窗 nullptr：本类是 QObject 非窗体托不住
+    // QWidget（同 T-122 裁决对话框先例），独立顶层窗置顶，设置页开着不被遮挡。
+    // 防重入双保险：SyncModule 侧 m_authLostPrompted 只触发一次，本侧
+    // m_authLostPromptShown 挡 exec 嵌套事件循环期间的再触发
+    m_services->syncAuthLostPrompt = [this] {
+        if (m_authLostPromptShown)
+            return;
+        m_authLostPromptShown = true;
+        QMessageBox box(nullptr);
+        box.setWindowTitle(QStringLiteral("GoodyBox 同步"));
+        box.setText(syncAuthLostMessage());
+        box.setStandardButtons(QMessageBox::Ok);
+        box.setButtonText(QMessageBox::Ok, QStringLiteral("重新登录"));
+        box.exec(); // 单按钮：任何关闭路径都返回 Ok，关闭即视为确认重登
+        m_authLostPromptShown = false;
+        // 复用设置页同款登录弹窗（预填用户名/服务器地址）；accept 后广播
+        // settingsChanged（对齐设置页 afterAuth 链），模块起跑与状态行刷新
+        if (m_services) {
+            SyncLoginDialog dlg(m_services, nullptr);
+            connect(&dlg, &QDialog::accepted, this, [this] {
+                if (m_services)
+                    m_services->notifySettingsChanged();
+            });
+            dlg.exec();
+        }
+    };
 
     // agent 死信角标（T-108 M2/D3）：n>0 在托盘底图右上角合成红点+计数，
     // tooltip 提示；n=0 还原底图。角标 QIcon 合成仅状态翻转时执行一次
