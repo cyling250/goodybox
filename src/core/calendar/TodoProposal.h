@@ -10,22 +10,21 @@
 namespace goodybox {
 
 // ============================================================
-// TodoProposal：AI 待办提案（T-122）。goodybox_todo_add/complete/delete/
-// edit 四个改类工具不再直接落盘——先生成提案（每提案一个原子 JSON 文件），
-// touch todo-proposal.dirty 唤醒桌面；桌面裁决对话框逐条
-//【认可】（apply 落盘）/【继续保留】（丢弃）/【其他提示】（丢弃 + 文字
-// 回注 agent）后生效。协议读写/裁决执行收口本单元（mcpserver 与桌面
-// 共用单一实现）；目录路径由调用方显式传入（生产 = agentDataDir/
-// todo-proposals，测试 = 临时目录，core 不隐式依赖环境）。
+// TodoProposal：AI 待办改类操作语义（T-138 直写制）。T-122 提案裁决制已随
+// 「内置接口转 CLI、写入直接生效」的用户裁决退役——本单元保留为改类操作
+// 的单一语义源：goodybox_todo_add/complete/delete/edit（CLI 直调）与桌面
+// 共用 applyTodoProposal 完成任务库变更，调用方落盘后 touch calendar.dirty
+// 唤醒面板重载（dirty 协议不变）。struct 名沿用 TodoProposal（历史语义名，
+// 避免无谓的全库改名）；原提案文件协议（写/读/过期/删除）已随裁决链移除。
 // ============================================================
 
 struct TodoProposal
 {
-    QString id;       // 8 位 hex（= 文件名主干，CalendarTaskItem::makeId 同源）
-    qint64 tsMs = 0;  // 生成时刻（排序与 48h 过期清理）
+    QString id;       // 8 位 hex（CalendarTaskItem::makeId 同源；add 用）
+    qint64 tsMs = 0;  // 生成时刻（审计字段，直写后仅入 payload）
     QString action;   // add / complete / delete / edit
-    QDate date;       // 生效日期（必填，同各工具口径）
-    QString reason;   // 提案原因（MCP 工具必填；对话框逐条展示给用户）
+    QDate date;       // 定位日期（必填，同各工具口径）
+    QString reason;   // 可选依据（直写制下仅入 payload 供 agent 回复引用）
 
     // ---- add：新条目内容（语义与 goodybox_todo_add 参数一致） ----
     QString title, text, desc, time;
@@ -42,33 +41,23 @@ struct TodoProposal
     bool hasRemind = false, hasResetReminder = false;
     QString newTitle, newDesc, newTime;
     int newRemind = -1;
+    // T-138：跨日改期（hasNewDate 且合法且 != date 时条目移动到目标日期）
+    bool hasNewDate = false;
+    QDate newDate;
 
-    // 定位到的现有条目快照（对话框展示「改/删/完成的是哪条」；add 为空）
+    // 定位到的现有条目快照（payload 审计用；add 为空）
     QString beforeTitle, beforeText;
     bool beforeDone = false;
-
-    QJsonObject toJson() const;
-    static TodoProposal fromJson(const QJsonObject &o);
 };
 
-// 追加提案：原子单文件写 <dir>/<id>.json；返回 false = 写盘失败。
-// touch todo-proposal.dirty 由调用方做（MCP handler 有 dataRoot，桌面无此步）
-bool writeTodoProposal(const QString &dir, const TodoProposal &p);
-
-// 读取全部待裁决提案（按 tsMs 升序 = 文件名字典序不稳定，显式排序）；
-// 顺带清理超期件（默认 48h：agent 不在、用户未裁决的陈年提案自动作废）
-QVector<TodoProposal> readTodoProposals(const QString &dir,
-                                        qint64 expireMs = 48 * 3600 * 1000);
-
-// 裁决【认可】：把提案应用到 store（内存），**不落盘不 touch**——调用方
-// 统一 save + touch calendar.dirty（与既有 dirty 协议同口径）。
-//   add    → 新条目强制 ai=true（T-122 口径：MCP 来源即 AI）
+// 应用到 store（内存 + 经 CalendarTaskStore::set 即时落盘）：改类操作单一
+// 语义源。调用方随后 touch calendar.dirty 唤醒面板重载（dirty 协议）。
+//   add    → 新条目（T-138 起**不再打 ai 标记**：AI 写的=用户可见待办；
+//            ai 滤网代码保留服务旧档）
 //   complete/delete/edit → 按 targetId/targetMatch 定位（同 findTodoIndex）
-// 定位失败/日期非法返回 false（note 带原因，对话框可就地提示）
+//   edit   → hasNewDate 合法且 != date 时条目跨日移动（保留原 id）
+// 定位失败/日期非法返回 false（note 带原因）
 bool applyTodoProposal(CalendarTaskStore &store, const TodoProposal &p,
                        QString *note = nullptr);
-
-// 裁决落定（认可/保留/其他提示皆然）：移除提案文件；文件不存在也幂等成功
-void removeTodoProposal(const QString &dir, const QString &id);
 
 } // namespace goodybox

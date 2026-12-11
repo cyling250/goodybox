@@ -1,6 +1,6 @@
 // gateway 用例：单 token 鉴权、wake 入箱、feed 回放、SSE 推流；M2 三原语端点
 //（chat 流式/task 创建与确认/question 回注）
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -72,9 +72,8 @@ async function start(feed: Feed, inbox: WakeInbox, harness?: Partial<TestHarness
       skillsRefresh: async () => ({ skillsRoot: "/tmp", skills: [] }),
       skillContent: (name) => ({ content: name === "digest" ? "---\nname: digest\n---" : "" }),
       toggleSkill: (name, enabled) => ({ ok: name === "digest" && enabled }),
-      mcpList: () => ({ modules: [], servers: [], builtinTools: ["fs"] }),
+      mcpList: () => ({ servers: [], builtinTools: ["fs"] }),
       toggleTool: (name, enabled) => ({ ok: name === "goodybox_system_info" && enabled }),
-      mcpModuleSet: async (id, enabled) => ({ ok: id === "calendar" && enabled }),
       mcpServerUpsert: async (name, data) => ({ ok: Boolean(name) && typeof data.command === "string" }),
       mcpServerDelete: async (name) => ({ ok: name === "gone" }),
       providerGet: () => ({ id: "deepseek", baseURL: "https://api.deepseek.com/v1", apiKey: "sk", model: "deepseek-chat", thinking: "off", contextTokens: 131072, presets: [] }),
@@ -273,8 +272,7 @@ describe("gateway", () => {
     expect((await get("/skill-content?name=digest")).content).toContain("digest");
     expect(await send("/skills/toggle", { name: "nope", enabled: true })).toEqual({ ok: false });
     expect(await send("/mcp/toggle", { name: "goodybox_system_info", enabled: true })).toEqual({ ok: true });
-    const mcp = (await get("/mcp?")) as { modules: unknown[]; servers: unknown[] };
-    expect(Array.isArray(mcp.modules)).toBe(true);
+    const mcp = (await get("/mcp?")) as { servers: unknown[] };
     expect(Array.isArray(mcp.servers)).toBe(true);
     // 提示词双层（persona 固定层+AGENTS.md 个性化层）与思考强度/打开文件夹
     const prompt = (await get("/prompt?")) as { persona: string; content: string };
@@ -528,11 +526,6 @@ describe("gateway T-120 管理面", () => {
     const servers = new Map<string, Record<string, unknown>>([
       ["init", { command: "C:\\x\\init.exe", enabled: true }],
     ]);
-    // 内置模块启停状态（对齐 main.ts mcpModuleSet + mcpList 装饰）
-    const modules = new Map<string, { enabled: boolean; tools: string[] }>([
-      ["calendar", { enabled: true, tools: ["goodybox_calendar_tasks_get"] }],
-      ["digest", { enabled: true, tools: ["goodybox_digest_list"] }],
-    ]);
     const providerState: Record<string, unknown> = {
       id: "deepseek",
       baseURL: "https://api.deepseek.com/v1",
@@ -562,22 +555,10 @@ describe("gateway T-120 管理面", () => {
         skillContent: () => ({ content: "" }),
         toggleSkill: () => ({ ok: false }),
         mcpList: () => ({
-          modules: [...modules.entries()].map(([key, m]) => ({
-            key,
-            kind: "builtin",
-            enabled: m.enabled,
-            tools: m.tools.map((name) => ({ name, enabled: m.enabled })),
-          })),
           servers: [...servers.entries()].map(([key, s]) => ({ key, kind: "user", ...s })),
           builtinTools: [],
         }),
         toggleTool: () => ({ ok: false }),
-        mcpModuleSet: async (id, enabled) => {
-          const m = modules.get(id);
-          if (!m) return { ok: false };
-          m.enabled = enabled;
-          return { ok: true };
-        },
         mcpServerUpsert: async (name, data) => {
           // 校验口径逐条对齐 admin/mcpAdmin.ts upsertUserServer：name 形状 + command 必填，
           // 不查路径存在性（连接失败由 hub 记 failed）；args/env 过滤非字符串与空串项
@@ -739,28 +720,6 @@ describe("gateway T-120 管理面", () => {
     expect(((await delAgain.json()) as { ok: boolean }).ok).toBe(false);
   });
 
-  it("POST /mcp/module 模块启停：状态与工具面开关联动；未知 id 拒绝", async () => {
-    const gw = await startT120();
-    const getModules = async () =>
-      (await getJson<{ modules: Array<{ key: string; enabled: boolean; tools: Array<{ enabled: boolean }> }> }>(gw, "/mcp")).modules;
-    expect((await getModules()).find((x) => x.key === "calendar")?.enabled).toBe(true);
-
-    const stop = await post(gw, "/mcp/module", { id: "calendar", enabled: false }, gw.token);
-    expect(((await stop.json()) as { ok: boolean }).ok).toBe(true);
-    const stopped = (await getModules()).find((x) => x.key === "calendar")!;
-    expect(stopped.enabled).toBe(false);
-    expect(stopped.tools[0].enabled).toBe(false); // 工具面随模块收口
-
-    const restart = await post(gw, "/mcp/module", { id: "calendar", enabled: true }, gw.token);
-    expect(((await restart.json()) as { ok: boolean }).ok).toBe(true);
-    expect((await getModules()).find((x) => x.key === "calendar")?.enabled).toBe(true);
-
-    const unknown = await post(gw, "/mcp/module", { id: "nope", enabled: true }, gw.token);
-    expect(((await unknown.json()) as { ok: boolean }).ok).toBe(false);
-    const noEnabled = await post(gw, "/mcp/module", { id: "calendar" }, gw.token);
-    expect(noEnabled.status).toBe(400); // enabled required
-  });
-
   it("GET/POST /provider 读出→改→写→再读一致；非法预设 id 拒绝", async () => {
     const gw = await startT120();
     const before = await getJson<Record<string, unknown>>(gw, "/provider");
@@ -872,13 +831,13 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
     expect(safeName("a/b")).toBeNull();
   });
 
-  it("路由注册表完整性：43 条无重复 method+path 键；POST 全部显式 bodyLimit（null=显式无体）；豁免仅 / 与 /health", async () => {
+  it("路由注册表完整性：49 条无重复 method+path 键；POST 全部显式 bodyLimit（null=显式无体）；豁免仅 / 与 /health", async () => {
     const { buildRoutes } = await import("../src/gateway/server.ts");
     // 枚举注册表不触达 handler/deps，空壳强转即可（方法签名按 buildRoutes 推导）
     const routes = buildRoutes(
       { feed: {}, inbox: {}, tasks: {}, questions: {}, handlers: {} } as Parameters<typeof buildRoutes>[0],
     );
-    expect(routes).toHaveLength(47); // 批 3 +/usage/daily；批 4 +dream 三端点
+    expect(routes).toHaveLength(49); // 批 3 +/usage/daily；批 4 +dream 三端点；goodybox-cli 切换 -/mcp/module；网页改造批 +/ui/theme；内置域 CLI 门禁 +/cli/tools·/cli/toggle
     const keys = routes.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length); // 无重复 method+path
     // 每个 POST 条目显式登记 bodyLimit：number=读体上限；null=显式无体标注
@@ -956,7 +915,6 @@ describe("gateway 批2：分发器错误收口（headersSent 盲区）", () => {
         toggleSkill: () => ({ ok: false }),
         mcpList: () => ({}),
         toggleTool: () => ({ ok: false }),
-        mcpModuleSet: async () => ({ ok: false }),
         mcpServerUpsert: async () => ({ ok: false }),
         mcpServerDelete: async () => ({ ok: false }),
         providerGet: () => ({}),
@@ -1115,7 +1073,6 @@ describe("gateway /run-events 挂真 RunDb（路由集成）", () => {
       toggleSkill: () => ({ ok: false }),
       mcpList: () => ({}),
       toggleTool: () => ({ ok: false }),
-      mcpModuleSet: async () => ({ ok: false }),
       mcpServerUpsert: async () => ({ ok: false }),
       mcpServerDelete: async () => ({ ok: false }),
       providerGet: () => ({}),
@@ -1193,5 +1150,148 @@ describe("gateway /run-events 挂真 RunDb（路由集成）", () => {
     // 路由参数校验：无 runId → 400
     const noId = await fetch(`http://127.0.0.1:${gw.port}/run-events?token=${gw.token}`);
     expect(noId.status).toBe(400);
+  });
+});
+
+// ---- 网页改造批追加：GET /ui/theme（桌面端写 GAH_HOME/ui-theme.json，网页
+// 启动拉取）。GAH_HOME 环境变量按请求现读，测试内换临时目录、finally 还原。----
+describe("gateway 网页主题：GET /ui/theme", () => {
+  it("读 GAH_HOME/ui-theme.json 回显；缺失/坏档回深色默认；鉴权同页面其他 fetch（无 token 401）", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-theme-"));
+    const prevHome = process.env.GAH_HOME;
+    process.env.GAH_HOME = dir;
+    try {
+      const gw = await start(new Feed(), await testInbox());
+      // 鉴权口径：非豁免端点，无 token 401
+      const noAuth = await fetch(`http://127.0.0.1:${gw.port}/ui/theme`);
+      expect(noAuth.status).toBe(401);
+      // 文件缺失 → 深色默认（现网默认色）
+      const missing = await fetch(`http://127.0.0.1:${gw.port}/ui/theme?token=${gw.token}`);
+      expect(missing.status).toBe(200);
+      expect(await missing.json()).toEqual({
+        mode: "dark", accent: "#5b93ff", accentHover: "#79a6ff",
+        accentSoft: "rgba(91,147,255,.18)", accentStrong: "#416fdc",
+        accentStrongHover: "#3d6ce0", onAccent: "#ffffff",
+      });
+      // 好档 → 回显（每请求现读，设置变更热跟随）；未知字段不外透
+      await writeFile(
+        path.join(dir, "ui-theme.json"),
+        JSON.stringify({
+          mode: "light", accent: "#D9B45C", accentHover: "#E4C47C",
+          accentSoft: "rgba(217,180,92,0.18)", onAccent: "#1C1A17",
+          accentStrong: "#B08D3E", accentStrongHover: "#E4C47C", extra: "drop",
+        }),
+      );
+      const themed = await fetch(`http://127.0.0.1:${gw.port}/ui/theme?token=${gw.token}`);
+      expect(await themed.json()).toEqual({
+        mode: "light", accent: "#D9B45C", accentHover: "#E4C47C",
+        accentSoft: "rgba(217,180,92,0.18)", accentStrong: "#B08D3E",
+        accentStrongHover: "#E4C47C", onAccent: "#1C1A17",
+      });
+      // 坏档（非 JSON）→ 深色默认
+      await writeFile(path.join(dir, "ui-theme.json"), "{oops");
+      const bad = await fetch(`http://127.0.0.1:${gw.port}/ui/theme?token=${gw.token}`);
+      expect(((await bad.json()) as { mode: string }).mode).toBe("dark");
+    } finally {
+      if (prevHome === undefined) delete process.env.GAH_HOME;
+      else process.env.GAH_HOME = prevHome;
+    }
+  });
+});
+
+// ---- 内置域 CLI 门禁（网页「内部工具」管理面）：GET /cli/tools + POST /cli/toggle。
+// 假 CLI：GOODYBOX_CLI 指向 node.exe，execFile 以 GAH_HOME 为 cwd 跑 ["tools"]，
+// 临时目录落 tools.js 即成「node -e 包装脚本」等效的假 CLI（真实 spawn 全链路，
+// 无需真 exe）。toggle 不触达 CLI，走临时 GAH_HOME 验证 disabled 数组读写往返。----
+describe("gateway 内置域 CLI 门禁：/cli/tools 与 /cli/toggle", () => {
+  it("/cli/tools：未设 GOODYBOX_CLI 503；假 CLI 输出 JSON 数组原样透传；非零退出/坏 JSON 503；鉴权同相邻端点", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-clitools-"));
+    const prevHome = process.env.GAH_HOME;
+    const prevCli = process.env.GOODYBOX_CLI;
+    process.env.GAH_HOME = dir;
+    delete process.env.GOODYBOX_CLI;
+    try {
+      const gw = await start(new Feed(), await testInbox());
+      // 鉴权：非豁免端点（auth 口径跟随相邻端点），无 token 401
+      const noAuth = await fetch(`http://127.0.0.1:${gw.port}/cli/tools`);
+      expect(noAuth.status).toBe(401);
+      // GOODYBOX_CLI 未设 → 503 {error}
+      const unset = await fetch(`http://127.0.0.1:${gw.port}/cli/tools?token=${gw.token}`);
+      expect(unset.status).toBe(503);
+      expect(((await unset.json()) as { error: string }).error).toContain("GOODYBOX_CLI");
+      // 假 CLI（node tools.js）：固定 JSON 数组，全名字段原样透传不加工
+      process.env.GOODYBOX_CLI = process.execPath;
+      await writeFile(
+        path.join(dir, "tools.js"),
+        'console.log(JSON.stringify([' +
+          '{name:"goodybox_todo_add",description:"记一条代办",module:"todo",inputSchema:{type:"object"},enabled:true},' +
+          '{name:"goodybox_calendar_query",description:"查日程",module:"calendar",inputSchema:{type:"string"},enabled:false},' +
+        ']));\n',
+      );
+      const ok = await fetch(`http://127.0.0.1:${gw.port}/cli/tools?token=${gw.token}`);
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual([
+        { name: "goodybox_todo_add", description: "记一条代办", module: "todo", inputSchema: { type: "object" }, enabled: true },
+        { name: "goodybox_calendar_query", description: "查日程", module: "calendar", inputSchema: { type: "string" }, enabled: false },
+      ]);
+      // 假 CLI 非零退出 → 503
+      await writeFile(path.join(dir, "tools.js"), "process.exit(3);\n");
+      const fail = await fetch(`http://127.0.0.1:${gw.port}/cli/tools?token=${gw.token}`);
+      expect(fail.status).toBe(503);
+      expect(((await fail.json()) as { error: string }).error).toContain("失败");
+      // 假 CLI 输出坏 JSON → 503
+      await writeFile(path.join(dir, "tools.js"), 'console.log("{oops");\n');
+      const bad = await fetch(`http://127.0.0.1:${gw.port}/cli/tools?token=${gw.token}`);
+      expect(bad.status).toBe(503);
+    } finally {
+      if (prevHome === undefined) delete process.env.GAH_HOME;
+      else process.env.GAH_HOME = prevHome;
+      if (prevCli === undefined) delete process.env.GOODYBOX_CLI;
+      else process.env.GOODYBOX_CLI = prevCli;
+    }
+  });
+
+  it("/cli/toggle：全名/短名归一写 disabled 数组往返；目录缺失自建；坏档自愈；缺参/空短名 400；无 token 401", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "gah-clitoggle-"));
+    const prevHome = process.env.GAH_HOME;
+    process.env.GAH_HOME = dir;
+    try {
+      const gw = await start(new Feed(), await testInbox());
+      const file = path.join(dir, "ui-cli-tools.json");
+      // 鉴权：非豁免端点，无 token 401
+      const noAuth = await fetch(`http://127.0.0.1:${gw.port}/cli/toggle`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "x", enabled: false }),
+      });
+      expect(noAuth.status).toBe(401);
+      // 全名停用 → 归一为短名入数组；GAH 目录缺失自建
+      const off = await post(gw, "/cli/toggle", { name: "goodybox_todo_delete", enabled: false }, gw.token);
+      expect(off.status).toBe(200);
+      expect(await off.json()).toEqual({ ok: true, name: "todo_delete", enabled: false });
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ disabled: ["todo_delete"] });
+      // 短名再停一件（同一请求口径两种名字形态都能收）
+      await post(gw, "/cli/toggle", { name: "todo_add", enabled: false }, gw.token);
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ disabled: ["todo_delete", "todo_add"] });
+      // 重复停用幂等：不重复入数组
+      await post(gw, "/cli/toggle", { name: "todo_delete", enabled: false }, gw.token);
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ disabled: ["todo_delete", "todo_add"] });
+      // 全名启用 → 移出数组，另一件保留
+      const on = await post(gw, "/cli/toggle", { name: "goodybox_todo_delete", enabled: true }, gw.token);
+      expect(on.status).toBe(200);
+      expect(await on.json()).toEqual({ ok: true, name: "todo_delete", enabled: true });
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ disabled: ["todo_add"] });
+      // 坏档 → 视为全启用，写回即自愈成合法 JSON
+      await writeFile(file, "{oops");
+      await post(gw, "/cli/toggle", { name: "calendar_add", enabled: false }, gw.token);
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ disabled: ["calendar_add"] });
+      // 缺参/坏参 → 400（形态同 /mcp/toggle）；goodybox_ 前缀归一后为空亦拒
+      expect((await post(gw, "/cli/toggle", { name: "x" }, gw.token)).status).toBe(400);
+      expect((await post(gw, "/cli/toggle", { enabled: false }, gw.token)).status).toBe(400);
+      expect((await post(gw, "/cli/toggle", { name: "goodybox_", enabled: false }, gw.token)).status).toBe(400);
+    } finally {
+      if (prevHome === undefined) delete process.env.GAH_HOME;
+      else process.env.GAH_HOME = prevHome;
+    }
   });
 });

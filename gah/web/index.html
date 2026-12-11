@@ -2,16 +2,18 @@
 <!-- GAH 管家网页（T-120 重构）：左侧三分区侧边栏（工作区/扩展/设置）+ 右侧内容；
      栏目 = 对话（DSH 风格：空态居中欢迎词+输入框，开聊后下移）/ 收件箱（always-on
      第一操作面：增删查+筛选分页+工作流时间线+顶部提问/待确认卡片）/ 自动化任务 /
-     上下文管理 / 技能 / MCP（内置按模块分组+用户自定义）/ 智能体设置（模型API/
+     上下文管理 / 技能 / MCP（用户自定义 server；内置九模块随 goodybox-cli 切换删除）/ 智能体设置（模型API/
      参数/提示词，原「个性化提示词」并入）。
      事件收件箱（wake 队列）就是 always-on 的核心机制；**谁都不许改**——
-     只增（派活）、删（tombstone，文件审计保留）、查（列表+工作流）。
+     只增（手动件经桌面端手动指令 Ctrl+Alt+G / 网关 /wake 派入，网页侧无派活
+     入口）、删（tombstone，文件审计保留）、查（列表+工作流）。
      单文件零依赖；token 从 URL query 取（stdout 捕获链接直开）；?view= 直达
      指定栏目（原生设置「智能体设置」跳转卡用）。导航带弹性侧划线（竖直双弹簧，
      参考 elastic-tab-indicator v2 参数：前沿 300/20、后沿 90/17）。弹性侧划线
      全程 SETTLE_MS=850ms 系与原生 ElasticNavIndicator 同源的有意物理签名交互，
      属八项原则②「过渡 ≤300ms」预算的显式豁免——后续审阅勿改。功能冻结
-     清单：不做 markdown 编辑器/主题/插件（蓝图 §7.4），先能用再好看。 -->
+     清单：不做 markdown 编辑器/插件（蓝图 §7.4）；主题无编辑口，只随桌面端
+     （ui-theme.json 经 GET /ui/theme 下发，启动拉取注入），先能用再好看。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -21,12 +23,25 @@
   /* T-120 批二：配色对齐原生软件设置的 FluentTheme 暗色 token（两处同步改：
      src/ui/theming/FluentTheme.cpp dark 段——改色先改那边）。--accent-strong
      系（主按钮 AA 深档）、--accent-soft、--err-strong、--err-soft、--err-border、
-     --code-bg、--dot-off 为页内语义衍生 token，不对应 Fluent 键，全站色值单一出处即此块 */
+     --code-bg、--dot-off 为页内语义衍生 token，不对应 Fluent 键，全站色值单一出处即此块。
+     网页改造批：本块原值保留为深色默认（data-theme 缺省即深色）；浅色走下方
+     :root[data-theme="light"] 覆盖块，accent 本体由脚本启动经 /ui/theme 注入 */
   :root { --bg:#202020; --panel:#2a2a2a; --line:#383838; --divider:#333333;
     --fg:#ffffff; --dim:#969696; --dim2:#cbcbcb; --accent:#5b93ff; --accent-hover:#79a6ff;
     --accent-strong:#416fdc; --accent-strong-hover:#3d6ce0; --accent-soft:rgba(91,147,255,.18);
+    --on-accent:#ffffff;
     --hover:#313131; --ctrl:#323232; --ctrl-border:#454545; --subtle:#1c1c1c; --code-bg:#12161b;
     --err:#ff6b6b; --err-strong:#ff7f7f; --err-soft:#2a1414; --err-border:rgba(255,107,107,.35); --ok:#4cc38a; --dot-off:#5c5c5c; }
+  /* 浅色覆盖块（中性色 = Win11 Fluent light 官方值）：accent 系本体不入此块——
+     启动时经 /ui/theme 注入覆盖（--accent/--accent-hover/--accent-soft/--on-accent，
+     服务器给的 rgba 串直接落 --accent-soft）；--accent-strong 系在此写死「accent
+     压深一档」的近似值，保浅色下主按钮深底白字仍 AA 可读，注入不覆盖它们 */
+  :root[data-theme="light"] { --bg:#f3f3f3; --panel:#ffffff; --line:#e4e4e4; --divider:#e8e8e8;
+    --fg:#1b1b1b; --dim:#8c8c8c; --dim2:#616161; --hover:#f4f4f4; --ctrl:#ffffff; --ctrl-border:#d6d6d6;
+    --subtle:#eeeeee; --code-bg:#f5f5f5;
+    --err:#c0392b; --err-strong:#d15446; --err-soft:#fdf0ef; --err-border:rgba(192,57,43,.35);
+    --ok:#1e8e3e; --dot-off:#c0c0c0;
+    --accent-strong:#4a4a4a; --accent-strong-hover:#3d3d3d; --on-accent:#ffffff; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; } /* 修复 T-116：display:flex 等作者样式不得压过 hidden */
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
@@ -60,6 +75,12 @@
   #contentinner { position:relative; max-width:860px; margin:0 auto; padding:16px; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
   .muted { color:var(--dim); font-size:12px; }
+  /* 解释性话语收 ⓘ（网页改造批）：内联圆圈 + 文字 i（禁 emoji），全文进
+     title 走浏览器原生 tooltip；hover 提示色随 accent */
+  .info-i { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px;
+    margin-left:5px; border:1px solid currentColor; border-radius:50%; font-size:11px; font-style:normal;
+    line-height:1; flex:none; cursor:help; user-select:none; }
+  .info-i:hover { color:var(--accent); }
   #view-chat { display:flex; flex-direction:column; height:calc(100vh - 32px); min-height:420px; }
   #chatHero { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
   .greet-main { font-size:26px; font-weight:600; color:var(--fg); }
@@ -87,9 +108,9 @@
   .chat-act .wev { padding:1px 4px; }
   .row { display:flex; gap:8px; margin-top:10px; align-items:center; }
   textarea, input { flex:1; background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:8px 10px; font:inherit; }
-  /* 主按钮走 --accent-strong（白字对比 ≥4.5:1 AA）；亮 --accent 只留给侧划线/
-     选中态/指示类 */
-  button.act { background:var(--accent-strong); color:var(--fg); border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
+  /* 主按钮走 --accent-strong（AA 深档底）+ --on-accent 文字色（桌面端主题的
+     onAccent 经 /ui/theme 注入；亮 --accent 只留给侧划线/选中态/指示类） */
+  button.act { background:var(--accent-strong); color:var(--on-accent); border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
   button.act:hover { background:var(--accent-strong-hover); }
   button.danger { background:var(--err-soft); color:var(--err); border:1px solid var(--err-border); border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
   button.danger:disabled { opacity:.4; cursor:default; }
@@ -130,7 +151,7 @@
   .switch:checked::after { transform:translateX(16px); background:var(--fg); }
   @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition:none; } }
   #promptText { width:100%; resize:vertical; font:13px/1.6 Consolas,"Microsoft YaHei UI",monospace; }
-  /* ---- MCP 管理面（T-120）：内置模块卡片 + 用户自定义 server ---- */
+  /* ---- MCP 管理面（goodybox-cli 切换）：用户自定义 server（内置九模块已删） ---- */
   .mcp-card { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-top:8px; background:var(--subtle); }
   .mcp-head { display:flex; align-items:center; gap:8px; }
   .mcp-head .grow { flex:1; min-width:0; }
@@ -181,7 +202,7 @@
   </section>
   <section id="view-inbox" hidden>
     <div class="panel" id="askPanel" hidden>
-      <div class="muted">待你回答（agent 提问——回答后自动回注续跑）</div>
+      <div class="muted">待你回答<span class="info-i" title="agent 提问——回答后自动回注续跑">i</span></div>
       <div id="askList"></div>
     </div>
     <div class="panel" id="reviewPanel" hidden>
@@ -189,15 +210,8 @@
       <div id="reviewList"></div>
     </div>
     <div class="panel">
-      <div class="muted">增：派活给管家（进收件表，按队列自动执行）</div>
-      <div class="row">
-        <textarea id="wakeInput" rows="2" placeholder="一句话派活…（Enter 发送）"></textarea>
-        <button class="act" id="wakeSend">派活</button>
-      </div>
-    </div>
-    <div class="panel">
       <div class="selbar">
-        <span class="muted">收件箱（wake 队列：手动派活 / 三件套定时 / 任务与回注）——只增删查，谁都不许改</span>
+        <span class="muted">收件箱（wake 队列：手动 / 定时三件套 / 任务与回注）<span class="info-i" title="只增删查，谁都不许改；网页侧无派活入口，手动件经桌面端手动指令（Ctrl+Alt+G）或网关 /wake 派入">i</span></span>
         <span>
           <label class="muted">全选 <input type="checkbox" id="selAll"></label>
           <button class="danger" id="batchDelete" disabled>删除选中</button>
@@ -247,17 +261,17 @@
   </section>
   <section id="view-sched" hidden>
     <div class="panel">
-      <div class="muted">内置任务（内容锁定；CRON 五段 = 分 时 日 月 周，与自定义任务同口径）</div>
-      <div class="task"><b>记录归纳</b> <span class="muted">每 2 小时增量更新本日工作记录，顺带整理待办（受原生设置页开关控制）</span> ——
+      <div class="muted">内置任务<span class="info-i" title="内容锁定；CRON 五段 = 分 时 日 月 周，与自定义任务同口径">i</span></div>
+      <div class="task"><b>记录归纳</b><span class="info-i" title="每 2 小时增量更新本日工作记录，顺带整理待办（受原生设置页开关控制）">i</span> ——
         <input id="ivDigest" class="f" placeholder="0 */2 * * *" style="flex:none; width:170px"></div>
-      <div class="task"><b>月报探查</b> <span class="muted">每晚补收当月月报缺漏（只记本日之前）</span> ——
+      <div class="task"><b>月报探查</b><span class="info-i" title="每晚补收当月月报缺漏（只记本日之前）">i</span> ——
         <input id="ivMonthly" class="f" placeholder="0 21 * * *" style="flex:none; width:170px"></div>
       <div class="row" style="justify-content:flex-end">
         <span class="muted" id="ivStatus"></span>
         <button class="act" id="ivSave">保存 CRON</button></div>
     </div>
     <div class="panel">
-      <div class="muted">用户自定义（完整定义权限：CRON 五段 = 分 时 日 月 周）</div>
+      <div class="muted">用户自定义<span class="info-i" title="完整定义权限：CRON 五段 = 分 时 日 月 周">i</span></div>
       <div class="row"><input id="ctName" placeholder="名称，如：工作日早报">
         <input id="ctCron" placeholder="CRON，如：0 9 * * 1-5"></div>
       <div class="row"><input id="ctPrompt" placeholder="提示词全文（到点唤醒 agent 执行）">
@@ -268,25 +282,25 @@
   </section>
   <section id="view-context" hidden>
     <div class="panel">
-      <div class="muted">上下文用量（always-on 自动压缩防过长：越线即先落盘后浓缩）</div>
+      <div class="muted">上下文用量<span class="info-i" title="always-on 自动压缩防过长：越线即先落盘后浓缩">i</span></div>
       <div id="ctxStats" class="muted">加载中…</div>
       <div class="row"><textarea id="ctxInjectInput" rows="2" placeholder="注入一条上下文（作为你的指令追加进工作会话，不触发执行）"></textarea>
         <button class="act" id="ctxInjectBtn">注入</button></div>
     </div>
     <div class="panel">
-      <div class="muted">工作会话消息（逐条可删；tool 配对由装配净化兜底，删除即刻影响下一轮）</div>
+      <div class="muted">工作会话消息<span class="info-i" title="逐条可删；tool 配对由装配净化兜底，删除即刻影响下一轮">i</span></div>
       <div id="ctxMessages">加载中…</div>
     </div>
     <div class="panel">
-      <div class="muted">记忆文件（memory/——MEMORY.md 与主题文件）</div>
+      <div class="muted">记忆文件<span class="info-i" title="memory/——MEMORY.md 与主题文件">i</span></div>
       <div id="ctxMemory">加载中…</div>
     </div>
     <div class="panel">
-      <div class="muted">超窗落盘件（spill/——大工具结果外置文件，可手动清理）</div>
+      <div class="muted">超窗落盘件<span class="info-i" title="spill/——大工具结果外置文件，可手动清理">i</span></div>
       <div id="ctxSpill">加载中…</div>
     </div>
     <div class="panel">
-      <div class="muted">记忆整备（做梦）——离线回放转录、逐字证据校验、改写记忆；执行前自动快照（dream/snapshots/ 可整目录拷回 memory/ 回滚）</div>
+      <div class="muted">记忆整备（做梦）<span class="info-i" title="离线回放转录、逐字证据校验、改写记忆；执行前自动快照（dream/snapshots/ 可整目录拷回 memory/ 回滚）">i</span></div>
       <div id="dreamStatus" class="muted" style="margin-top:6px">加载中…</div>
       <div id="dreamReport" class="muted" style="margin-top:6px; white-space:pre-wrap"></div>
       <div class="row" style="justify-content:flex-end">
@@ -298,27 +312,26 @@
   <section id="view-skills" hidden>
     <div class="panel">
       <div class="selbar">
-        <span class="muted">技能（SKILL.md 目录式，兼容 DSH 格式；关=不注入提示词装配）</span>
+        <span class="muted">技能<span class="info-i" title="SKILL.md 目录式，兼容 DSH 格式；关=不注入提示词装配">i</span></span>
         <span>
           <button class="pg" id="skillsRefresh">刷新技能</button>
           <button class="pg" id="skillsOpenDir">打开文件夹</button>
         </span>
       </div>
-      <div class="muted" style="margin-top:6px">新增技能：把技能文件夹（含 SKILL.md）复制进技能目录，或直接对话让管家自己写——此处不做手动表单。<span id="skillsRoot"></span></div>
+      <div class="muted" style="margin-top:6px"><span id="skillsRoot"></span><span class="info-i" title="新增技能：把技能文件夹（含 SKILL.md）复制进技能目录，或直接对话让管家自己写——此处不做手动表单">i</span></div>
       <div id="skillsList">加载中…</div>
     </div>
   </section>
   <section id="view-mcp" hidden>
     <div class="panel">
       <div class="selbar">
-        <span class="muted">项目内置 MCP（按功能模块组织；整组关 = 不拉起 server，工具不进工具面）</span>
-        <button class="pg" id="mcpRefresh">刷新</button>
+        <span class="muted">内部工具</span>
       </div>
-      <div id="mcpModules">加载中…</div>
-    </div>
-    <div class="panel">
-      <div class="selbar">
-        <span class="muted">用户自定义 MCP（stdio server；增删改查热生效，状态实时可见）</span>
+      <div class="muted" style="margin:2px 0 4px">AI 调用内置能力的命令行通道；停用的工具 AI 调用会被拒绝</div>
+      <div id="cliTools">加载中…</div>
+      <div class="selbar" style="margin-top:14px">
+        <span class="muted">用户自定义 MCP<span class="info-i" title="stdio server；增删改查热生效，状态实时可见">i</span></span>
+        <button class="pg" id="mcpRefresh">刷新</button>
         <button class="act" id="mcpAdd">+ 添加</button>
       </div>
       <div id="mcpServers"></div>
@@ -339,7 +352,7 @@
   </section>
   <section id="view-agent" hidden>
     <div class="panel">
-      <div class="muted">模型 API（全局唯一：管家 / 翻译 / 划词共用；保存后热生效，无需重启管家）</div>
+      <div class="muted">模型 API<span class="info-i" title="全局唯一：管家 / 翻译 / 划词共用；保存后热生效，无需重启管家">i</span></div>
       <div class="row">
         <select id="agentPreset" class="f" style="flex:none">
           <option value="deepseek">预设：DeepSeek</option>
@@ -362,7 +375,7 @@
       </div>
     </div>
     <div class="panel">
-      <div class="muted">生成参数（思考强度逐商映射：GLM=thinking、DeepSeek=reasoner、OpenAI 系=reasoning_effort；上下文上限驱动自动压缩）</div>
+      <div class="muted">生成参数<span class="info-i" title="思考强度逐商映射：GLM=thinking、DeepSeek=reasoner、OpenAI 系=reasoning_effort；上下文上限驱动自动压缩">i</span></div>
       <div class="row">
         <select id="thinkingSel" class="f" style="flex:none">
           <option value="off">关闭思考</option>
@@ -376,16 +389,16 @@
       </div>
     </div>
     <div class="panel">
-      <div class="muted">用量与费用（官方价估算，高峰 ×2，以平台账单为准；日预算熔断只拦定时任务）</div>
+      <div class="muted">用量与费用<span class="info-i" title="官方价估算，高峰 ×2，以平台账单为准；日预算熔断只拦定时任务">i</span></div>
       <div id="usageCard" class="muted" style="margin-top:6px">加载中…</div>
     </div>
     <div class="panel">
-      <div class="muted">人格塑造层（内置默认人格——绝对不可改，随 AGENTS.md 拼接进每轮系统提示）</div>
+      <div class="muted">人格塑造层<span class="info-i" title="内置默认人格——绝对不可改，随 AGENTS.md 拼接进每轮系统提示">i</span></div>
       <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">查看固定人格全文</summary>
         <pre class="mdcode" id="personaText" style="margin-top:6px">加载中…</pre></details>
     </div>
     <div class="panel">
-      <div class="muted">个性化提示词（AGENTS.md——与固定人格层拼接；保存后下一轮生效，上限 32KB）</div>
+      <div class="muted">个性化提示词<span class="info-i" title="AGENTS.md——与固定人格层拼接；保存后下一轮生效，上限 32KB">i</span></div>
       <textarea id="promptText" rows="18" style="margin-top:8px"></textarea>
       <div class="row" style="justify-content:flex-end">
         <span class="muted" id="promptStatus"></span>
@@ -421,8 +434,8 @@ const ETI = (() => {
   const SETTLE_MS = 850;
   const SUBSTEP_SEC = 1 / 240;
   const KEYFRAME_COUNT = 102;
-  const MUTED_RGB = [150, 150, 150]; // --dim（Fluent textTertiary，与 FluentTheme.cpp 同源改两处）
-  const ACTIVE_RGB = [255, 255, 255]; // --fg（Fluent textPrimary）
+  let MUTED_RGB = [150, 150, 150]; // --dim（Fluent textTertiary，与 FluentTheme.cpp 同源改两处）
+  let ACTIVE_RGB = [255, 255, 255]; // --fg（Fluent textPrimary）
   const P = { leadStiffness: 300, leadDamping: 20, trailStiffness: 90, trailDamping: 17 };
 
   function stepSpring(x, v, target, stiffness, damping, dt) {
@@ -626,6 +639,13 @@ const ETI = (() => {
 
       return {
         select,
+        // 主题换档（网页改造批）：浅色下标签色换 #8c8c8c/#1b1b1b（与
+        // :root[data-theme="light"] 的 --dim/--fg 同源），按当前态重涂标签
+        setPalette(muted, active) {
+          MUTED_RGB = muted;
+          ACTIVE_RGB = active;
+          if (!destroyed) applyLinkage(activeIndex);
+        },
         destroy() {
           destroyed = true;
           stopAnim();
@@ -721,6 +741,40 @@ $("mainNav").addEventListener("keydown", (e) => {
 try {
   eti = ETI.init($("mainNav"));
 } catch { eti = null; } // 弹性侧划线失败 = 仅无动画，切换逻辑不受影响
+
+// ---- 主题（网页改造批）：桌面端颜色模式+四方向配色写在 GAH 家的
+//      ui-theme.json，网关经 GET /ui/theme 下发；启动拉一次——成功改
+//      data-theme（dark=缺省深色块 / light=Fluent light 覆盖块）并把
+//      accent 本体系注入行内覆盖（soft 用服务器 rgba 串原样落
+//      --accent-soft，onAccent 落 --on-accent 主按钮文字色）；失败静默
+//      保持深色默认（脚本失败内容仍可见）。弹性侧划线标签色随档换
+//      （浅色下白字不可见）。----
+(async () => {
+  let lastRaw = "";
+  const apply = (t) => {
+    if (t.mode !== "light" && t.mode !== "dark") return;
+    document.documentElement.dataset.theme = t.mode;
+    const s = document.documentElement.style;
+    if (typeof t.accent === "string") s.setProperty("--accent", t.accent);
+    if (typeof t.accentHover === "string") s.setProperty("--accent-hover", t.accentHover);
+    if (typeof t.accentSoft === "string") s.setProperty("--accent-soft", t.accentSoft);
+    if (typeof t.accentStrong === "string") s.setProperty("--accent-strong", t.accentStrong);
+    if (typeof t.accentStrongHover === "string") s.setProperty("--accent-strong-hover", t.accentStrongHover);
+    if (typeof t.onAccent === "string") s.setProperty("--on-accent", t.onAccent);
+    if (t.mode === "light" && eti) eti.setPalette([140, 140, 140], [27, 27, 27]);
+    if (t.mode === "dark" && eti) eti.setPalette([91, 147, 255], [255, 255, 255]);
+  };
+  const pull = async () => {
+    const t = await (await api("/ui/theme")).json();
+    const raw = JSON.stringify(t);
+    if (raw !== lastRaw) { // 变化才重涂（轮询空转无害）
+      lastRaw = raw;
+      apply(t);
+    }
+  };
+  try { await pull(); } catch { /* 拿不到主题 = 深色默认原样 */ }
+  setInterval(() => { pull().catch(() => {}); }, 15000); // T-139b：通用页选主题后网页 15s 内跟随（免手动刷新）
+})();
 
 // ---- 对话（DSH 风格：空态欢迎词+居中输入框；开聊后下移） ----
 function greetFor(hour) {
@@ -876,19 +930,9 @@ const INBOX_TAG = { pending: "待执行", running: "执行中", done: "完成", 
 const SOURCE_LABEL = { schedule: "定时三件套", manual: "手动派活", answer: "提问回注", gateway: "网关", task: "任务", probe: "探针" };
 function fmtTime(ms) { return new Date(ms).toTimeString().slice(0, 8); }
 
-// 增
-async function sendWake() {
-  const input = $("wakeInput");
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  await api("/wake", { method: "POST", body: JSON.stringify({ source: "manual", text }) });
-  refreshInbox();
-}
-$("wakeSend").onclick = sendWake;
-$("wakeInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendWake(); }
-});
+// 增口已撤（网页改造批）：网页侧无派活入口，手动件经桌面端手动指令
+//（Ctrl+Alt+G）或网关 /wake 派入；本页只保留删（tombstone）与查（列表+筛选）。
+//「手动派活」仍留在来源过滤下拉（SOURCE_LABEL.manual）——队列里既有手动件还能筛
 
 // 顶部卡片：提问与任务待确认（T-115 从任务页迁来）
 async function refreshAskReview() {
@@ -1303,14 +1347,18 @@ async function refreshSkills() {
         refreshSkills();
       };
     });
-    // SKILL.md 全文 lazy 加载（点击「全文」展开）
+    // SKILL.md 全文 lazy 加载（点击「全文」展开）。pre 在 details 外的兄弟
+    // 位，不随开合自动显隐——收起时须显式设回 display:none（此前只管开，
+    // 视觉上「收不回」）；再次展开时已加载的直接重新亮出，不再重拉
     $("skillsList").querySelectorAll("details").forEach((det) => {
       det.addEventListener("toggle", async () => {
-        if (!det.open || det.dataset.loaded) return;
+        const pre = det.closest("div").parentElement.querySelector("pre[data-skill]");
+        if (!pre) return;
+        if (!det.open) { pre.style.display = "none"; return; }
+        pre.style.display = "block";
+        if (det.dataset.loaded) return;
         det.dataset.loaded = "1";
         const name = det.closest(".item-row").querySelector(".switch").dataset.name;
-        const pre = det.closest("div").parentElement.querySelector("pre[data-skill]");
-        pre.style.display = "block";
         try {
           const body2 = await (await api("/skill-content?name=" + encodeURIComponent(name))).json();
           pre.textContent = body2.content || "（空）";
@@ -1327,46 +1375,15 @@ $("skillsOpenDir").onclick = async () => {
   await api("/open-dir", { method: "POST", body: JSON.stringify({ kind: "skills" }) });
 };
 
-// ---- MCP（T-120 重做：内置按模块分组卡片 + 用户自定义 server CRUD） ----
+// ---- MCP（T-120 重做；goodybox-cli 切换删除内置九模块：只剩用户自定义
+// server CRUD——增删改查/开关/打开目录完整保留） ----
 const STATUS_TXT = { connected: "已连接", failed: "失败", disabled: "已停用" };
 function statusDot(st) { return `<span class="dot ${st === "connected" ? "ok" : st === "failed" ? "fail" : "off"}" title="${STATUS_TXT[st] ?? st}"></span>`; }
 async function refreshMcp() {
+  loadCliTools(); // 内部工具（goodybox-cli 门禁）与自定义 server 同视图刷新；自带容错不外溢
   try {
     const body = await (await api("/mcp")).json();
-    // 内置模块卡片（ZCode Settings→MCP 口径：每条可见连接状态）
-    const mods = body.modules ?? [];
-    $("mcpModules").innerHTML = mods.length === 0
-      ? '<div class="muted">（未找到内置模块 server——检查 GoodyBox 安装目录是否含 goodybox_mcp_*.exe）</div>'
-      : "";
-    for (const m of mods) {
-      const card = document.createElement("div");
-      card.className = "mcp-card";
-      const toolsHtml = (m.tools ?? []).map((t) =>
-        `<div class="tool-row">` +
-        `<input type="checkbox" class="switch" data-tool="${esc(t.name)}" ${t.enabled ? "checked" : ""} title="启停工具（关 = 不进模型工具面）">` +
-        `<span style="flex:none">${esc(t.name)}</span>` +
-        `<span class="grow muted">${esc(t.description)}</span></div>`).join("");
-      card.innerHTML =
-        `<div class="mcp-head">` +
-        `<input type="checkbox" class="switch" data-mod="${esc(m.key)}" ${m.enabled ? "checked" : ""} title="整组启停（关 = 不拉起 server）">` +
-        `<b>${esc(m.title)}</b> ${statusDot(m.status)}` +
-        `<span class="muted">${STATUS_TXT[m.status] ?? m.status}${m.error ? " · " + esc(m.error.slice(0, 80)) : ""}</span>` +
-        `<span class="grow"></span>` +
-        `<span class="muted">${(m.tools ?? []).length} 件工具 · goodybox_mcp_${esc(m.key)}.exe</span></div>` +
-        `<div class="muted" style="margin-top:2px">${esc(m.description ?? "")}</div>` +
-        `<details class="mcp-tools" ${(m.tools ?? []).some((t) => !t.enabled) ? "open" : ""}><summary class="muted" style="cursor:pointer">工具清单（${(m.tools ?? []).length} 件；关 = 不进模型工具面）</summary>${toolsHtml}</details>`;
-      $("mcpModules").appendChild(card);
-    }
-    $("mcpModules").querySelectorAll("[data-mod]").forEach((sw) => {
-      sw.onchange = async () => {
-        sw.disabled = true;
-        const resp = await api("/mcp/module", { method: "POST", body: JSON.stringify({ id: sw.dataset.mod, enabled: sw.checked }) });
-        if (!resp.ok) sw.checked = !sw.checked;
-        sw.disabled = false;
-        refreshMcp();
-      };
-    });
-    // 用户自定义 server
+    // 用户自定义 server（ZCode Settings→MCP 口径：每条可见连接状态）
     const servers = body.servers ?? [];
     const srvBox = $("mcpServers");
     srvBox.innerHTML = servers.length === 0
@@ -1416,7 +1433,7 @@ async function refreshMcp() {
       b.onclick = () => openServerForm(servers.find((x) => x.key === b.dataset.edit));
     });
   } catch (e) {
-    $("mcpModules").innerHTML = `<div class="muted">加载失败：${e}</div>`;
+    $("mcpServers").innerHTML = `<div class="muted">加载失败：${e}</div>`;
   }
 }
 $("mcpRefresh").onclick = refreshMcp;
@@ -1455,6 +1472,62 @@ $("srvSave").onclick = async () => {
   editingServer = null;
   refreshMcp();
 };
+
+// ---- 内部工具（goodybox-cli 门禁面）：九模块分组卡片 + 逐件开关。清单经
+// GET /cli/tools 透传（CLI 不在/失败由网关回 503），开关翻转 POST /cli/toggle
+// 后只更新本地开关状态，不整页刷新；加载失败仅本区一行 muted 说明。 ----
+const CLI_MODULES = [
+  ["calendar", "日历"], ["todo", "代办"], ["activity", "活动监控"], ["box", "收纳盒"],
+  ["translate", "翻译"], ["system", "系统设置"], ["capture", "截图识别"],
+  ["search", "全盘秒搜"], ["digest", "摘要"],
+];
+async function loadCliTools() {
+  const box = $("cliTools");
+  try {
+    const resp = await api("/cli/tools");
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.error ?? "HTTP " + resp.status);
+    if (!Array.isArray(body)) throw new Error("工具清单格式异常");
+    // 按模块分组：九模块固定序在前，未见过的 module 用原名兜底成组尾随
+    const groups = new Map(CLI_MODULES.map(([id, title]) => [id, { title, items: [] }]));
+    for (const t of body) {
+      const full = String(t?.name ?? "");
+      const short = full.startsWith("goodybox_") ? full.slice("goodybox_".length) : full;
+      if (!short) continue;
+      const mod = String(t?.module ?? "");
+      if (!groups.has(mod)) groups.set(mod, { title: mod, items: [] });
+      groups.get(mod).items.push({
+        short,
+        desc: String(t?.description ?? ""),
+        enabled: t?.enabled !== false,
+      });
+    }
+    // 工具 description 只进 title 原生悬停，不占行内
+    let html = "";
+    for (const g of groups.values()) {
+      if (g.items.length === 0) continue;
+      html += `<div class="mcp-card"><div class="mcp-head"><b>${esc(g.title)}</b>` +
+        `<span class="muted">${g.items.length} 件</span></div><div class="mcp-tools">` +
+        g.items.map((it) =>
+          `<div class="tool-row"><span class="grow" title="${esc(it.desc)}">${esc(it.short)}</span>` +
+          `<input type="checkbox" class="switch" data-cli="${esc(it.short)}" ${it.enabled ? "checked" : ""} title="启停（停用后 AI 调用被拒绝）"></div>`,
+        ).join("") + "</div></div>";
+    }
+    box.innerHTML = html || '<div class="muted">（无内置工具）</div>';
+    box.querySelectorAll("[data-cli]").forEach((sw) => {
+      sw.onchange = async () => {
+        sw.disabled = true;
+        try {
+          const resp = await api("/cli/toggle", { method: "POST", body: JSON.stringify({ name: sw.dataset.cli, enabled: sw.checked }) });
+          if (!resp.ok) sw.checked = !sw.checked; // 失败即回弹，状态以门禁文件为准
+        } catch { sw.checked = !sw.checked; }
+        sw.disabled = false;
+      };
+    });
+  } catch (e) {
+    box.innerHTML = `<div class="muted">内部工具清单加载失败：${esc(String(e?.message ?? e))}</div>`;
+  }
+}
 
 // ---- 智能体设置（T-120：模型 API 唯一编辑口 + 生成参数 + 提示词双层） ----
 let agentPresets = [];

@@ -34,9 +34,26 @@ export function resolveWithin(root: string, rel: string): string {
   return abs;
 }
 
+/** 多根版本（T-140）：工作区根之外可附加授权根（如 GoodyBox 数据目录）；
+ *  逐根尝试包含关系，全部不包含才抛 FenceError */
+export function resolveWithinAny(roots: string[], p: string): string {
+  for (const root of roots) {
+    const rootAbs = path.resolve(root);
+    const abs = path.resolve(rootAbs, p);
+    const norm = (x: string) => (process.platform === "win32" ? x.toLowerCase() : x);
+    const nAbs = norm(abs);
+    const nRoot = norm(rootAbs);
+    if (nAbs === nRoot || nAbs.startsWith(nRoot + path.sep)) return abs;
+  }
+  throw new FenceError(
+    `路径越界：${p}（仅限工作区 ${roots.map((r) => path.resolve(r)).join("、")} 内；` +
+      `数据目录外的外部操作请先向用户说明并征得同意）`,
+  );
+}
+
 export function createFsTool(
   rootDir: string,
-  opts?: { writeRoots?: string[]; readOnly?: boolean },
+  opts?: { writeRoots?: string[]; readOnly?: boolean; extraRoots?: string[] },
 ): Tool {
   const spec: ToolSpec = {
     name: "fs",
@@ -81,7 +98,9 @@ export function createFsTool(
     if (!args.action || !args.path) return "错误：缺少 action 或 path";
     let abs: string;
     try {
-      abs = resolveWithin(rootDir, args.path);
+      // T-140：围栏=工作区根+附加授权根（GoodyBox 数据目录——软件数据文件
+      // 可自由读写，运行文件与数据目录之外仍拒）
+      abs = resolveWithinAny([rootDir, ...(opts?.extraRoots ?? [])], args.path);
     } catch (err) {
       return `错误：${String(err)}`;
     }

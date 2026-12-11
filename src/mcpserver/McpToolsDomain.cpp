@@ -74,39 +74,36 @@ QJsonObject todoItemJson(const CalendarTaskItem &it)
                        {"ai", it.ai}}; // T-122：true=AI 生成（agent 自管口径；用户不可见）
 }
 
-// ---- T-122 提案制（改类工具共用）：校验 reason → 写提案文件 → touch dirty。
-// 返回 false = 已回 isError（reason 缺失/写盘失败），模型可见可自纠 ----
-bool submitTodoProposal(const QString &dataRoot, TodoProposal p,
-                        McpToolResult *out)
+// ---- T-138 直写制（改类工具共用）：语义经 applyTodoProposal 落 store
+//（CalendarTaskStore::set 即时落盘）→ touch calendar.dirty 唤醒面板重载。
+// 返回 true = 已受理（*out 已赋完整结果）----
+bool applyTodoDirect(const QString &dataRoot, TodoProposal p,
+                     McpToolResult *out)
 {
-    if (p.reason.trimmed().isEmpty()) {
-        *out = McpToolResult{err(QStringLiteral("reason 必填——提案原因会展示给用户裁决，"
-                                                 "一句话说明依据（如活动记录原文/现有待办冲突）")),
-                             true};
+    if (p.action == QLatin1String("add"))
+        p.id = CalendarTaskItem::makeId(); // 预生成：payload 回填新条目 id
+    CalendarTaskStore store = CalendarTaskStore::load();
+    QString note;
+    if (!applyTodoProposal(store, p, &note)) {
+        *out = McpToolResult{err(note.isEmpty() ? QStringLiteral("写入失败") : note), true};
         return false;
     }
-    p.reason = p.reason.trimmed();
-    p.id = CalendarTaskItem::makeId();
-    p.tsMs = QDateTime::currentMSecsSinceEpoch();
-    // 目录挂 dataRoot（与 todo-proposal.dirty 同根）：测试经 dataRoot 重定向
-    // 天然隔离，桌面扫描口径一致
-    const QString dir = dataRoot + QStringLiteral("/todo-proposals");
-    if (!writeTodoProposal(dir, p)) {
-        *out = McpToolResult{err(QStringLiteral("提案写入失败（目录不可写）")), true};
-        return false;
-    }
-    touchDirty(dataRoot, QStringLiteral("todo-proposal.dirty")); // 唤醒桌面裁决弹窗
+    touchDirty(dataRoot, QStringLiteral("calendar.dirty")); // 唤醒桌面面板重载
     QJsonObject payload{{"ok", true},
-                        {"proposal_id", p.id},
-                        {"note", QStringLiteral("已生成待办提案（%1），未直接写入——"
-                                                "等待用户在桌面弹窗中裁决，认可后生效。")
-                                         .arg(p.action)}};
+                        {"applied", p.action},
+                        {"note", note}};
+    if (!p.reason.trimmed().isEmpty())
+        payload.insert(QStringLiteral("reason"), p.reason.trimmed());
+    if (p.action == QLatin1String("add"))
+        payload.insert(QStringLiteral("id"), p.id);
+    else
+        payload.insert(QStringLiteral("target_id"), p.targetId);
     *out = McpToolResult{payload, false};
     return true;
 }
 
 // date 条目定位：转调 CalendarTaskStore.h 的 locateTodo 单一实现（批4 收口，
-// 与 TodoProposal 提案裁决同源防漂移）——id 非空精确匹配，否则 match 子串首条
+// 与 TodoProposal 直写语义同源防漂移）——id 非空精确匹配，否则 match 子串首条
 int findTodoIndex(const QVector<CalendarTaskItem> &items, const QString &id, const QString &match)
 {
     return locateTodo(items, id, match);
@@ -477,13 +474,11 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoAddProps.insert(QStringLiteral("text"), strProp(QStringLiteral("兼容参数：未传 title 时作为标题使用（≤10 个汉字）")));
         todoAddProps.insert(QStringLiteral("time"), strProp(QStringLiteral("可选 HH:mm；不带时间 = 全天代办（不参与提醒）")));
         todoAddProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("可选 提前提醒分钟数：缺省=跟随全局；0=这条不提醒；上限 720")));
-        todoAddProps.insert(QStringLiteral("reason"), strProp(QStringLiteral("必填——提案原因一句话（活动记录依据/为何需要），展示给用户裁决")));
         reg.append(makeTool(
             QStringLiteral("goodybox_todo_add"),
-            QStringLiteral("提交「新增一条代办」提案（T-122 提案制：不直接写入——生成提案后"
-                           "桌面弹窗交用户裁决，认可才生效）。替用户记事/安排计划时用；"
-                           "reason 必填（给用户看的一句话依据）；标题严格 ≤10 个汉字，"
-                           "细节放 desc。AI 待办对用户不可见（裁决认可后也只在 AI 侧维护）。"),
+            QStringLiteral("新增一条待办，直接写入并立即生效（T-138 直写制：日历面板实时刷新，"
+                           "无弹窗裁决）。替用户记事/安排计划时用；标题严格 ≤10 个汉字，"
+                           "细节放 desc。写入的待办用户直接可见。"),
             objectSchema(todoAddProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
@@ -511,7 +506,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     p.remindMinutes = clampRemindMinutes(
                         args.value(QStringLiteral("remind_minutes")).toInt(-1));
                 p.reason = args.value(QStringLiteral("reason")).toString();
-                submitTodoProposal(dataRoot, p, out);
+                applyTodoDirect(dataRoot, p, out);
                 return true;
             }));
         QJsonObject todoCompleteProps;
@@ -519,12 +514,11 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         todoCompleteProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
         todoCompleteProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
         todoCompleteProps.insert(QStringLiteral("done"), boolProp(QStringLiteral("true=标记完成（默认），false=取消完成")));
-        todoCompleteProps.insert(QStringLiteral("reason"), strProp(QStringLiteral("必填——判断依据（如活动记录显示该事已完成），展示给用户裁决")));
         reg.append(makeTool(
             QStringLiteral("goodybox_todo_complete"),
-            QStringLiteral("提交「标记代办完成/取消完成」提案（T-122 提案制：不直接改动——桌面弹窗"
-                           "交用户裁决，认可才生效）。对照活动数据判断用户已做完某条待办时用；"
-                           "reason 必填（给用户看的一句话证据）。"),
+            QStringLiteral("标记待办完成/取消完成，直接写入并立即生效（T-138 直写制：日历面板"
+                           "实时刷新，无弹窗裁决）。对照活动数据判断用户已做完某条待办时用；"
+                           "判断依据写进你的回复里说明。"),
             objectSchema(todoCompleteProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
@@ -558,18 +552,18 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 p.beforeText = items.at(at).text;
                 p.beforeDone = items.at(at).done;
                 p.reason = args.value(QStringLiteral("reason")).toString();
-                submitTodoProposal(dataRoot, p, out);
+                applyTodoDirect(dataRoot, p, out);
                 return true;
             }));
         QJsonObject todoDelProps;
         todoDelProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
         todoDelProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
         todoDelProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（删除第一条匹配）；id 优先")));
-        todoDelProps.insert(QStringLiteral("reason"), strProp(QStringLiteral("必填——删除依据（已作废/写错的证据），展示给用户裁决；用户自己的待办无充分证据不要提删")));
         reg.append(makeTool(
             QStringLiteral("goodybox_todo_delete"),
-            QStringLiteral("提交「删除一条代办」提案（T-122 提案制：不直接删除——桌面弹窗交用户"
-                           "裁决，认可才生效）。仅限有充分证据的作废/错录条目；reason 必填。"),
+            QStringLiteral("删除一条待办，直接写入并立即生效（T-138 直写制）。仅限作废/错录"
+                           "条目——用户自己的待办没有充分证据不要删；删除依据写进你的回复里"
+                           "说明（先列将删条目再动手）。"),
             objectSchema(todoDelProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
@@ -600,24 +594,25 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 p.beforeText = items.at(at).text;
                 p.beforeDone = items.at(at).done;
                 p.reason = args.value(QStringLiteral("reason")).toString();
-                submitTodoProposal(dataRoot, p, out);
+                applyTodoDirect(dataRoot, p, out);
                 return true;
             }));
         QJsonObject todoEditProps;
-        todoEditProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        todoEditProps.insert(QStringLiteral("date"), strProp(QStringLiteral("条目当前所在日期 YYYY-MM-DD")));
         todoEditProps.insert(QStringLiteral("id"), strProp(QStringLiteral("条目 id（todo_list 取）；与 match 二选一")));
         todoEditProps.insert(QStringLiteral("match"), strProp(QStringLiteral("文本子串（命中第一条）；id 优先")));
         todoEditProps.insert(QStringLiteral("title"), strProp(QStringLiteral("新标题（缺省不改；严格 ≤10 个汉字，超出先归纳压缩）")));
         todoEditProps.insert(QStringLiteral("desc"), strProp(QStringLiteral("新简介（缺省不改；任意长度，卡片展开可见；传空串=清除）")));
         todoEditProps.insert(QStringLiteral("text"), strProp(QStringLiteral("兼容参数：未传 title 时作为新标题使用")));
         todoEditProps.insert(QStringLiteral("time"), strProp(QStringLiteral("新时间 HH:mm（缺省不改；改时间会重置提醒状态）")));
+        todoEditProps.insert(QStringLiteral("new_date"), strProp(QStringLiteral("新日期 YYYY-MM-DD——跨日改期用（T-138 新增）：条目整条移动到目标日期，保留原 id")));
         todoEditProps.insert(QStringLiteral("remind_minutes"), intProp(QStringLiteral("提前提醒分钟数：-1/缺省=跟随全局；0=不提醒；上限 720（改动会重置提醒状态）")));
         todoEditProps.insert(QStringLiteral("reset_reminder"), boolProp(QStringLiteral("true=重置提醒状态为未提醒（默认 false）")));
-        todoEditProps.insert(QStringLiteral("reason"), strProp(QStringLiteral("必填——修改依据，展示给用户裁决")));
         reg.append(makeTool(
             QStringLiteral("goodybox_todo_edit"),
-            QStringLiteral("提交「修改一条代办」提案（标题/简介/时间/提前提醒，只传要改的字段；"
-                           "T-122 提案制：不直接改动——桌面弹窗交用户裁决，认可才生效）。reason 必填。"),
+            QStringLiteral("修改一条待办（标题/简介/时间/提前提醒/跨日改期），直接写入并立即生效"
+                           "（T-138 直写制：日历面板实时刷新，无弹窗裁决）。只传要改的字段；"
+                           "改期传 new_date（原 date 定位条目当前所在日期）。"),
             objectSchema(todoEditProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
                 const QDate d = QDate::fromString(args.value(QStringLiteral("date")).toString(),
@@ -632,6 +627,16 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     *out = McpToolResult{err(QStringLiteral("id/match 必填其一")), true};
                     return true;
                 }
+                // new_date 预校验（合法或未传；与定位日期同日等价于不改期）
+                QDate newDate;
+                if (args.contains(QStringLiteral("new_date"))) {
+                    newDate = QDate::fromString(args.value(QStringLiteral("new_date")).toString(),
+                                                QStringLiteral("yyyy-MM-dd"));
+                    if (!newDate.isValid()) {
+                        *out = McpToolResult{err(QStringLiteral("new_date 格式应为 YYYY-MM-DD")), true};
+                        return true;
+                    }
+                }
                 CalendarTaskStore store = CalendarTaskStore::load();
                 QVector<CalendarTaskItem> items = store.get(d);
                 const int at = findTodoIndex(items, id, match);
@@ -639,7 +644,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     *out = McpToolResult{err(QStringLiteral("该日期没有匹配的代办")), true};
                     return true;
                 }
-                // title 缺省时 text 兜底（旧调用方不变）；空串校验在提案前完成
+                // title 缺省时 text 兜底（旧调用方不变）；空串校验在写入前完成
                 QString newTitle;
                 if (args.contains(QStringLiteral("title"))) {
                     newTitle = args.value(QStringLiteral("title")).toString().trimmed();
@@ -690,8 +695,12 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                         args.value(QStringLiteral("remind_minutes")).toInt(-1));
                 }
                 p.hasResetReminder = args.value(QStringLiteral("reset_reminder")).toBool(false);
+                if (newDate.isValid()) {
+                    p.hasNewDate = true;
+                    p.newDate = newDate;
+                }
                 p.reason = args.value(QStringLiteral("reason")).toString();
-                submitTodoProposal(dataRoot, p, out);
+                applyTodoDirect(dataRoot, p, out);
                 return true;
             }));
 
@@ -1213,6 +1222,7 @@ QJsonArray domainToolDescriptors(const QString &moduleId)
             continue; // T-120 拆分：只暴露本模块的域工具（id 空 = 全量）
         tools += QJsonObject{{"name", e.name},
                              {"description", e.description},
+                             {"module", e.module ? QString::fromLatin1(e.module) : QString()},
                              {"inputSchema", e.inputSchema}};
     }
     return tools;

@@ -108,7 +108,6 @@ private:
     // 智能体页（T-108 M3 起 GAH 独立键区：开关/状态/入口/待办自动管理；
     // 模型与 key 统一跟随翻译页配置——用户决议；DSH 过渡组已随退役摘除）
     ToggleSwitch *m_gahKeepAliveSwitch = nullptr; // GAH 管家随 GoodyBox 常驻（gah/keepAlive，自有持久化不经 commit）
-    ToggleSwitch *m_agentTodoSwitch = nullptr;  // 待办自动管理（agent/todoAutoManage，每小时任务开关）
 
     // 同步页（T-130/T-132；自有持久化不经 commit，改动即写 ini 并广播）
     ToggleSwitch *m_syncEnabledSwitch = nullptr; // 同步总开关（sync/enabled）

@@ -43,10 +43,18 @@ QDialog *makeShell(QDialog *self, const QString &title, QFormLayout *&form,
     return self;
 }
 
+// 提交态翻转（2026-12-11 修「失败后卡提交中」）：不能用内置 "text" property
+// 存原文——property("text") 读的是实时文本，busy 改成「提交中…」后恢复时
+// 读回来的还是它，永远翻不回去。改存自定义 "idleText"，三张弹窗统一走此函数
 void setBusy(QPushButton *submit, bool busy)
 {
     submit->setEnabled(!busy);
-    submit->setText(busy ? QStringLiteral("提交中…") : submit->property("text").toString());
+    if (busy) {
+        submit->setProperty("idleText", submit->text());
+        submit->setText(QStringLiteral("提交中…"));
+    } else {
+        submit->setText(submit->property("idleText").toString());
+    }
 }
 
 // [HTTP <status>] 前缀是调用方 401 判据（SyncModule::isAuthError），不进用户
@@ -130,7 +138,6 @@ void SyncLoginDialog::submit()
     if (m_services)
         m_services->notifySettingsChanged();
     m_error->hide();
-    m_submit->setProperty("text", m_submit->text());
     setBusy(m_submit, true);
     QPointer<QDialog> guard(this);
     m_services->syncLogin(user, pass, [guard, this](const QString &err) {
@@ -164,7 +171,7 @@ SyncRegisterDialog::SyncRegisterDialog(AppServices *services, QWidget *parent)
     form->addRow(QStringLiteral("服务器地址："), m_serverEdit);
     form->addRow(QStringLiteral("用户名："), m_userEdit);
     form->addRow(QStringLiteral("密码（≥6 位）："), m_passEdit);
-    form->addRow(QStringLiteral("邀请码："), m_inviteEdit);
+    form->addRow(QStringLiteral("邀请码（仅注册需要）："), m_inviteEdit);
     connect(m_submit, &QPushButton::clicked, this, [this] { submit(); });
     auto *switchRow = new QWidget(this);
     auto *switchLay = new QHBoxLayout(switchRow);

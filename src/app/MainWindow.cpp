@@ -2,8 +2,6 @@
 
 #include "CaptureHistoryJob.h"
 #include "ExternalSyncWatcher.h"
-#include "core/calendar/TodoProposal.h"
-#include "ui/calendar/TodoProposalDialog.h"
 
 #include <QApplication>
 #include <QDir>
@@ -172,62 +170,9 @@ MainWindow::MainWindow(QObject *parent)
         Settings::instance().syncExternal();
         m_services->notifySettingsChanged();
     });
-    // ---- T-122 AI 待办提案裁决：dirty → 5s 防抖聚合（agent 一轮可连发多提案）
-    // → 裁决对话框常驻单例热刷新；关闭后 10 分钟冷却，到期仍有未裁决提案则
-    // 补弹一次（批4：原实现冷却结束后无任何再现触发） ----
-    if (!m_todoProposalDebounce) {
-        m_todoProposalDebounce = new QTimer(this);
-        m_todoProposalDebounce->setSingleShot(true);
-        m_todoProposalDebounce->setInterval(5000);
-        connect(m_todoProposalDebounce, &QTimer::timeout, this, [this] {
-            const QString root = Paths::dataRoot();
-            const QDir propDir(root + QStringLiteral("/todo-proposals"));
-            if (m_todoProposalCooldown.isValid()
-                && m_todoProposalCooldown.elapsed() < 10 * 60 * 1000)
-                return; // 冷却期：用户刚关过弹窗，不重复打扰（提案保留待下次）
-            if (readTodoProposals(propDir.absolutePath()).isEmpty())
-                return; // 全部已裁决/过期：静默清场
-            m_todoProposalCooldown.start();
-            // parent=nullptr：MainWindow 是 QObject 非窗体，托不住 QWidget——
-            // 裁决对话框作为独立顶层窗（非模态，关后冷却不重复打扰）
-            m_todoProposalDialog = new TodoProposalDialog(
-                root, propDir.absolutePath(),
-                [this](const QString &feedback) {
-                    if (m_services)
-                        m_services->submitAgentEvent(QStringLiteral("answer"), feedback);
-                });
-            connect(m_todoProposalDialog, &TodoProposalDialog::destroyed, this,
-                    [this] {
-                        m_todoProposalDialog = nullptr;
-                        m_todoProposalCooldown.restart(); // 关闭即冷却
-                        m_todoProposalCooldownTimer->start(); // 到期查一轮补弹（批4）
-                    });
-            m_todoProposalDialog->show();
-        });
-    }
-    if (!m_todoProposalCooldownTimer) {
-        m_todoProposalCooldownTimer = new QTimer(this);
-        m_todoProposalCooldownTimer->setSingleShot(true);
-        m_todoProposalCooldownTimer->setInterval(10 * 60 * 1000);
-        connect(m_todoProposalCooldownTimer, &QTimer::timeout, this, [this] {
-            // 冷却到期补弹（批4，兑现 TodoProposalDialog::closeEvent「再现」
-            // 注释承诺）：仍有未裁决提案 → 经既有 debounce 路径补弹一次（其
-            // 回调自带冷却过期/提案非空判定，单飞不重复弹）；无则安静
-            if (m_todoProposalDialog)
-                return; // 单飞护栏：弹窗已在则不打扰
-            if (readTodoProposals(Paths::dataRoot()
-                                  + QStringLiteral("/todo-proposals"))
-                    .isEmpty())
-                return; // 全部已裁决/过期：安静
-            m_todoProposalDebounce->start();
-        });
-    }
-    connect(syncWatcher, &ExternalSyncWatcher::todoProposalsDirty, this, [this] {
-        if (m_todoProposalDialog)
-            m_todoProposalDialog->refresh(); // 已开窗：新提案热刷新
-        else
-            m_todoProposalDebounce->start();
-    });
+    // ---- T-138：T-122 提案裁决链已随「内置接口转 CLI、写入直接生效」退役
+    //（todo-proposal.dirty 不再产生，watcher 信号已摘）——AI 改待办走
+    // goodybox-cli 直写 + calendar.dirty 实时刷新，无弹窗 ----
 
     // 截图历史层后台服务（T-074：标注 + 30 天清理；OCR 走共享服务子进程）
     m_captureHistory = new CaptureHistoryJob(dataRoot, m_ocr, this);

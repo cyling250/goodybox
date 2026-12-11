@@ -33,10 +33,9 @@ export interface McpUserServer {
 }
 
 export interface McpConfig {
-  /** 内置模块 server 目录（缺省取 GAH_MCP_DIR 环境变量，GoodyBox 注入 exe 同目录） */
+  /** @deprecated 内置九模块 server 已删除（goodybox-cli.exe 直调口径），此键不再读取；
+   *  旧档残留原样保留、不回写新值 */
   dir?: string;
-  /** 内置模块启停（缺省键 = 启用；关 = 不拉起、工具不进工具面） */
-  builtin?: Record<string, { enabled?: boolean }>;
   /** 用户自定义 server（键 = 显示名；网页增删改查，热生效） */
   servers?: Record<string, McpUserServer>;
   /** @deprecated T-120 前的单 server 配置：加载时迁移为 servers.custom，仅读不写 */
@@ -143,7 +142,12 @@ export async function loadConfig(home: string): Promise<GahConfig> {
     Object.assign(config.provider, overrides.provider);
   }
   if (overrides.mcp) {
-    Object.assign(config.mcp, overrides.mcp);
+    // 去 builtin：旧档 mcp.builtin 键加载即丢弃（内置九模块 server 删除，
+    // 域能力改由桌面注入的 goodybox-cli.exe 经 shell 工具直调）——不进内存
+    // 配置，后续 persistConfig 也不会把该键回写盘上（无 builtin 键 = 正常态）
+    const rawMcp = overrides.mcp as Record<string, unknown>;
+    delete rawMcp.builtin;
+    Object.assign(config.mcp, rawMcp);
   }
   if (typeof overrides.skillsRoot === "string") config.skillsRoot = overrides.skillsRoot;
   if (typeof overrides.chatIdleMinutes === "number") config.chatIdleMinutes = overrides.chatIdleMinutes;

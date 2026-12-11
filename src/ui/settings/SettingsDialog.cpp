@@ -98,17 +98,18 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_nav->setObjectName("settingsNavList");
     m_nav->setFrameShape(QFrame::NoFrame);
     m_nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_nav->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // 8 个固定分类永不需滚
+    m_nav->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // 9 个固定分类永不需滚
+    // T-140 用户指定九项顺序（快捷键并入通用；智能体更名 GAH智能体；
+    // 截图与贴图更名截图）
     m_nav->addItem(QStringLiteral("通用"));
-    m_nav->addItem(QStringLiteral("快捷键"));
-    m_nav->addItem(QStringLiteral("截图与贴图"));
-    m_nav->addItem(QStringLiteral("翻译"));
-    m_nav->addItem(QStringLiteral("活动监控"));
-    m_nav->addItem(QStringLiteral("全盘秒搜"));
-    m_nav->addItem(QStringLiteral("智能体"));
-    m_nav->addItem(QStringLiteral("同步"));
-    m_nav->addItem(QStringLiteral("收纳盒")); // T-137：自通用页拆出独立成页
+    m_nav->addItem(QStringLiteral("GAH智能体"));
     m_nav->addItem(QStringLiteral("桌面日历"));
+    m_nav->addItem(QStringLiteral("收纳盒"));
+    m_nav->addItem(QStringLiteral("截图"));
+    m_nav->addItem(QStringLiteral("翻译"));
+    m_nav->addItem(QStringLiteral("全盘秒搜"));
+    m_nav->addItem(QStringLiteral("活动监控"));
+    m_nav->addItem(QStringLiteral("同步"));
 
     // 弹性侧划线（T-120）：左导航竖直弹性指示条，与 GAH 网页侧边栏同物理
     // 口径（前沿 300/20 过冲、后沿 90/17 收拢）；先于 setCurrentRow 创建，
@@ -129,15 +130,14 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
         return scroll;
     };
     m_pages->addWidget(wrapInScroll(buildGeneralPage()));
-    m_pages->addWidget(wrapInScroll(buildHotkeysPage()));
+    m_pages->addWidget(wrapInScroll(buildGoodyPage()));
+    m_pages->addWidget(wrapInScroll(buildCalendarPage()));
+    m_pages->addWidget(wrapInScroll(buildBoxPage()));
     m_pages->addWidget(wrapInScroll(buildCapturePage()));
     m_pages->addWidget(wrapInScroll(buildTranslatePage()));
-    m_pages->addWidget(wrapInScroll(buildMonitorPage()));
     m_pages->addWidget(wrapInScroll(buildSearchPage()));
-    m_pages->addWidget(wrapInScroll(buildGoodyPage()));
+    m_pages->addWidget(wrapInScroll(buildMonitorPage()));
     m_pages->addWidget(wrapInScroll(buildSyncPage()));
-    m_pages->addWidget(wrapInScroll(buildBoxPage())); // T-137：收纳盒独立成页
-    m_pages->addWidget(wrapInScroll(buildCalendarPage()));
 
     connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
     m_nav->setCurrentRow(0);
@@ -164,7 +164,8 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
 
 void SettingsDialog::openCalendarPage()
 {
-    m_nav->setCurrentRow(m_nav->count() - 1); // 桌面日历页固定在导航末位
+    // T-140 重排后桌面日历=导航第 3 项（通用/GAH智能体/桌面日历）
+    m_nav->setCurrentRow(2);
 }
 
 // 关闭前冲刷：文本防抖窗口期内关窗（Esc/标题栏 ✕）不丢最后一次编辑
@@ -332,9 +333,10 @@ const HotkeySpec kHotkeySpecs[] = {
 };
 } // namespace
 
-// 通用页：应用简介 + 开机启动 + 外观（T-137：配色方向与颜色模式自日历页/
-// 新增处收拢于此）。开关即点即写注册表（HKCU Run），不经 commitSettings
-//（自有持久化路径），文案按钮自翻转
+// 通用页（T-140 重构）：应用（仅开机启动——GoodyBox 简介卡与快捷键页的
+// 独立入口按用户裁决移除）→ 外观（主题+颜色模式）→ 快捷键（热键录入组自
+// 「快捷键」独立页整体迁入，含恢复默认与状态行）。开机启动开关即点即写
+// 注册表（HKCU Run），不经 commitSettings（自有持久化路径），文案按钮自翻转
 QWidget *SettingsDialog::buildGeneralPage()
 {
     auto *page = newPage(QStringLiteral("通用"));
@@ -343,12 +345,6 @@ QWidget *SettingsDialog::buildGeneralPage()
 
     auto *group = new SettingCardGroup(QStringLiteral("应用"), page);
     lay->addWidget(group);
-
-    group->addCard(new SettingCard(
-        QStringLiteral("GoodyBox"),
-        QStringLiteral("Windows 全局智能管家工具箱——区域截图 · 贴图 · 划词翻译 · "
-                       "全盘秒搜（键位见「快捷键」页）"),
-        page));
 
     auto *autoCard = new SettingCard(
         QStringLiteral("开机启动"),
@@ -363,24 +359,17 @@ QWidget *SettingsDialog::buildGeneralPage()
     autoCard->setTrailingWidget(m_autoStart);
     group->addCard(autoCard);
 
-    // ---- 外观（T-137 收拢：配色方向与颜色模式，全局生效即时重绘） ----
+    // ---- 外观（主题=配色方向，T-140 用户改名；颜色模式浅/深） ----
     auto *appearanceGroup = new SettingCardGroup(QStringLiteral("外观"), page);
     lay->addWidget(appearanceGroup);
 
     auto *themeCard = new SettingCard(
-        QStringLiteral("配色方向"),
-        QStringLiteral("全局配色：日历、收纳盒与菜单；切换即时生效"), page);
+        QStringLiteral("主题"),
+        QStringLiteral("全局配色：日历、收纳盒、菜单与 GAH 网页；切换即时生效"), page);
     m_calThemeCombo = new QComboBox(themeCard);
     for (const QString &id : calendarThemeIds()) {
-        // 色卡小图标：取各方向当前明暗的底板色，下拉里一眼分辨
-        const CalendarThemeTokens tk = calendarThemeTokens(id, uiColorSchemeDark());
-        QPixmap swatch(28, 28);
-        swatch.fill(tk.panelSolid);
-        QPainter swatchPainter(&swatch);
-        swatchPainter.setPen(QPen(QColor(255, 255, 255, 70), 2));
-        swatchPainter.drawRect(1, 1, 25, 25);
-        swatchPainter.end();
-        m_calThemeCombo->addItem(QIcon(swatch), calendarThemeTitle(id), id);
+        // T-139b 用户裁决：下拉不配色示例（渲染不可靠），纯文字项
+        m_calThemeCombo->addItem(calendarThemeTitle(id), id);
     }
     const CalendarSettings cal = CalendarSettings::load();
     const qsizetype themeIdx = calendarThemeIds().indexOf(cal.appearanceTheme);
@@ -402,6 +391,86 @@ QWidget *SettingsDialog::buildGeneralPage()
     m_colorModeCombo->setMinimumWidth(150);
     modeCard->setTrailingWidget(m_colorModeCombo);
     appearanceGroup->addCard(modeCard);
+
+    // ---- 快捷键（T-140：自「快捷键」独立页整体迁入为通用第三组；五键
+    // 录入+恢复默认+状态行，逻辑与持久化路径原样） ----
+    auto *hotkeyGroup = new SettingCardGroup(QStringLiteral("全局快捷键"), page);
+    lay->addWidget(hotkeyGroup);
+
+    for (const HotkeySpec &spec : kHotkeySpecs) {
+        const QString name = QString::fromLatin1(spec.name);
+        const quint32 vk = spec.getVk();
+        const quint32 mods = spec.getMods();
+        // 卡片标题/描述含中文：必须按 UTF-8 解码（fromLatin1 会把每个
+        // UTF-8 字节当西文字符，界面成串乱码，P-094 同族）
+        auto *card = new SettingCard(QString::fromUtf8(spec.title),
+                                     QString::fromUtf8(spec.desc), page);
+        auto *btn = new HotkeyButton(card);
+        btn->setMinimumWidth(190);
+        btn->setKey(vk, mods);
+        connect(btn, &QPushButton::clicked, page, [this, name, btn] {
+            m_hotkeyBefore.insert(name, {btn->vk(), btn->modifiers()}); // 录入前留档
+        });
+        connect(btn, &HotkeyButton::keyChanged, page,
+                [this, name, btn](quint32 vk, quint32 mods) {
+                    QString err;
+                    // 语义色与「测试连接」状态行同口径：失败红字（errText），
+                    // 成功/中性灰档（textTertiary）——原先统一灰档，失败与
+                    // 普通提示视觉权重相同，用户易漏看
+                    const FluentTokens t = fluentTheme(uiColorSchemeDark());
+                    if (m_services && m_services->rebindHotKey(name, vk, mods, &err)) {
+                        saveHotkeySetting(name, vk, mods); // 失败不落盘，绑定居旧键位
+                        m_hotkeyStatus->setText(
+                            QStringLiteral("已生效：%1").arg(btn->text()));
+                        m_hotkeyStatus->setStyleSheet(
+                            QStringLiteral("color: %1;").arg(t.textTertiary));
+                    } else {
+                        const auto before = m_hotkeyBefore.value(name);
+                        btn->setKey(before.first, before.second); // 回显旧键位
+                        m_hotkeyStatus->setText(
+                            QStringLiteral("改键失败：%1").arg(err));
+                        m_hotkeyStatus->setStyleSheet(
+                            QStringLiteral("color: %1;").arg(t.errText));
+                    }
+                });
+        card->setTrailingWidget(btn);
+        m_hotkeyButtons.insert(name, btn);
+        hotkeyGroup->addCard(card);
+    }
+
+    // 恢复默认：五键回出厂组合（个别被占用失败者就地报错并保留现值）
+    auto *resetCard = new SettingCard(
+        QStringLiteral("恢复默认键位"),
+        QStringLiteral("F1 截图 · F3 贴图 · Ctrl+T 划词 · Ctrl+G Harness · Ctrl+Q 秒搜"),
+        page);
+    auto *resetBtn = new QPushButton(QStringLiteral("恢复默认"), resetCard);
+    connect(resetBtn, &QPushButton::clicked, page, [this] {
+        QStringList failed;
+        for (const HotkeySpec &spec : kHotkeySpecs) {
+            const QString name = QString::fromLatin1(spec.name);
+            QString err;
+            if (m_services && m_services->rebindHotKey(name, spec.defVk, spec.defMods, &err)) {
+                saveHotkeySetting(name, spec.defVk, spec.defMods);
+                if (auto *btn = m_hotkeyButtons.value(name))
+                    btn->setKey(spec.defVk, spec.defMods);
+            } else {
+                failed << err;
+            }
+        }
+        // 语义色同「测试连接」状态行口径（部分失败红字，全成灰档）
+        const FluentTokens t = fluentTheme(uiColorSchemeDark());
+        m_hotkeyStatus->setText(failed.isEmpty()
+                                    ? QStringLiteral("已恢复默认键位")
+                                    : QStringLiteral("部分失败：%1").arg(failed.join(QStringLiteral("；"))));
+        m_hotkeyStatus->setStyleSheet(
+            QStringLiteral("color: %1;").arg(failed.isEmpty() ? t.textTertiary : t.errText));
+    });
+    resetCard->setTrailingWidget(resetBtn);
+    hotkeyGroup->addCard(resetCard);
+
+    m_hotkeyStatus = makeHint(QStringLiteral(
+        "点击键位按钮后按下新组合即生效；Esc 取消录入；冲突会被拒绝并回滚原键位。"));
+    lay->addWidget(m_hotkeyStatus);
 
     lay->addStretch();
     return page;
@@ -462,162 +531,6 @@ void SettingsDialog::saveHotkeySetting(const QString &name, quint32 vk, quint32 
         }
     }
     // 未命中静默返回（原语义：未知名字不落盘）
-}
-
-QWidget *SettingsDialog::buildHotkeysPage()
-{
-    auto *page = newPage(QStringLiteral("快捷键"));
-    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
-    Q_ASSERT(lay);
-
-    auto *group = new SettingCardGroup(QStringLiteral("全局快捷键"), page);
-    lay->addWidget(group);
-
-    for (const HotkeySpec &spec : kHotkeySpecs) {
-        const QString name = QString::fromLatin1(spec.name);
-        const quint32 vk = spec.getVk();
-        const quint32 mods = spec.getMods();
-        // 卡片标题/描述含中文：必须按 UTF-8 解码（fromLatin1 会把每个
-        // UTF-8 字节当西文字符，界面成串乱码，P-094 同族）
-        auto *card = new SettingCard(QString::fromUtf8(spec.title),
-                                     QString::fromUtf8(spec.desc), page);
-        auto *btn = new HotkeyButton(card);
-        btn->setMinimumWidth(190);
-        btn->setKey(vk, mods);
-        connect(btn, &QPushButton::clicked, page, [this, name, btn] {
-            m_hotkeyBefore.insert(name, {btn->vk(), btn->modifiers()}); // 录入前留档
-        });
-        connect(btn, &HotkeyButton::keyChanged, page,
-                [this, name, btn](quint32 vk, quint32 mods) {
-                    QString err;
-                    // 语义色与「测试连接」状态行同口径：失败红字（errText），
-                    // 成功/中性灰档（textTertiary）——原先统一灰档，失败与
-                    // 普通提示视觉权重相同，用户易漏看
-                    const FluentTokens t = fluentTheme(uiColorSchemeDark());
-                    if (m_services && m_services->rebindHotKey(name, vk, mods, &err)) {
-                        saveHotkeySetting(name, vk, mods); // 失败不落盘，绑定居旧键位
-                        m_hotkeyStatus->setText(
-                            QStringLiteral("已生效：%1").arg(btn->text()));
-                        m_hotkeyStatus->setStyleSheet(
-                            QStringLiteral("color: %1;").arg(t.textTertiary));
-                    } else {
-                        const auto before = m_hotkeyBefore.value(name);
-                        btn->setKey(before.first, before.second); // 回显旧键位
-                        m_hotkeyStatus->setText(
-                            QStringLiteral("改键失败：%1").arg(err));
-                        m_hotkeyStatus->setStyleSheet(
-                            QStringLiteral("color: %1;").arg(t.errText));
-                    }
-                });
-        card->setTrailingWidget(btn);
-        m_hotkeyButtons.insert(name, btn);
-        group->addCard(card);
-    }
-
-    // 恢复默认：五键回出厂组合（个别被占用失败者就地报错并保留现值）
-    auto *resetCard = new SettingCard(
-        QStringLiteral("恢复默认键位"),
-        QStringLiteral("F1 截图 · F3 贴图 · Ctrl+T 划词 · Ctrl+G Harness · Ctrl+Q 秒搜"),
-        page);
-    auto *resetBtn = new QPushButton(QStringLiteral("恢复默认"), resetCard);
-    connect(resetBtn, &QPushButton::clicked, page, [this] {
-        QStringList failed;
-        for (const HotkeySpec &spec : kHotkeySpecs) {
-            const QString name = QString::fromLatin1(spec.name);
-            QString err;
-            if (m_services && m_services->rebindHotKey(name, spec.defVk, spec.defMods, &err)) {
-                saveHotkeySetting(name, spec.defVk, spec.defMods);
-                if (auto *btn = m_hotkeyButtons.value(name))
-                    btn->setKey(spec.defVk, spec.defMods);
-            } else {
-                failed << err;
-            }
-        }
-        // 语义色同「测试连接」状态行口径（部分失败红字，全成灰档）
-        const FluentTokens t = fluentTheme(uiColorSchemeDark());
-        m_hotkeyStatus->setText(failed.isEmpty()
-                                    ? QStringLiteral("已恢复默认键位")
-                                    : QStringLiteral("部分失败：%1").arg(failed.join(QStringLiteral("；"))));
-        m_hotkeyStatus->setStyleSheet(
-            QStringLiteral("color: %1;").arg(failed.isEmpty() ? t.textTertiary : t.errText));
-    });
-    resetCard->setTrailingWidget(resetBtn);
-    group->addCard(resetCard);
-
-    m_hotkeyStatus = makeHint(QStringLiteral(
-        "点击键位按钮后按下新组合即生效；Esc 取消录入；冲突会被拒绝并回滚原键位。"));
-    lay->addWidget(m_hotkeyStatus);
-    lay->addStretch();
-    return page;
-}
-
-// 全盘秒搜页（T-112 归位：T-097 曾把引擎设置收进「快捷键」页——当时入口仅
-// Ctrl+Q 热键，托盘项已撤；用户裁决独立成页，索引/重建/快照目录与键位录入
-// 是两件事。搜索的键位仍在「快捷键」页录入）
-QWidget *SettingsDialog::buildSearchPage()
-{
-    auto *page = newPage(QStringLiteral("全盘秒搜"));
-    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
-    Q_ASSERT(lay);
-
-    auto *searchGroup = new SettingCardGroup(QStringLiteral("全盘秒搜"), page);
-    lay->addWidget(searchGroup);
-
-    auto *statusCard = new SettingCard(
-        QStringLiteral("索引状态"),
-        QStringLiteral("索引进度与各卷文件数（同一状态行也显示在搜索框底部）"), page);
-    auto *statusRow = new QWidget(statusCard);
-    auto *statusLay = new QHBoxLayout(statusRow);
-    statusLay->setContentsMargins(0, 0, 0, 0);
-    statusLay->setSpacing(8);
-    auto *engineStatusLabel = new QLabel(statusRow);
-    engineStatusLabel->setObjectName("settingsHint");
-    auto refreshEngineStatus = [this, engineStatusLabel] {
-        if (m_services && m_services->searchEngineStatus)
-            engineStatusLabel->setText(m_services->searchEngineStatus());
-    };
-    refreshEngineStatus();
-    statusLay->addWidget(engineStatusLabel);
-    auto *statusRefreshBtn = new QPushButton(QStringLiteral("刷新"), statusRow);
-    connect(statusRefreshBtn, &QPushButton::clicked, statusRow, refreshEngineStatus);
-    // 重建索引是分钟级后台操作：状态行 1s 轮询与搜索框底部的实时状态对齐
-    //（引擎状态 = 进程内字符串读取，代价可忽略）
-    auto *statusTimer = new QTimer(statusRow);
-    connect(statusTimer, &QTimer::timeout, statusRow, refreshEngineStatus);
-    statusTimer->start(1000);
-    statusLay->addWidget(statusRefreshBtn);
-    statusCard->setTrailingWidget(statusRow);
-    searchGroup->addCard(statusCard);
-
-    auto *rebuildCard = new SettingCard(
-        QStringLiteral("重建索引"),
-        QStringLiteral("清空全部快照并按当前盘位重新建立索引（兼容模式卷约 1~3 分钟，"
-                       "后台进行不卡界面，期间搜索用部分就绪的索引）"),
-        page);
-    auto *rebuildBtn = new QPushButton(QStringLiteral("重建索引"), rebuildCard);
-    connect(rebuildBtn, &QPushButton::clicked, page,
-            [this, refreshEngineStatus] {
-                if (m_services && m_services->searchEngineRebuild)
-                    m_services->searchEngineRebuild();
-                refreshEngineStatus();
-            });
-    rebuildCard->setTrailingWidget(rebuildBtn);
-    searchGroup->addCard(rebuildCard);
-
-    auto *dirCard = new SettingCard(
-        QStringLiteral("索引快照目录"),
-        QStringLiteral("快照文件（每卷一个 .idx）的落盘位置；磁盘紧张时可手动清理，"
-                       "下次启动自动重建"),
-        page);
-    auto *dirBtn = new QPushButton(QStringLiteral("打开文件夹"), dirCard);
-    connect(dirBtn, &QPushButton::clicked, page, [] {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::searchIndexDir()));
-    });
-    dirCard->setTrailingWidget(dirBtn);
-    searchGroup->addCard(dirCard);
-
-    lay->addStretch();
-    return page;
 }
 
 // 截图与贴图页：贴图默认保存目录。留空 = F3 不自动落盘；目录不存在由
@@ -763,19 +676,85 @@ QWidget *SettingsDialog::buildMonitorPage()
 
 // 智能体页（T-108 M3 起 GAH 独立键区；T-120 模型 API 组移驻网页——config.json
 // provider 节唯一真源，本页只留应用级控制与网页直达入口）
+QWidget *SettingsDialog::buildSearchPage()
+{
+    auto *page = newPage(QStringLiteral("全盘秒搜"));
+    auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
+    Q_ASSERT(lay);
+
+    auto *searchGroup = new SettingCardGroup(QStringLiteral("全盘秒搜"), page);
+    lay->addWidget(searchGroup);
+
+    auto *statusCard = new SettingCard(
+        QStringLiteral("索引状态"),
+        QStringLiteral("索引进度与各卷文件数（同一状态行也显示在搜索框底部）"), page);
+    auto *statusRow = new QWidget(statusCard);
+    auto *statusLay = new QHBoxLayout(statusRow);
+    statusLay->setContentsMargins(0, 0, 0, 0);
+    statusLay->setSpacing(8);
+    auto *engineStatusLabel = new QLabel(statusRow);
+    engineStatusLabel->setObjectName("settingsHint");
+    auto refreshEngineStatus = [this, engineStatusLabel] {
+        if (m_services && m_services->searchEngineStatus)
+            engineStatusLabel->setText(m_services->searchEngineStatus());
+    };
+    refreshEngineStatus();
+    statusLay->addWidget(engineStatusLabel);
+    auto *statusRefreshBtn = new QPushButton(QStringLiteral("刷新"), statusRow);
+    connect(statusRefreshBtn, &QPushButton::clicked, statusRow, refreshEngineStatus);
+    // 重建索引是分钟级后台操作：状态行 1s 轮询与搜索框底部的实时状态对齐
+    //（引擎状态 = 进程内字符串读取，代价可忽略）
+    auto *statusTimer = new QTimer(statusRow);
+    connect(statusTimer, &QTimer::timeout, statusRow, refreshEngineStatus);
+    statusTimer->start(1000);
+    statusLay->addWidget(statusRefreshBtn);
+    statusCard->setTrailingWidget(statusRow);
+    searchGroup->addCard(statusCard);
+
+    auto *rebuildCard = new SettingCard(
+        QStringLiteral("重建索引"),
+        QStringLiteral("清空全部快照并按当前盘位重新建立索引（兼容模式卷约 1~3 分钟，"
+                       "后台进行不卡界面，期间搜索用部分就绪的索引）"),
+        page);
+    auto *rebuildBtn = new QPushButton(QStringLiteral("重建索引"), rebuildCard);
+    connect(rebuildBtn, &QPushButton::clicked, page,
+            [this, refreshEngineStatus] {
+                if (m_services && m_services->searchEngineRebuild)
+                    m_services->searchEngineRebuild();
+                refreshEngineStatus();
+            });
+    rebuildCard->setTrailingWidget(rebuildBtn);
+    searchGroup->addCard(rebuildCard);
+
+    auto *dirCard = new SettingCard(
+        QStringLiteral("索引快照目录"),
+        QStringLiteral("快照文件（每卷一个 .idx）的落盘位置；磁盘紧张时可手动清理，"
+                       "下次启动自动重建"),
+        page);
+    auto *dirBtn = new QPushButton(QStringLiteral("打开文件夹"), dirCard);
+    connect(dirBtn, &QPushButton::clicked, page, [] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(Paths::searchIndexDir()));
+    });
+    dirCard->setTrailingWidget(dirBtn);
+    searchGroup->addCard(dirCard);
+
+    lay->addStretch();
+    return page;
+}
+
 QWidget *SettingsDialog::buildGoodyPage()
 {
-    auto *page = newPage(QStringLiteral("智能体"));
+    auto *page = newPage(QStringLiteral("GAH智能体"));
     auto *lay = qobject_cast<QVBoxLayout *>(page->layout());
     Q_ASSERT(lay);
 
     // ---- 智能体设置（网页）跳转卡（T-120）：模型 API / 生成参数 / 提示词 /
     // MCP 全部在网页「智能体设置」配置（侧车内热生效，免重启）----
-    auto *webGroup = new SettingCardGroup(QStringLiteral("智能体设置（网页）"), page);
+    auto *webGroup = new SettingCardGroup(QStringLiteral("GAH 管家"), page);
     lay->addWidget(webGroup);
 
     auto *webCard = new SettingCard(
-        QStringLiteral("模型 API · 生成参数 · 提示词 · MCP"),
+        QStringLiteral("设置界面"),
         QStringLiteral("现位于 GAH 管家网页「智能体设置」：接口格式 / Base URL / "
                        "API Key / 模型 / 思考强度 / 上下文上限 / 提示词 / MCP "
                        "模块与自定义 server——保存后热生效；翻译与划词共用此配置"), page);
@@ -788,17 +767,13 @@ QWidget *SettingsDialog::buildGoodyPage()
     webCard->setTrailingWidget(openWebBtn);
     webGroup->addCard(webCard);
 
-    // ---- GAH 管家（主）----
-    auto *gahGroup = new SettingCardGroup(QStringLiteral("GAH 管家（自研侧车）"), page);
-    lay->addWidget(gahGroup);
 
     // 总开关（自有持久化路径不经 commitSettings，与 DSH 常驻开关同款）：
     // 开=启看门狗并立即保活一拍；关=停看门狗并收口侧车
     auto *gahKeepCard = new SettingCard(
         QStringLiteral("GAH 管家随 GoodyBox 常驻"),
         QStringLiteral("自研 always-on 智能体：事件唤醒工作，启动即后台拉起、"
-                       "每分钟检查自动拉回；模型与 API Key 在上方「智能体设置"
-                       "（网页）」入口的网页中配置。关闭即停看门狗并退出侧车"), page);
+                       "每分钟检查自动拉回；模型与 API Key 经下方「设置界面」的网页配置。关闭即停看门狗并退出侧车"), page);
     m_gahKeepAliveSwitch = new ToggleSwitch(gahKeepCard);
     m_gahKeepAliveSwitch->setChecked(Settings::instance().gahKeepAlive());
     connect(m_gahKeepAliveSwitch, &QAbstractButton::toggled, this, [this](bool on) {
@@ -807,7 +782,7 @@ QWidget *SettingsDialog::buildGoodyPage()
             m_services->gahSetKeepAlive(on);
     });
     gahKeepCard->setTrailingWidget(m_gahKeepAliveSwitch);
-    gahGroup->addCard(gahKeepCard);
+    webGroup->addCard(gahKeepCard);
 
     // 运行状态行（搜索页索引状态同型：进程内枚举拼装字符串，1s 轮询代价可忽略）
     auto *gahStatusCard = new SettingCard(
@@ -824,35 +799,7 @@ QWidget *SettingsDialog::buildGoodyPage()
     connect(gahStatusTimer, &QTimer::timeout, gahStatusCard, refreshGahStatus);
     gahStatusTimer->start(1000);
     gahStatusCard->setTrailingWidget(gahStatusLabel);
-    gahGroup->addCard(gahStatusCard);
-
-    // 对话入口（七栏目已开放）：默认浏览器打开带 token 的本机页面
-    auto *gahEntryCard = new SettingCard(
-        QStringLiteral("对话入口"),
-        QStringLiteral("打开 GAH 管家网页（对话/收件箱/自动化任务等七栏目）——默认"
-                       "浏览器打开带令牌的本机页面；侧车不在则自动拉起"), page);
-    auto *gahOpenBtn = new QPushButton(QStringLiteral("打开"), gahEntryCard);
-    connect(gahOpenBtn, &QPushButton::clicked, this, [this] {
-        if (m_services && m_services->gahOpenChat)
-            m_services->gahOpenChat();
-    });
-    gahEntryCard->setTrailingWidget(gahOpenBtn);
-    gahGroup->addCard(gahEntryCard);
-
-    // 归纳时顺带整理待办（T-127 批 2 改口径，原「待办自动管理」独立任务并
-    // 入两小时一次的归纳 run）：开关即写 ini，键不变（agentTodoAutoManage）
-    auto *todoCard = new SettingCard(
-        QStringLiteral("归纳时顺带整理待办"),
-        QStringLiteral("每 2 小时的记录归纳任务顺带从活动与记录推断待办线索，"
-                       "经桌面弹窗提案后增删改查日历代办（代办颜色：白=等待、绿=完成、红=超时）"), page);
-    m_agentTodoSwitch = new ToggleSwitch(todoCard);
-    m_agentTodoSwitch->setChecked(Settings::instance().agentTodoAutoManage());
-    connect(m_agentTodoSwitch, &QAbstractButton::toggled, this, [this](bool on) {
-        Settings::instance().setAgentTodoAutoManage(on);
-    });
-    todoCard->setTrailingWidget(m_agentTodoSwitch);
-    gahGroup->addCard(todoCard);
-
+    webGroup->addCard(gahStatusCard);
 
     lay->addWidget(makeHint(QStringLiteral(
         "GAH 管家与 GoodyBox 同源运行：关闭管家窗口只是回到托盘，定时任务"
@@ -867,9 +814,13 @@ QWidget *SettingsDialog::buildGoodyPage()
 // 密码只作登录提交，不落盘；登录 token 由 SyncModule 写 ini
 // 待办云同步页（T-130/T-132 重做）：设置页只留正常设置项——同步开关、
 // 服务器地址、CA 证书；账号走「登录/注册/修改密码」三个独立弹窗（用户
-// 批注「登录和注册应该是两个弹窗才对」），账号卡显示登录态（已登录：
-// <用户名>）与退出登录。自有持久化不经 commitSettings——控件变更即写
-// ini 并经 notifySettingsChanged 广播（SyncModule 在广播上启停）
+// 批注「登录和注册应该是两个弹窗才对」），账号卡按登录态分派按钮（用户
+// 批注 2026-12-11：已登录只显示修改密码/退出登录，未登录只显示登录/
+// 注册）。登录提示只在「用户开启同步＋需要同步＋发现未登录」时出现——
+// 即本页开关打开瞬间与 401 登录失效两处，其余场景一律静默（启动/探针
+// 对账经 reconcile 门控静默返回，永不弹窗）。自有持久化不经
+// commitSettings——控件变更即写 ini 并经 notifySettingsChanged 广播
+// （SyncModule 在广播上启停）
 QWidget *SettingsDialog::buildSyncPage()
 {
     auto *page = newPage(QStringLiteral("同步"));
@@ -945,7 +896,7 @@ QWidget *SettingsDialog::buildSyncPage()
     caCard->setTrailingWidget(caRow);
     serverGroup->addCard(caCard);
 
-    // ---- 账号（登录态 + 三弹窗入口，T-132 重做）----
+    // ---- 账号（登录态分派按钮 + 三弹窗入口，T-132 重做 + 批注 2026-12-11）----
     auto *accountGroup = new SettingCardGroup(QStringLiteral("账号"), page);
     lay->addWidget(accountGroup);
 
@@ -953,21 +904,28 @@ QWidget *SettingsDialog::buildSyncPage()
         QStringLiteral("账号"),
         QStringLiteral("登录后待办自动双向同步；密码不落盘，token 只存本机 ini"),
         page);
-    m_syncAccountLabel = new QLabel(accountCard);
-    m_syncAccountLabel->setObjectName("settingsHint");
-    const auto refreshAccount = [this] {
-        const Settings &st = Settings::instance();
-        if (st.syncToken().isEmpty())
-            m_syncAccountLabel->setText(QStringLiteral("未登录"));
-        else
-            m_syncAccountLabel->setText(QStringLiteral("已登录：%1")
-                                            .arg(st.syncUsername()));
-    };
-    refreshAccount();
     auto *loginBtn = new QPushButton(QStringLiteral("登录…"), accountCard);
     auto *registerBtn = new QPushButton(QStringLiteral("注册…"), accountCard);
     auto *passwordBtn = new QPushButton(QStringLiteral("修改密码…"), accountCard);
     auto *logoutBtn = new QPushButton(QStringLiteral("退出登录"), accountCard);
+    m_syncAccountLabel = new QLabel(accountCard);
+    m_syncAccountLabel->setObjectName("settingsHint");
+    // 登录态分派按钮（用户批注 2026-12-11）：已登录只显示「修改密码/退出
+    // 登录」，未登录只显示「登录/注册」。每秒状态拍与各登录态变更点（登录/
+    // 注册成功、退出、401 清凭据）都经本函数刷新，按钮随 token 有无翻转
+    const auto refreshAccount = [this, loginBtn, registerBtn, passwordBtn,
+                                 logoutBtn] {
+        const Settings &st = Settings::instance();
+        const bool logged = !st.syncToken().isEmpty();
+        m_syncAccountLabel->setText(logged ? QStringLiteral("已登录：%1")
+                                                 .arg(st.syncUsername())
+                                           : QStringLiteral("未登录"));
+        loginBtn->setVisible(!logged);
+        registerBtn->setVisible(!logged);
+        passwordBtn->setVisible(logged);
+        logoutBtn->setVisible(logged);
+    };
+    refreshAccount();
     // 登录成功统一动作：刷新账号卡 + 广播（token 就位，模块起跑/长轮询挂单）
     const auto afterAuth = [this, refreshAccount] {
         refreshAccount();

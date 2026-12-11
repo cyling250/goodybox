@@ -1,15 +1,14 @@
-// MCP 测试总纲（用户令：确认所有 MCP 正常工作+全量 mock；T-120 随域拆分更新）：
+// MCP 测试总纲（用户令：确认所有 MCP 正常工作+全量 mock；T-120 随域拆分更新，
+// goodybox-cli 切换删除内置九模块：跨语言目录镜像与真模块 exe 用例随之移除）：
 //   1. 假 echo/fail server：McpHub 适配器分支（文本回传/isError 自纠/坏 JSON）
+//      + 零 server 空集（allTools 空、快照空）
 //   2. 契约 mock 全量：goodybox-tools.json 31 件逐一 round-trip（多 server 形态）
-//   3. 真模块 server（exe 存在才跑）：goodybox_mcp_digest 工具清单与契约子集
-//      全等 + 只读安全子集逐件实测（写类工具不做真机写，副作用由 C++
-//      domain_tests 锁定）；九模块归属按名前缀派生，与 C++ moduleOf 同规则
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { execPath } from "node:process";
 import { describe, expect, it } from "vitest";
 import { buildCustomServerEnv, McpHub } from "../src/mcp/client.ts";
-import { MCP_MODULES, TOOL_NAME_ALIASES, normalizeToolName } from "../src/mcp/modules.ts";
+import { TOOL_NAME_ALIASES, normalizeToolName } from "../src/mcp/modules.ts";
 
 /** 轮询等待直至判定成立（MCP 事件异步：child close → onclose 有传播延迟） */
 async function pollUntil<T>(probe: () => T | null, waitMs: number): Promise<T | null> {
@@ -31,34 +30,6 @@ const contract = JSON.parse(
   tools: Array<{ name: string; safe: boolean; args: Record<string, string> }>;
 };
 const names = contract.tools.map((t) => t.name);
-const buildDir = path.resolve(HERE, "../../build/Release");
-const realServer = path.join(buildDir, "goodybox_mcp_digest.exe");
-
-/** 工具 → 模块归属（与 C++ McpToolsDomain.cpp moduleOf / coreToolModule 同规则） */
-function moduleOf(name: string): string {
-  if (name.startsWith("goodybox_calendar_")) return "calendar";
-  if (name.startsWith("goodybox_todo_")) return "todo";
-  if (name.startsWith("goodybox_activity_settings")) return "activity";
-  if (name === "goodybox_activity_daily") return "activity";
-  if (name.startsWith("goodybox_box_")) return "box";
-  if (name.startsWith("goodybox_translate")) return "translate";
-  if (name.startsWith("goodybox_system")) return "system";
-  if (name.startsWith("goodybox_capture_history")) return "capture";
-  if (name === "goodybox_capture_screenshot" || name === "goodybox_capture_ocr_image") return "capture";
-  if (name.startsWith("goodybox_search_files")) return "search";
-  if (name.startsWith("goodybox_digest")) return "digest";
-  return "core";
-}
-
-/** __today__ 占位符 → 当天日期（活动日志/日报按日期取数） */
-function resolveArgs(args: Record<string, string>): Record<string, string> {
-  const today = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(args)) out[k] = v === "__today__" ? todayStr : v;
-  return out;
-}
 
 describe("McpHub（假 echo/fail server）", () => {
   it("list 适配 + echo 文本 + fail isError 自纠文本 + 坏 JSON 自报", async () => {
@@ -89,6 +60,17 @@ describe("McpHub（假 echo/fail server）", () => {
     expect(hub.allTools()).toHaveLength(0);
     expect(hub.snapshot()[0]).toMatchObject({ key: "echo", status: "disabled", enabled: false });
     await hub.stop();
+  });
+
+  // goodybox-cli 切换后的常态：spec 空集（无自定义 server）→ 工具面/快照皆空，
+  // reconcile/stop 照常收口不抛——loop 工具面只剩内置围栏五件也能正常装配
+  it("零 server 空集：allTools/snapshot 为空，reconcile+stop 不抛", async () => {
+    const hub = new McpHub();
+    await hub.reconcile([]);
+    expect(hub.allTools()).toEqual([]);
+    expect(hub.snapshot()).toEqual([]);
+    await hub.stop();
+    expect(hub.allTools()).toEqual([]);
   });
 
   it("失败 server 记 failed + 错误摘要，不拖累其余 server", async () => {
@@ -243,46 +225,9 @@ describe("McpHub（契约 mock 全量：31 件，多 server 形态）", () => {
   });
 });
 
-describe.skipIf(!existsSync(realServer))("McpHub（真 goodybox_mcp_digest）", () => {
-  const digestNames = names.filter((n) => moduleOf(n) === "digest");
-
-  it("tools/list 与契约 digest 子集逐名全等（拆分后单模块只暴露本域）", async () => {
-    expect(digestNames.length).toBe(6); // write/read_daily + write/read_monthly + list/search
-    const hub = new McpHub();
-    await hub.reconcile([
-      { key: "digest", kind: "builtin", title: "摘要", command: realServer, enabled: true },
-    ]);
-    expect(hub.allTools().map((t) => t.spec.name).sort()).toEqual([...digestNames].sort());
-    await hub.stop();
-  });
-
-  it("digest 只读安全子集逐件实测（最小合法入参，结果非错误）", async () => {
-    const hub = new McpHub();
-    await hub.reconcile([
-      { key: "digest", kind: "builtin", title: "摘要", command: realServer, enabled: true },
-    ]);
-    const tools = hub.allTools();
-    const safe = contract.tools.filter((t) => t.safe && moduleOf(t.name) === "digest");
-    expect(safe.length).toBeGreaterThanOrEqual(4);
-    const failures: string[] = [];
-    for (const entry of safe) {
-      const tool = tools.find((t) => t.spec.name === entry.name)!;
-      const out = await tool.execute(JSON.stringify(resolveArgs(entry.args)));
-      if (out.startsWith("错误：")) failures.push(`${entry.name}: ${out.slice(0, 120)}`);
-    }
-    expect(failures, failures.join("\n")).toEqual([]);
-    await hub.stop();
-  });
-});
-
-// ---- 别名与跨语言镜像（工单批1-6，防漂移）：TS 别名↔契约；C++
-// McpModules.cpp 源文本正则提取模块目录/别名表/派发点名与 TS 导出对比。
-// 注：C++ 侧每模块工具全集在 McpToolsDomain.cpp 注册表，无法从
-// McpModules.cpp 可靠提取——按工单退路，以「契约 31 件 × 前缀归属规则」
-// 做 TS↔契约 digest 兜底（残余风险见测试报告）。----
-const cppSource = readFileSync(path.resolve(HERE, "../../src/mcpserver/McpModules.cpp"), "utf8");
-
-describe("别名与跨语言镜像（防漂移）", () => {
+// ---- 别名归一（T-120 改名兼容；goodybox-cli 切换后不再与 C++ 目录镜像对账，
+// 防漂移只保留 TS 别名 ↔ 契约清单一致性）----
+describe("工具名别名归一", () => {
   it("TOOL_NAME_ALIASES 目标都在契约清单内、旧名不在；归一幂等", () => {
     for (const [oldName, newName] of Object.entries(TOOL_NAME_ALIASES)) {
       expect(names, `${oldName} → ${newName} 应在契约清单`).toContain(newName);
@@ -290,43 +235,5 @@ describe("别名与跨语言镜像（防漂移）", () => {
       expect(normalizeToolName(oldName), oldName).toBe(newName);
       expect(normalizeToolName(newName), newName).toBe(newName); // 幂等：新名原样返回
     }
-  });
-
-  it("C++ McpModules.cpp 模块目录与 TS MCP_MODULES 逐条镜像（id/title/exe 同序）", () => {
-    const cppCatalog = [
-      ...cppSource.matchAll(/\{\s*"([a-z]+)",\s*"([^"]*)",\s*"(goodybox_mcp_[a-z]+\.exe)"\s*\}/g),
-    ].map((m) => ({ id: m[1], title: m[2], exe: m[3] }));
-    expect(cppCatalog.map((m) => m.id)).toEqual(MCP_MODULES.map((m) => m.id)); // 集合与顺序
-    for (const [i, cpp] of cppCatalog.entries()) {
-      expect(cpp.exe, cpp.id).toBe(MCP_MODULES[i].exe);
-      expect(cpp.title, cpp.id).toBe(MCP_MODULES[i].title);
-    }
-  });
-
-  it("C++ mcpNormalizeToolName 别名表与 TS TOOL_NAME_ALIASES 全等", () => {
-    const cppAliases = Object.fromEntries(
-      [
-        ...cppSource.matchAll(/QLatin1String\("([a-z_]+)"\)\)\s*return QStringLiteral\("([a-z_]+)"\)/g),
-      ].map((m) => [m[1], m[2]] as const),
-    );
-    expect(cppAliases).toEqual(TOOL_NAME_ALIASES);
-  });
-
-  it("C++ 派发点名工具 ⊆ 契约清单；契约 31 件经前缀规则全落九模块（TS↔契约 digest）", () => {
-    // McpModules.cpp 内全部 goodybox_* 字面量：别名源 5 件 + dispatchTool 点名 7 件
-    const literals = [...new Set([...cppSource.matchAll(/QLatin1String\("(goodybox_[a-z_]+)"\)/g)].map((m) => m[1]))];
-    const dispatched = literals.filter((n) => !(n in TOOL_NAME_ALIASES)); // 剥掉别名源
-    expect(dispatched.filter((n) => !names.includes(n))).toEqual([]);
-    // TS↔契约 digest：契约 31 件全部归属九模块之一，且九模块件件有工具
-    const moduleIds = MCP_MODULES.map((m) => m.id);
-    const byModule = new Map<string, string[]>();
-    for (const n of names) {
-      const mod = moduleOf(n);
-      expect(moduleIds, `${n} 归属 ${mod}`).toContain(mod);
-      const list = byModule.get(mod) ?? [];
-      list.push(n);
-      byModule.set(mod, list);
-    }
-    expect([...byModule.keys()].sort()).toEqual([...moduleIds].sort());
   });
 });

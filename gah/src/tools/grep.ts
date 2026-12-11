@@ -9,7 +9,7 @@
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import type { Tool } from "../loop/loop.ts";
-import { resolveWithin } from "./fs.ts";
+import { resolveWithinAny } from "./fs.ts";
 import { MATCH_CAP, type GrepRequest, type GrepWorkerResult } from "./grepWorker.ts";
 import type { ToolSpec } from "../provider/types.ts";
 
@@ -53,7 +53,10 @@ function runGrepWorker(req: GrepRequest): Promise<GrepWorkerResult> {
   });
 }
 
-export function createGrepTool(rootDir: string): Tool {
+export function createGrepTool(
+  rootDir: string,
+  opts?: { extraRoots?: string[] },
+): Tool {
   const spec: ToolSpec = {
     name: "grep",
     description:
@@ -78,16 +81,29 @@ export function createGrepTool(rootDir: string): Tool {
       return "错误：入参不是合法 JSON";
     }
     if (!args.pattern) return "错误：缺少 pattern";
+    // T-140：起点围栏=工作区根+附加授权根（GoodyBox 数据目录）。工作区内
+    // 起点维持原语义（rootAbs=工作区根+相对 startRel，结果带子路径前缀）；
+    // 起点落在附加根内（如数据目录绝对路径）时搜索根改设为该起点
     let startRel = ".";
+    let rootAbs = path.resolve(rootDir);
     if (args.path) {
       try {
-        resolveWithin(rootDir, args.path); // 围栏校验（起点越界即拒）
-        startRel = args.path;
+        const startAbs = resolveWithinAny(
+          [rootDir, ...(opts?.extraRoots ?? [])],
+          args.path,
+        );
+        const nWorkspace = path.resolve(rootDir).toLowerCase();
+        const nStart = startAbs.toLowerCase();
+        if (nStart === nWorkspace || nStart.startsWith(nWorkspace + path.sep)) {
+          startRel = args.path; // 工作区内：原语义不变
+        } else {
+          rootAbs = startAbs; // 附加根内：搜索根改设为起点（结果相对起点）
+          startRel = ".";
+        }
       } catch (err) {
         return `错误：${String(err)}`;
       }
     }
-    const rootAbs = path.resolve(rootDir);
     let result: GrepWorkerResult;
     try {
       // 坏正则/异常统一以错误文本回模型自纠；匹配全程不占主线程

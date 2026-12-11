@@ -106,6 +106,7 @@ add_library(goodybox_module_gah STATIC
 )
 target_link_libraries(goodybox_module_gah PUBLIC
     goodybox_app_infra
+    goodybox_ui_theming # T-139：网页主题跟随应用（颜色模式+方向 accent 经 ui-theme.json）
 )
 
 # ---- 功能模块：agent 收件表（T-108 M2：手动指令卡/60s 排空/退避死信角标） ----

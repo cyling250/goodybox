@@ -273,18 +273,17 @@ void AgentInboxModule::scheduleTick()
     }
     const auto due = agentharness::dueScheduledTasks(now, m_inbox.bookmarks, m_sched);
     bool fired = false;
-    const bool todoOn = Settings::instance().agentTodoAutoManage();
     // prompt 全文（含 P-109 字面日期头与「上次归纳时刻」增量基线）由
     // builtinTaskText 生成；bookmarks 旧值必须在其读取之后再写新值
     if (due.digest) {
         enqueue(QStringLiteral("schedule"), agentharness::builtinTaskText(
-            agentharness::BuiltinTask::Digest, todoOn, now, m_inbox.bookmarks));
+            agentharness::BuiltinTask::Digest, now, m_inbox.bookmarks));
         m_inbox.bookmarks.insert(QStringLiteral("digest"), now);
         fired = true;
     }
     if (due.monthly) {
         enqueue(QStringLiteral("schedule"), agentharness::builtinTaskText(
-            agentharness::BuiltinTask::Monthly, todoOn, now, m_inbox.bookmarks));
+            agentharness::BuiltinTask::Monthly, now, m_inbox.bookmarks));
         m_inbox.bookmarks.insert(QStringLiteral("monthly"), now);
         fired = true;
     }

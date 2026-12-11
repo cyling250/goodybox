@@ -23,7 +23,6 @@ import { UserTaskStore } from "./schedule/usertasks.ts";
 import { startGateway } from "./gateway/server.ts";
 import { AgentLoop, type Tool } from "./loop/loop.ts";
 import { McpHub, type McpServerSpec } from "./mcp/client.ts";
-import { MCP_MODULES } from "./mcp/modules.ts";
 import { ObsLog, scheduleKind } from "./obs/obs.ts";
 import { ensureAgentsSeed } from "./prompt/agents-seed.ts";
 import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
@@ -152,41 +151,28 @@ async function main(): Promise<void> {
   });
 
   // 工具面：内置围栏五件（fs/grep/shell/ask/schedule_wake）+ MCP 域工具
-  //（越界能力唯一通道，蓝图 §1），全部过审批闸。T-120 起多 server：
-  // 内置按模块（goodybox_mcp_<模块>.exe，9 件）+ 用户自定义（config.mcp
-  // .servers），McpHub 统一拉起/对账，网页可热增删启停
+  //（越界能力唯一通道，蓝图 §1），全部过审批闸。goodybox-cli 切换后 MCP 面
+  // 只剩用户自定义 server（config.mcp.servers）——内置九模块 goodybox_mcp_*
+  // .exe 删除，域能力改由桌面注入的 goodybox-cli.exe 经 shell 工具直调（环境
+  // 变量随 shell 子进程透传）；旧档 mcp.builtin 键加载即丢弃（config.ts）
   const approvalGate = new ApprovalGate();
   const withGate = (t: Tool): Tool => withApproval(t, approvalGate);
   // per-run 模式标记（批 1-2）：runWakeItem 开跑置位、finally 复位——须在
   // 工具装配之前声明，schedule_wake 经闭包继承「排定它的那次 run」的模式
   const runCtx: { stateless: boolean } = { stateless: false };
+  // T-140 用户裁决：GoodyBox 数据目录（GAH 家上级——日历任务/收纳盒/记忆
+  // 等软件数据文件）纳入 fs/grep 围栏授权根，agent 可直接读写；软件运行
+  // 文件（安装目录）与数据目录之外的外部操作仍先向用户请示
+  const dataRootForFence = path.dirname(home);
   const builtinNativeTools = [
-    createFsTool(home),
-    createGrepTool(home),
+    createFsTool(home, { extraRoots: [dataRootForFence] }),
+    createGrepTool(home, { extraRoots: [dataRootForFence] }),
     createShellTool(home),
     createAskUserTool(questions),
     createScheduleWakeTool(inbox, { stateless: () => runCtx.stateless }),
   ].map(withGate);
   const builtinToolNames = builtinNativeTools.map((t) => t.spec.name); // 运行时面板（T-114）
-  // MCP server 目录四级解析：config.mcp.dir → GAH_MCP_DIR（GoodyBox 注入
-  // exe 同目录口径，T-120）→ 旧 GAH_MCP_SERVER 的目录 → 缺省不接入
-  const mcpDir =
-    config.mcp.dir ||
-    process.env.GAH_MCP_DIR ||
-    (process.env.GAH_MCP_SERVER ? path.dirname(process.env.GAH_MCP_SERVER) : "");
-  const builtinMcpSpecs = (): McpServerSpec[] =>
-    MCP_MODULES.map((m) => {
-      const command = mcpDir ? path.join(mcpDir, m.exe) : "";
-      return {
-        key: m.id,
-        kind: "builtin" as const,
-        title: m.title,
-        command,
-        enabled: Boolean(mcpDir && existsSync(command)) &&
-          (config.mcp.builtin?.[m.id]?.enabled ?? true),
-      };
-    });
-  const userMcpSpecs = (): McpServerSpec[] =>
+  const mcpSpecs = (): McpServerSpec[] =>
     Object.entries(config.mcp.servers ?? {}).map(([name, s]) => ({
       key: name,
       kind: "user" as const,
@@ -196,17 +182,15 @@ async function main(): Promise<void> {
       env: s.env,
       enabled: s.enabled !== false,
     }));
-  const mcpSpecs = (): McpServerSpec[] => [...builtinMcpSpecs(), ...userMcpSpecs()];
   const mcpHub = new McpHub();
   await mcpHub.reconcile(mcpSpecs());
   const snap = mcpHub.snapshot();
   const connectedCount = snap.filter((s) => s.status === "connected").length;
   const failedKeys = snap.filter((s) => s.status === "failed").map((s) => `${s.title}（${s.error ?? ""}）`);
-  if (!mcpDir) {
-    console.error("gah mcp: 未找到内置模块目录（config.mcp.dir / GAH_MCP_DIR）——仅内置工具可用");
-  } else if (failedKeys.length > 0) {
+  // 零 server = 正常态（内置删除后常见形态），静默不打日志
+  if (failedKeys.length > 0) {
     console.error(`gah mcp: ${connectedCount}/${snap.length} 个 server 已接入；失败：${failedKeys.join("、")}`);
-  } else {
+  } else if (snap.length > 0) {
     console.log(`gah mcp: ${connectedCount}/${snap.length} 个 server 已接入`);
   }
   // 工具面热更新闭环：MCP 增删启停后重建（T-120；下一轮 run 生效）
@@ -759,7 +743,6 @@ async function main(): Promise<void> {
       toggleSkill: (name, enabled) => ({ ok: contextAdmin.setSkillEnabled(name, enabled) }),
       mcpList: () => mcpAdmin.mcpList(),
       toggleTool: (name, enabled) => ({ ok: mcpAdmin.setToolEnabled(name, enabled) }),
-      mcpModuleSet: (id, enabled) => mcpAdmin.mcpModuleSet(id, enabled),
       mcpServerUpsert: (name, data) => mcpAdmin.mcpServerUpsert(name, data),
       mcpServerDelete: (name) => mcpAdmin.mcpServerDelete(name),
       providerGet: () => providerAdmin.providerGet(),

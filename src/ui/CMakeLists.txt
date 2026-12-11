@@ -132,8 +132,6 @@ add_library(goodybox_ui_calendar STATIC
     calendar/CalendarPanel.h
     calendar/CalendarTodoPanel.cpp
     calendar/CalendarTodoPanel.h
-    calendar/TodoProposalDialog.cpp
-    calendar/TodoProposalDialog.h
     calendar/TodoAlertDialog.cpp
     calendar/TodoAlertDialog.h
     calendar/CalendarSearchForm.cpp

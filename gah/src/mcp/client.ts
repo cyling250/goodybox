@@ -1,7 +1,7 @@
 // ============================================================
-// MCP 多 server Hub（T-120 拆分）：按模块/用户配置并行管理 N 个 stdio
-// server——内置模块 server（goodybox_mcp_<模块>.exe）与用户自定义 server
-// 统一拉起、适配工具、汇报状态（ZCode「Settings → MCP」口径：每条可见
+// MCP 多 server Hub（T-120 拆分）：并行管理 N 个 stdio server——
+// goodybox-cli 切换后只剩用户自定义 server（config.mcp.servers），统一
+// 拉起、适配工具、汇报状态（ZCode「Settings → MCP」口径：每条可见
 // 连接状态与错误）。对齐 ZCode「插件=功能模块=一个 MCP server」的组织法。
 // 工具错误（isError）以文本回给模型自纠，不抛——与 fs 工具口径一致。
 // ============================================================
@@ -14,7 +14,7 @@ import type { ToolSpec } from "../provider/types.ts";
 const CALL_TIMEOUT_MS = 120_000; // 域工具含 OCR/截图等重活，上限放宽
 const LIST_TIMEOUT_MS = 15_000;
 
-export type McpServerKind = "builtin" | "user";
+export type McpServerKind = "user";
 export type McpServerState = "connected" | "failed" | "disabled";
 
 /**
@@ -25,8 +25,7 @@ export type McpServerState = "connected" | "failed" | "disabled";
  *（USERPROFILE/HOMEDRIVE/HOMEPATH/LOCALAPPDATA/APPDATA/PROGRAMFILES/
  * PROGRAMDATA）：npx/uvx 型 server 定位用户目录/包缓存必需，均非机密；
  * 凭据类变量绝不放行。
- * parentEnv 可注入（测试矩阵用）；内置九模块不走此路（自家 exe，保持 SDK
- * 缺省安全继承不变）。
+ * parentEnv 可注入（测试矩阵用）。
  */
 const CUSTOM_ENV_WHITELIST = [
   "SystemRoot",
@@ -61,12 +60,12 @@ export function buildCustomServerEnv(
   return { ...out, ...(spec.env ?? {}) };
 }
 
-/** 一个 MCP server 的期望形态（reconcile 的输入；内置与用户自定义同构） */
+/** 一个 MCP server 的期望形态（reconcile 的输入；goodybox-cli 切换后只剩用户自定义） */
 export interface McpServerSpec {
-  /** 唯一键：内置 = 模块 id；用户自定义 = 配置键名 */
+  /** 唯一键：用户自定义 = 配置键名 */
   key: string;
   kind: McpServerKind;
-  /** 展示名（内置 = 中文模块名；用户自定义 = 配置键名） */
+  /** 展示名（用户自定义 = 配置键名） */
   title: string;
   command: string;
   args?: string[];
@@ -240,9 +239,8 @@ export class McpHub {
       const transport = new StdioClientTransport({
         command: spec.command,
         args: spec.args ?? [],
-        // 内置九模块（spec.env 缺省）保持 SDK 缺省安全继承不变；自定义 server
-        // 走 buildCustomServerEnv 白名单——不再整体继承父环境，防机密泄漏
-        env: spec.kind === "user" ? buildCustomServerEnv(spec) : spec.env,
+        // 统一走 buildCustomServerEnv 白名单——不再整体继承父环境，防机密泄漏
+        env: buildCustomServerEnv(spec),
         stderr: "ignore", // server 的诊断走 stderr，混入会污染我们的日志面
       });
       // 子进程死亡感知（工单批3-3）：stdio server 崩溃后 SDK 触发 transport

@@ -298,53 +298,50 @@ namespace {
 // 任务头（P-109 字面注入延续）：日期/时刻由调用方系统时钟给出，正文零推理
 const QString kDigestBody = QStringLiteral(
     "这是 GoodyBox 预置的定时归纳任务（每两小时一次），供桌面日历展示今日摘要。请：\n"
-    "1) 调 goodybox_activity_daily 取活动增量——since 参数传上文「上次归纳时刻」；\n"
-    "2) 调 goodybox_digest_read_daily 读今天已有的日报（如有，date 传上文给出的今天日期）；\n"
-    "3) 合并归纳后调 goodybox_digest_write_daily 写回今天日期的日报——每次都是对本日"
-    "记录的增量更新（保留原有条目，把最新的键入与活动补充进去）。\n"
+    "1) shell 执行 `$GOODYBOX_CLI activity_daily --json '{\"since\":\"<上次归纳时刻>\"}'`"
+    "取活动增量——since 传上文「上次归纳时刻」；\n"
+    "2) shell 执行 `$GOODYBOX_CLI digest_read_daily --json '{\"date\":\"<今天日期>\"}'`"
+    "读今天已有的日报（如有）；\n"
+    "3) 合并归纳后执行 `$GOODYBOX_CLI digest_write_daily`（参数 JSON 带日期与内容）"
+    "写回今天日期的日报——每次都是对本日记录的增量更新（保留原有条目，把最新的键入"
+    "与活动补充进去）。\n"
     "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、增量修订），不存在"
     "才新建；禁止改名或另存副本。本时段没有新活动数据时不要改写文件。\n");
 
-// 原 kTodoPrompt 第 2 步起全文保留；首句按合并口径改写（活动/日报归纳轮已取数，
-// 不再重复调工具）；原文末尾「哪些提案仍在等待裁决」句随无历史运行删除——
-// 收尾由统一收尾行承担
+// T-138 直写制：提案制规则整段退役（reason 必填/AI 标记不可见/弹窗裁决），
+// 改为「写入即生效 + 删除类从严 + 防幻觉复核」三条款；工具调用统一 shell +
+// $GOODYBOX_CLI 口径
 const QString kTodoAppendix = QStringLiteral(
     "另外请顺手整理待办：\n"
-    "1) 结合上面已取的活动数据与今日日报，调 goodybox_todo_list 看今天起未来 7 天的"
-    "已有待办；\n"
+    "1) 结合上面已取的活动数据与今日日报，shell 执行 "
+    "`$GOODYBOX_CLI todo_list` 看今天起未来 7 天的已有待办；\n"
     "2) 按真实合理需求管理待办：活动或记录显示用户说过要做、要记住、要跟进的事"
-    "（能推断出日期——今天、明天或未来某天）就用 goodybox_todo_add 提交新增提案"
+    "（能推断出日期——今天、明天或未来某天）就用 `$GOODYBOX_CLI todo_add` 新增"
     "（能确定时刻就写 HH:mm，不确定就不写 time）；记录清楚显示某条待办用户已经做完"
-    "的，用 goodybox_todo_complete 提交完成提案（附活动记录证据）；已作废或写错的"
-    "用 goodybox_todo_edit / goodybox_todo_delete 提交修正提案。\n"
-    "提案制规则（系统约束，必须遵守）：\n"
-    "- goodybox_todo_add/complete/edit/delete 的 reason 参数必填：一句话依据，会"
-    "展示在桌面弹窗里交用户逐条裁决（认可才生效）。工具回包提示 reason 缺失时，"
-    "补上原因原样重发即可。\n"
-    "- 你写的待办带 AI 标记，对用户不可见（由你在 todo_list 里经 ai 字段识别）——"
-    "不要向用户复述这些条目的存在，除非用户主动问。\n"
-    "- 用户自己的待办绝不能不告而删：删除提案必须有充分证据；判断用户已完成时优先"
-    "提「标记完成」提案而不是删除。\n"
-    "- 防幻觉铁律：任何 add/complete/edit/delete 调用之后，必须再次调 "
-    "goodybox_todo_list 复核，并在最终回复中引用受影响条目的 id；没有 todo_list "
-    "结果佐证，绝不声称「已更新/已完成」。\n"
+    "的，用 todo_complete 标记完成（依据写进回复）；已作废或写错的用 todo_edit / "
+    "todo_delete 修正。\n"
+    "直写制规则（系统约束，必须遵守）：\n"
+    "- 写入/修改/删除都直接生效（日历实时刷新，无确认弹窗）——动手前想清楚，"
+    "依据写进最终回复让用户知情。\n"
+    "- 用户自己的待办绝不能不告而删：删除必须有充分证据，回复里先列出将删条目"
+    "与依据；判断用户已完成时优先标记完成而不是删除。\n"
+    "- 防幻觉铁律：任何 add/complete/edit/delete 调用之后，必须再次执行 "
+    "todo_list 复核，并在最终回复中引用受影响条目的 id；没有 todo_list 结果"
+    "佐证，绝不声称「已更新/已完成」。\n"
+    "- 跨日改期用 todo_edit 的 new_date 参数（原 date 定位条目当前所在日期）。\n"
     "每条代办标题严格 ≤10 个汉字，细节与上下文放 desc 简介（任意长度），超长的先"
     "归纳压缩再写标题。\n");
 
 const QString kClosingTodoOn = QStringLiteral(
-    "收尾：用一段话总结——本次日报补充了什么时段、提交了哪些待办提案及 reason 要点、"
+    "收尾：用一段话总结——本次日报补充了什么时段、新增/修改了哪些待办及依据要点、"
     "核对后无需变更的事项；不要提问。本任务不写 memory/ 文件（记忆由夜间整备统一维护）。\n");
-
-const QString kClosingTodoOff = QStringLiteral(
-    "收尾：用一段话总结——本次日报补充了什么时段、核对后无需变更的事项；不要提问。"
-    "本任务不写 memory/ 文件（记忆由夜间整备统一维护）。\n");
 
 const QString kMonthlyBody = QStringLiteral(
     "这是 GoodyBox 预置的月报探查任务（每天晚上一次）。请：\n"
-    "1) 调 goodybox_digest_list 列出本月本日之前的全部日报与当月月报；\n"
-    "2) 调 goodybox_digest_read_monthly 读当月月报，对照检查是否收录了本日之前"
-    "每个有日报的日子的要点；\n"
-    "3) 有缺漏就把缺的日报要点增量并入当月月报（goodybox_digest_write_monthly，"
+    "1) shell 执行 `$GOODYBOX_CLI digest_list` 列出本月本日之前的全部日报与当月月报；\n"
+    "2) shell 执行 `$GOODYBOX_CLI digest_read_monthly` 读当月月报，对照检查是否收录了"
+    "本日之前每个有日报的日子的要点；\n"
+    "3) 有缺漏就把缺的日报要点增量并入当月月报（`$GOODYBOX_CLI digest_write_monthly`，"
     "单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
     "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的记录由"
     "归纳任务负责。\n"
@@ -352,7 +349,7 @@ const QString kMonthlyBody = QStringLiteral(
 
 } // namespace
 
-QString builtinTaskText(BuiltinTask task, bool todoEnabled, qint64 nowMs,
+QString builtinTaskText(BuiltinTask task, qint64 nowMs,
                         const QHash<QString, qint64> &lastFired)
 {
     const QDateTime now = QDateTime::fromMSecsSinceEpoch(nowMs);
@@ -377,8 +374,8 @@ QString builtinTaskText(BuiltinTask task, bool todoEnabled, qint64 nowMs,
     return head
         + QStringLiteral("上次归纳时刻：%1（本次只归纳此后的活动）。\n").arg(since)
         + kDigestBody
-        + (todoEnabled ? kTodoAppendix : QString())
-        + (todoEnabled ? kClosingTodoOn : kClosingTodoOff);
+        + kTodoAppendix
+        + kClosingTodoOn;
 }
 
 } // namespace agentharness

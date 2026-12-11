@@ -126,14 +126,14 @@ ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
 //   归纳任务追加「上次归纳时刻：<date> HH:mm（本次只归纳此后的活动）。」
 //   ——取 lastFired["digest"]；不存在或不是今天 → 今天 00:00。
 //   调用方必须先读 lastFired（本函数）再写新 bookmark，否则增量基线自参照。
-// todoEnabled 只作用于归纳任务（原独立待办任务的内容并入，首句改为
+// T-140 用户裁决：归纳待办并入为默认行为（开关退役），附录恒在。
 // 「结合上面已取的活动数据与今日日报」；提案制规则逐字保留）。
 enum class BuiltinTask
 {
     Digest,
     Monthly,
 };
-QString builtinTaskText(BuiltinTask task, bool todoEnabled, qint64 nowMs,
+QString builtinTaskText(BuiltinTask task, qint64 nowMs,
                         const QHash<QString, qint64> &lastFired);
 
 } // namespace agentharness

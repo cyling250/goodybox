@@ -167,33 +167,30 @@ add_library(goodybox_mcpserver STATIC
 target_link_libraries(goodybox_mcpserver PUBLIC goodybox_core Qt6::Core Qt6::Gui)
 target_include_directories(goodybox_mcpserver PUBLIC "${CMAKE_SOURCE_DIR}/src")
 
-# ---- T-120 域拆分：每功能模块一个独立 MCP server exe（goodybox_mcp_<模块>），
-# 工具面按模块隔离（GAH McpHub 按模块拉起/停收，网页按模块卡片分组）；
-# 模块 id 经编译期宏注入薄入口 module_main.cpp
-set(GOODYBOX_MCP_MODULES calendar todo activity box translate system capture search digest)
-foreach(_mod ${GOODYBOX_MCP_MODULES})
-    add_executable(goodybox_mcp_${_mod}
-        src/mcpserver/module_main.cpp
+# ---- T-120 域拆分（九个 goodybox_mcp_<模块> stdio exe）已随 T-138 路线裁决
+# 退役：内置接口改走 goodybox-cli.exe（AI 经 shell 直调，同注册表零重写）；
+# gah 只保留用户自定义 MCP。goodybox_mcpserver 静态库保留=CLI 的逻辑源 ----
+add_executable(goodybox_cli
+    src/mcpserver/cli_main.cpp
+)
+set_target_properties(goodybox_cli PROPERTIES OUTPUT_NAME goodybox-cli)
+target_link_libraries(goodybox_cli PRIVATE
+    goodybox_mcpserver
+    goodybox_core # RapidOcrService（capture OCR 工具异步引擎子进程）+ Paths
+    Qt6::Core
+    Qt6::Gui
+)
+if(EXISTS "${QT_BIN_DIR}/windeployqt.exe")
+    # CLI exe 与 GoodyBox 同目录，共用其已部署的 Qt 运行库；D3D 编译器三件
+    # 由 GoodyBox 的 POST_BUILD 部署后剔除，这里若再默认部署会把三件放回
+    #（残留约 20MB 混入安装包），并发构建时还会争抢创建同一文件，故跳过
+    add_custom_command(TARGET goodybox_cli POST_BUILD
+        COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release -no-translations
+            --no-system-d3d-compiler --no-system-dxc-compiler
+            "$<TARGET_FILE:goodybox_cli>"
+        COMMENT "Deploying Qt runtime for goodybox-cli"
     )
-    target_compile_definitions(goodybox_mcp_${_mod} PRIVATE GOODYBOX_MCP_MODULE=${_mod})
-    target_link_libraries(goodybox_mcp_${_mod} PRIVATE
-        goodybox_mcpserver
-        goodybox_core # RapidOcrService（capture 模块 OCR 工具异步引擎子进程）
-        Qt6::Core
-        Qt6::Gui
-    )
-    if(EXISTS "${QT_BIN_DIR}/windeployqt.exe")
-        # 模块 exe 与 GoodyBox 同目录，共用其已部署的 Qt 运行库；D3D 编译器三件
-        # 由 GoodyBox 的 POST_BUILD 部署后剔除，这里若再默认部署会把三件放回
-        # （残留约 20MB 混入安装包），并发构建时还会争抢创建同一文件，故跳过
-        add_custom_command(TARGET goodybox_mcp_${_mod} POST_BUILD
-            COMMAND "${QT_BIN_DIR}/windeployqt.exe" --release -no-translations
-                --no-system-d3d-compiler --no-system-dxc-compiler
-                "$<TARGET_FILE:goodybox_mcp_${_mod}>"
-            COMMENT "Deploying Qt runtime for goodybox_mcp_${_mod}"
-        )
-    endif()
-endforeach()
+endif()
 
 # （T-078 M1）dsh_poc 与 WebView2Loader 部署随 DshWindow/WebView2Host 嵌入壳
 # 退役——主界面切换 dsh 官方 Electron 桌面端，GoodyBox 退居后台服务。

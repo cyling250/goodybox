@@ -9,9 +9,11 @@
 // （timingSafeEqual 常量时间比较）、POST 读体＋JSON.parse、错误响应形态。
 // ============================================================
 
+import { execFile } from "node:child_process";
 import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
@@ -28,6 +30,103 @@ const INBOX_TEXT_CAP = 4000;
 const EMPTY_SNAPSHOT: ObsSnapshot = { tools: [], schedules: [], calls: [], events: [] };
 
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
+
+// ---- 网页主题（网页改造批）：桌面端颜色模式+四方向配色由 GahModule 写
+// GAH_HOME/ui-theme.json，网页启动经 GET /ui/theme 拉取。GAH_HOME 解析同
+// main.ts（env 注入，缺省 ~/.gah）；每请求现读（设置变更即热跟随）；文件
+// 缺失/坏档/字段非法逐项落深色默认（现网默认色，网页侧不另做校验）。----
+const DEFAULT_THEME = {
+  mode: "dark",
+  accent: "#5b93ff",
+  accentHover: "#79a6ff",
+  accentSoft: "rgba(91,147,255,.18)",
+  accentStrong: "#416fdc",
+  accentStrongHover: "#3d6ce0",
+  onAccent: "#ffffff",
+};
+
+function readUiTheme(): Record<string, string> {
+  try {
+    const home = process.env.GAH_HOME || path.join(os.homedir(), ".gah");
+    const parsed = JSON.parse(readFileSync(path.join(home, "ui-theme.json"), "utf8")) as Record<string, unknown>;
+    const str = (v: unknown, fallback: string) => (typeof v === "string" && v ? v : fallback);
+    return {
+      mode: parsed.mode === "light" ? "light" : "dark",
+      accent: str(parsed.accent, DEFAULT_THEME.accent),
+      accentHover: str(parsed.accentHover, DEFAULT_THEME.accentHover),
+      accentSoft: str(parsed.accentSoft, DEFAULT_THEME.accentSoft),
+      accentStrong: str(parsed.accentStrong, DEFAULT_THEME.accentStrong),
+      accentStrongHover: str(parsed.accentStrongHover, DEFAULT_THEME.accentStrongHover),
+      onAccent: str(parsed.onAccent, DEFAULT_THEME.onAccent),
+    };
+  } catch {
+    return { ...DEFAULT_THEME };
+  }
+}
+
+// ---- 内置域 CLI（goodybox-cli 直调口径）：网页「内部工具」管理面两端点
+// （GET /cli/tools 清单透传 + POST /cli/toggle 门禁开关）。门禁状态存 GAH 家
+// ui-cli-tools.json 的 disabled 数组（已停用工具的短名，即剥掉 goodybox_ 前缀；
+// 文件缺失=全部启用），CLI 每次调用现读该文件，网关只负责写。----
+
+/** spawn goodybox-cli 的超时守护（卡死的假 CLI/真 CLI 都不许拖住网关请求） */
+const CLI_TIMEOUT_MS = 5000;
+
+function cliHome(): string {
+  return process.env.GAH_HOME || path.join(os.homedir(), ".gah");
+}
+
+/** goodybox_ 全名 → 短名（无前缀原样返回；开关落盘一律用短名） */
+function cliShortName(name: string): string {
+  return name.startsWith("goodybox_") ? name.slice("goodybox_".length) : name;
+}
+
+/** spawn GOODYBOX_CLI tools → 解析后的 JSON 数组。未设环境变量/超时/非零退出/
+ * 坏输出一律抛错，由路由层转 503。cwd 取 GAH 家：与门禁文件同源目录，CLI 侧
+ * 相对路径解析有稳定落点。 */
+async function cliToolsList(): Promise<unknown> {
+  const exe = process.env.GOODYBOX_CLI;
+  if (!exe) throw new Error("GOODYBOX_CLI 未设置（侧车环境变量缺失）");
+  const stdout = await new Promise<string>((resolve, reject) => {
+    execFile(exe, ["tools"], { timeout: CLI_TIMEOUT_MS, windowsHide: true, cwd: cliHome() }, (err, out, stderr) => {
+      if (err) reject(new Error(`goodybox-cli tools 失败：${String(stderr || err.message).slice(0, 300)}`));
+      else resolve(String(out));
+    });
+  });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error("goodybox-cli tools 输出不是合法 JSON");
+  }
+  if (!Array.isArray(parsed)) throw new Error("goodybox-cli tools 输出不是 JSON 数组");
+  return parsed;
+}
+
+/** ui-cli-tools.json 读改写：disabled 数组按开关增删（true 移除/false 加入，
+ * 幂等不重复），未知字段原样保留。缺失/坏档视为全启用并以此为基础写回（自愈）。
+ * 原子写：同目录 tmp 落盘后 rename 替换（Windows MoveFileEx REPLACE_EXISTING）。 */
+function writeCliToggle(short: string, enabled: boolean): { ok: true; name: string; enabled: boolean } {
+  const file = path.join(cliHome(), "ui-cli-tools.json");
+  mkdirSync(cliHome(), { recursive: true });
+  let doc: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      doc = parsed as Record<string, unknown>;
+    }
+  } catch { /* 缺失/坏档 → 从空档案重建 */ }
+  const disabled = Array.isArray(doc.disabled)
+    ? (doc.disabled as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  const next = enabled
+    ? disabled.filter((x) => x !== short)
+    : disabled.includes(short) ? disabled : [...disabled, short];
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ...doc, disabled: next }, null, 2) + "\n");
+  renameSync(tmp, file);
+  return { ok: true, name: short, enabled };
+}
 
 export interface GatewayHandlers {
   /** chat.send：同步流式轮（episode 归档由实现方落账）；串行由实现方保证 */
@@ -50,12 +149,10 @@ export interface GatewayHandlers {
   skillContent(name: string): { content: string };
   /** 技能逐项开关（关=不注入提示词装配） */
   toggleSkill(name: string, enabled: boolean): { ok: boolean };
-  /** MCP 清单（T-120 重做：modules=内置模块卡片 / servers=用户自定义） */
+  /** MCP 清单（goodybox-cli 切换：servers=用户自定义，内置九模块已删） */
   mcpList(): Record<string, unknown>;
   /** MCP 工具逐项开关（关=不进模型工具面） */
   toggleTool(name: string, enabled: boolean): { ok: boolean };
-  /** 内置模块启停（T-120：热生效 + 持久化 config.mcp.builtin） */
-  mcpModuleSet(id: string, enabled: boolean): Promise<{ ok: boolean }>;
   /** 用户自定义 server 增改（T-120：name 为键，热生效） */
   mcpServerUpsert(
     name: string,
@@ -235,6 +332,15 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
       },
     },
 
+    // 网页主题（网页自身用）：鉴权跟随页面其他 fetch 的现状（api() 带
+    // Bearer token），路由表口径不变
+    {
+      method: "GET", path: "/ui/theme", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, readUiTheme());
+      },
+    },
+
     // 状态看板（用户知情权：队列/排定/任务/记忆）
     {
       method: "GET", path: "/status", auth: true, bodyLimit: null,
@@ -356,18 +462,7 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
         json(res, 200, handlers.toggleTool(name, enabled));
       },
     },
-    // ---- MCP 管理面（T-120）：内置模块启停 + 用户自定义 server CRUD ----
-    {
-      method: "POST", path: "/mcp/module", auth: true, bodyLimit: 4096,
-      handler: async ({ res, body }) => {
-        const { id, enabled } = body as { id?: string; enabled?: boolean };
-        if (!id || typeof enabled !== "boolean") {
-          json(res, 400, { error: "id/enabled required" });
-          return;
-        }
-        json(res, 200, await handlers.mcpModuleSet(id, enabled));
-      },
-    },
+    // ---- MCP 管理面（goodybox-cli 切换）：用户自定义 server CRUD ----
     {
       method: "POST", path: "/mcp/servers", auth: true, bodyLimit: 16 * 1024,
       handler: async ({ res, body }) => {
@@ -388,6 +483,30 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
           return;
         }
         json(res, 200, await handlers.mcpServerDelete(name));
+      },
+    },
+    // ---- 内置域 CLI 门禁（网页「内部工具」管理面）：清单透传 + disabled 开关。
+    // 清单失败是依赖侧故障（CLI 缺失/卡死/坏输出）而非请求错，回 503 而非 400。----
+    {
+      method: "GET", path: "/cli/tools", auth: true, bodyLimit: null,
+      handler: async ({ res }) => {
+        try {
+          json(res, 200, await cliToolsList());
+        } catch (err) {
+          json(res, 503, { error: err instanceof Error ? err.message : String(err) });
+        }
+      },
+    },
+    {
+      method: "POST", path: "/cli/toggle", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        const { name, enabled } = body as { name?: string; enabled?: boolean };
+        const short = typeof name === "string" ? cliShortName(name.trim()) : "";
+        if (!short || typeof enabled !== "boolean") {
+          json(res, 400, { error: "name/enabled required" });
+          return;
+        }
+        json(res, 200, writeCliToggle(short, enabled));
       },
     },
     // ---- 模型 API（T-120 智能体设置页唯一编辑口）----

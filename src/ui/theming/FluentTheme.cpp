@@ -207,6 +207,9 @@ QString fluentInputQss(const FluentTokens &t)
         "QLineEdit:disabled, QPlainTextEdit:disabled, QTextEdit:disabled,"
         "QSpinBox:disabled, QComboBox:disabled {"
         "  color: %6; background: %5; }"
+        // 步进箭头退役（T-139c 用户反馈：看不清且不想要——数字只手输，
+        // 键盘上下键仍可增减）：上下按钮宽高压零
+        "QSpinBox::up-button, QSpinBox::down-button { width: 0; height: 0; }"
         "QComboBox::drop-down { border: none; width: 24px; }"
         "QComboBox QAbstractItemView { background: %7; color: %3;"
         "  border: 1px solid %8; border-radius: 4px;"

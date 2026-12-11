@@ -18,6 +18,8 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include "ui/ThemeColors.h"         // uiColorSchemeDark（T-139 网页主题解析）
+#include "ui/theming/FluentTheme.h" // fluentTheme（方向 accent 来源）
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QNetworkAccessManager>
@@ -253,6 +255,12 @@ void GahModule::init(AppServices &services)
     // 旧 INI 键在首启做一次性迁移（config 缺 key 而 INI 有 → 迁入）
     migrateProviderFromIni();
 
+    // T-139：GAH 网页主题跟随应用（颜色模式浅/深 + 方向 accent）——落
+    // ui-theme.json，gateway /ui/theme 供网页取；设置变更即重写（网页刷新生效）
+    writeUiThemeFile();
+    connect(&services, &AppServices::settingsChanged, this,
+            [this] { writeUiThemeFile(); });
+
     // 设置页双槽（T-108 整页重写）：总开关（开=启看门狗并立即保活一拍；
     // 关=停看门狗并收口侧车——GAH 无手动唤起面，关停即完全停摆）与
     // 状态行（1s 轮询读，进程内枚举拼装毫秒级）
@@ -337,6 +345,36 @@ void GahModule::shutdown()
 // provider 节成为唯一真源。仅当 config 缺 apiKey 且 INI translate/apiKey 有值
 // 时迁入（key/baseURL/model + id 按 baseURL 逐商映射 + apiKeyEnv/contextTokens
 // 兜底）——老用户升级首启自动搬家，之后 INI 键成只读遗档不再写
+// GAH 网页主题（T-139）：颜色模式浅/深 + 当前方向 accent 写 GAH 家
+// ui-theme.json；gateway /ui/theme 原样回给网页（网页据此切 CSS 主题块）。
+// accentSoft 是 #AARRGGBB（Fluent 口径），转 rgba() 直接可用
+void GahModule::writeUiThemeFile()
+{
+    const bool dark = uiColorSchemeDark();
+    const FluentTokens t = fluentTheme(dark);
+    const QColor soft(QString::fromLatin1(t.accentSoft));
+    const QString softRgba = QStringLiteral("rgba(%1,%2,%3,%4)")
+                                 .arg(soft.red())
+                                 .arg(soft.green())
+                                 .arg(soft.blue())
+                                 .arg(QString::number(soft.alphaF(), 'f', 2));
+    const QJsonObject o{
+        {QStringLiteral("mode"), dark ? QStringLiteral("dark") : QStringLiteral("light")},
+        {QStringLiteral("accent"), QString::fromLatin1(t.accent)},
+        {QStringLiteral("accentHover"), QString::fromLatin1(t.accentHover)},
+        {QStringLiteral("accentSoft"), softRgba},
+        {QStringLiteral("accentStrong"), QString::fromLatin1(t.accentPressed)},
+        {QStringLiteral("accentStrongHover"), QString::fromLatin1(t.accentHover)},
+        {QStringLiteral("onAccent"), QString::fromLatin1(t.onAccent)},
+    };
+    QDir().mkpath(Paths::gahHome());
+    QFile f(Paths::gahHome() + QStringLiteral("/ui-theme.json"));
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        f.close();
+    }
+}
+
 void GahModule::migrateProviderFromIni()
 {
     const QString cfgPath = Paths::gahHome() + QStringLiteral("/config.json");
@@ -464,10 +502,43 @@ void GahModule::revokeSlots()
 // 在跑（自家子进程）则无事；不在则：孤儿（上一代 GoodyBox 崩溃遗留，pidfile
 // 认领）收掉 → 下一拍重建；否则静默拉起（GAH_HOME 注入家目录，凭据经环境
 // 变量注入、不落 GAH 盘——蓝图 §4）。父死子活同 DSH，退出路径才显式收口
+// goodybox-cli 技能文档种子（T-138，仅缺才建）：GAH 技能面让 agent 随时
+// 可查 CLI 用法；运行路径经 GOODYBOX_CLI 环境变量（ensureGah 注入），本文
+// 档只教调用形态与语义要点，不硬编码绝对路径。用户可改写技能页内容
+void GahModule::seedCliSkillDoc()
+{
+    const QString dir = Paths::gahHome() + QStringLiteral("/skills/goodybox-cli");
+    const QString file = dir + QStringLiteral("/SKILL.md");
+    if (QFileInfo::exists(file))
+        return;
+    QDir().mkpath(dir);
+    QFile f(file);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    f.write(QStringLiteral(
+                "# goodybox-cli —— 内置域接口命令行\n\n"
+                "> 由 GoodyBox 预置（仅缺才建）；运行路径在环境变量 GOODYBOX_CLI。\n\n"
+                "## 调用形态\n\n"
+                "```bash\n"
+                "\"$GOODYBOX_CLI\" <tool> --json '<参数JSON>'\n"
+                "\"$GOODYBOX_CLI\" tools            # 全部工具+参数说明（含每件 enabled 开关态）\n"
+                "```\n\n"
+                "## 要点\n\n"
+                "- 写类操作（todo_add/todo_edit/todo_complete/todo_delete 等）直接生效：\n"
+                "  桌面日历实时刷新，无确认弹窗；动手前想清楚，依据写进回复。\n"
+                "- 跨日改期：todo_edit 传 new_date（原 date 定位条目当前所在日期）。\n"
+                "- 防幻觉铁律：任何写操作之后必须再跑 todo_list 复核，回复引用条目 id。\n"
+                "- 删除从严：只删作废/错录条目，先列将删项与依据；判断已做完优先标记完成。\n"
+                "- 某工具调用被拒（已在设置「内部工具」停用）时，换替代工具或向用户说明。\n")
+                .toUtf8());
+    f.close();
+}
+
 void GahModule::ensureGah()
 {
     if (m_shuttingDown)
         return; // 反装配闸（T-118）：补拉竞态——网关刚就绪即被二次收口拖死退出
+    seedCliSkillDoc(); // T-138：goodybox-cli 技能文档（仅缺才建）
     const QString root = gahSourceRoot();
     if (root.isEmpty()) {
         static bool warned = false; // 看门狗 60s 一拍，缺失告警只发一次
@@ -552,12 +623,12 @@ void GahModule::ensureGah()
     m_gah->setWorkingDirectory(root);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GAH_HOME"), Paths::gahHome());
-    // MCP 域工具桥（T-120 域拆分）：goodybox_mcp_<模块>.exe 系列与本 exe
-    // 同目录（打包位与开发树口径一致——build/Release 含全部产物）；GAH 侧
-    // 按 GAH_MCP_DIR 逐模块解析权威来源
-    const QString mcpDir = QCoreApplication::applicationDirPath();
-    if (QFileInfo::exists(mcpDir + QStringLiteral("/goodybox_mcp_calendar.exe")))
-        env.insert(QStringLiteral("GAH_MCP_DIR"), mcpDir);
+    // 内置域接口命令行（T-138 路线裁决：MCP 九模块退役，AI 经 shell 直调
+    // goodybox-cli.exe——同目录产物；GOODYBOX_CLI 供技能文档与提示词引用）
+    const QString cliPath =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/goodybox-cli.exe");
+    if (QFileInfo::exists(cliPath))
+        env.insert(QStringLiteral("GOODYBOX_CLI"), cliPath);
     // 内置间隔覆盖文件路径（T-109 批3：自动化任务页写、AgentInboxModule 读，
     // 跨进程文件协议对齐 ExternalSyncWatcher dirty 先例）
     env.insert(QStringLiteral("GAH_OVERRIDES_FILE"),

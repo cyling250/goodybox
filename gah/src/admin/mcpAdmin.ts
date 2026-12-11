@@ -1,8 +1,8 @@
 // ============================================================
-// admin/mcpAdmin：MCP 管理面（T-120 重做：内置模块卡片 + 用户自定义
-// server CRUD）。清单装饰、工具逐项开关、内置模块启停、用户 server
-// 增删——全部热生效（对账 hub → 重建工具面）；配置落盘经 main 装配
-// 注入的 persistConfig（provider/mcp 两节共用）。
+// admin/mcpAdmin：MCP 管理面（T-120 重做；goodybox-cli 切换去 builtin：
+// 内置九模块 server 删除，只剩用户自定义 server CRUD）。清单装饰、工具
+// 逐项开关、用户 server 增删——全部热生效（对账 hub → 重建工具面）；
+// 配置落盘经 main 装配注入的 persistConfig（provider/mcp 两节共用）。
 // 批 6 自 main.ts 按域拆出（行为等价，基准 = 既有全部用例）；
 // 闭包状态变成员，依赖经 main 装配显式注入（admin/* 互不引用）。
 // ============================================================
@@ -11,13 +11,13 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { McpHub, McpServerSpec } from "../mcp/client.ts";
-import { MCP_MODULES, normalizeToolName } from "../mcp/modules.ts";
+import { normalizeToolName } from "../mcp/modules.ts";
 import type { GahConfig } from "../config/config.ts";
 
 export interface McpAdminDeps {
   /** MCP server 统一拉起/对账（main 装配持有） */
   mcpHub: McpHub;
-  /** GAH 配置对象（mcp.servers / mcp.builtin 就地变更，main 同源可见） */
+  /** GAH 配置对象（mcp.servers 就地变更，main 同源可见） */
   config: GahConfig;
   /** 内置围栏工具名（运行时面板 T-114，main 装配传入） */
   builtinToolNames: string[];
@@ -27,7 +27,7 @@ export interface McpAdminDeps {
     read(): { disabledSkills: string[]; disabledTools: string[] };
     write(state: { disabledSkills: string[]; disabledTools: string[] }): boolean;
   };
-  /** MCP spec 现算（内置+用户自定义；spec 编排留在 main 装配层） */
+  /** MCP spec 现算（用户自定义；spec 编排留在 main 装配层） */
   getSpecs: () => McpServerSpec[];
   /** 工具面热重建（main 装配：loop.setTools(allTools())） */
   rebuildTools: () => void;
@@ -42,7 +42,6 @@ export function createMcpAdmin(deps: McpAdminDeps): {
   mcpList(): Record<string, unknown>;
   setToolEnabled(name: string, enabled: boolean): boolean;
   applyMcpSpecs(): Promise<boolean>;
-  mcpModuleSet(id: string, enabled: boolean): Promise<{ ok: boolean }>;
   mcpServerUpsert(
     name: string,
     data: Record<string, unknown>,
@@ -51,7 +50,7 @@ export function createMcpAdmin(deps: McpAdminDeps): {
   openDir(kind: string, name?: string): { ok: boolean };
 } {
   const { mcpHub, config, builtinToolNames, webState, getSpecs, rebuildTools } = deps;
-  // ---- MCP 管理面（T-120 重做：内置模块卡片 + 用户自定义 server CRUD）----
+  // ---- MCP 管理面（goodybox-cli 切换：只剩用户自定义 server）----
   const mcpList = () => {
     const st = webState.read();
     const decorate = (entry: ReturnType<McpHub["snapshot"]>[number]) => ({
@@ -69,8 +68,7 @@ export function createMcpAdmin(deps: McpAdminDeps): {
     });
     const snap = mcpHub.snapshot();
     return {
-      modules: snap.filter((s) => s.kind === "builtin").map(decorate),
-      servers: snap.filter((s) => s.kind === "user").map(decorate),
+      servers: snap.map(decorate),
       builtinTools: builtinToolNames,
     };
   };
@@ -128,16 +126,6 @@ export function createMcpAdmin(deps: McpAdminDeps): {
     config.mcp.servers = servers;
     return { ok: true };
   };
-  // 内置模块启停（热生效）
-  const mcpModuleSet = async (id: string, enabled: boolean): Promise<{ ok: boolean }> => {
-    if (!MCP_MODULES.some((m) => m.id === id)) return { ok: false };
-    const builtin = { ...(config.mcp.builtin ?? {}) };
-    if (enabled) delete builtin[id]; // 缺省键 = 启用（配置面保持最小）
-    else builtin[id] = { enabled: false };
-    config.mcp.builtin = builtin;
-    if (!deps.persistConfig()) return { ok: false };
-    return { ok: await applyMcpSpecs() };
-  };
   // 用户自定义 server 增改（热生效；name 为键）
   const mcpServerUpsert = async (
     name: string,
@@ -182,7 +170,6 @@ export function createMcpAdmin(deps: McpAdminDeps): {
     mcpList,
     setToolEnabled,
     applyMcpSpecs,
-    mcpModuleSet,
     mcpServerUpsert,
     mcpServerDelete,
     openDir,

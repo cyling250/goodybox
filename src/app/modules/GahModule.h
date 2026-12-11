@@ -46,10 +46,12 @@ public:
 
 private:
     void ensureGah();          // sidecar 在跑则无事，孤儿收口，否则静默拉起
+    void seedCliSkillDoc();    // T-138：goodybox-cli 技能文档种子（仅缺才建）
     void keepAlive();          // 60s 看门狗一拍 = ensureGah（开关守卫在首行）
     void shutdownSidecar();    // 收口侧车（设置开关关停与模块退出共用）
     void revokeSlots();        // 撤销五个 AppServices 槽（仅 shutdown 反装配路径，R5-08）
     void migrateProviderFromIni(); // T-120：INI 旧 API 键一次性迁入 config.json provider 节
+    void writeUiThemeFile();       // T-139：GAH 网页主题（颜色模式+方向 accent）落 ui-theme.json
     void openGatewayView(const QString &view); // 带参直达网页栏目（?view=，跳转卡用）
     void ensureDigestWatcher(); // 工作摘要落盘监听（自 DshModule 移植，M3 接管）
     QString queueSummary();     // 收件队列/排定/待确认摘要（读 GAH home 小文件，30s 缓存）

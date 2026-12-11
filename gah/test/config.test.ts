@@ -60,6 +60,38 @@ describe("config 旧形单 server 配置迁移（T-120）", () => {
   });
 });
 
+// 去 builtin：内置九模块 server 删除（改 goodybox-cli.exe 直调），
+// 旧档 mcp.builtin 键加载即丢弃——不进内存配置，后续 persistConfig 也不回写
+describe("config 旧档 mcp.builtin 键迁移（去 builtin）", () => {
+  it("旧档含 mcp.builtin → 加载后该键不存在（不崩溃），servers 等其余键照常读取", async () => {
+    const home = await tempHome();
+    await writeFile(
+      path.join(home, "config.json"),
+      JSON.stringify({
+        mcp: {
+          builtin: { digest: { enabled: false }, calendar: { enabled: true } },
+          servers: { mine: { command: "C:\\x\\mine.exe", enabled: true } },
+        },
+      }),
+      "utf8",
+    );
+    const config = await loadConfig(home);
+    expect((config.mcp as unknown as Record<string, unknown>).builtin).toBeUndefined();
+    expect(config.mcp.servers?.mine).toEqual({ command: "C:\\x\\mine.exe", enabled: true });
+  });
+
+  it("无 builtin 键 = 正常态：仅 servers 的配置加载不变形", async () => {
+    const home = await tempHome();
+    await writeFile(
+      path.join(home, "config.json"),
+      JSON.stringify({ mcp: { servers: { a: { command: "x.exe" } } } }),
+      "utf8",
+    );
+    const config = await loadConfig(home);
+    expect(config.mcp).toEqual({ servers: { a: { command: "x.exe" } } });
+  });
+});
+
 // 坏档兜底（工单批3-1）：config.json 写半截/坏掉时回全默认继续起服，
 // 不再抛错使 main fatal——与 session/inbox/tasks「坏档跳过」口径一致
 describe("config 坏档兜底", () => {

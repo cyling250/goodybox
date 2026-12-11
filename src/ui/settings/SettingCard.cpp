@@ -42,20 +42,28 @@ SettingCard::SettingCard(const QString &title, const QString &desc, QWidget *par
     lay->setContentsMargins(16, 12, 16, 12); // 单行密度对齐 Win11 卡片（T-137 小字退役）
     lay->setSpacing(8);
 
-    // 标题行：标题 + 可选 ⓘ 图标（悬停出描述全文 tooltip）
-    m_title = new QLabel(title, this);
+    // 标题行：标题 + 可选 ⓘ 图标（悬停出描述全文 tooltip）。图标紧贴标题
+    // 文字（T-137b 用户批注：不是贴在右侧尾随控件旁）——标题行内部弹性
+    // 收口在图标之后，卡片级弹性由 titleRow 本体承担
+    auto *titleRow = new QWidget(this);
+    auto *titleLay = new QHBoxLayout(titleRow);
+    titleLay->setContentsMargins(0, 0, 0, 0);
+    titleLay->setSpacing(6);
+    m_title = new QLabel(title, titleRow);
     m_title->setObjectName("settingCardTitle");
-    lay->addWidget(m_title, 1, Qt::AlignVCenter);
+    titleLay->addWidget(m_title);
     if (!desc.isEmpty()) {
         // tooltip 走富文本让长描述自动折行（QToolTip 纯文本不折行）
         setToolTip(QStringLiteral("<p style='white-space:pre-wrap'>%1</p>")
                        .arg(desc.toHtmlEscaped()));
-        m_infoIcon = new QLabel(this);
+        m_infoIcon = new QLabel(titleRow);
         m_infoIcon->setPixmap(renderInfoIcon(QColor(150, 150, 150),
                                              devicePixelRatioF()));
         m_infoIcon->setToolTip(toolTip()); // 图标本体也吃悬停
-        lay->addWidget(m_infoIcon, 0, Qt::AlignVCenter);
+        titleLay->addWidget(m_infoIcon);
     }
+    titleLay->addStretch();
+    lay->addWidget(titleRow, 1, Qt::AlignVCenter);
 }
 
 void SettingCard::setInfoIconColor(const QColor &c)
