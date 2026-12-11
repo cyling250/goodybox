@@ -17,7 +17,7 @@
 - **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ GAH 自研智能体管家（T-108：always-on 侧车 + 侧边栏网页（T-120 三分区）+ MCP 九模块 31 件域工具）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
 - **仓库布局（T-129，2026-12-09 起父目录式）**：F:\GoodyBox 为父目录（非 git 仓），下辖三仓——`desktop\`（本仓，cyling250/goodybox）、`mobile\`（goodybox-mobile 骨架）、`server\`（goodybox-sync-server 骨架）；三端同步需求书 [requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
-- **当前版本**：0.6.1。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`
+- **当前版本**：0.7.0（2026-12-11 发版：tag v0.7.0 + Release 线上 release_id 478208807，资产 GoodyBox-Setup-0.7.0-20261211_2110.exe 49,630,953B；门禁 vitest 238 绿/tsc 净/域测 149 绿，perf 257ms·972MB 无劣化）。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`。**私有仓注意：匿名 API 404，应用内「检查更新」（UpdateChecker/Downloader 无凭据）在私有仓下必然失效**（v0.6.1 起旧状；修法=转公开或嵌 token，用户裁决项未决）
 - **技术栈**：
   - C++17，代码统一在 `goodybox` 命名空间
   - Qt 6.8.3 LTS（LGPL 动态链接，本地免安装套件 `tools/qt/6.8.3/msvc2022_64`，不依赖全局 Qt）
@@ -70,9 +70,15 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **46dd289**（12-10 用户令推：46dd289=同步账号弹窗互切 / 23fc9bf=T-081b 孤儿清理不退线程 / 6555e79=T-134），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；v0.6.1 正式 Release 已线上（12-03 经 API 发布；该包不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master 9158fce 全量重链（12-09 14:54 T-129 迁移重链，0 警）+侧车跑 repo gah（14:5x 拉起：宿主 19204+侧车 33284，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / ctest 137 槽绿**（12-08 合并树实测：恰两线并集 222+16/124+13；build-check 旁路，0 代码警告）；**T-136/T-137 已落码已重链已推送**（单笔 **7a9af2e** 上 origin/master，2026-12-11 用户令「推送提交」；色卡原型入库 desktop\原型\色卡\）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d674229**（12-11 用户两令推：0c42c1b=T-138/139/140+账号卡登录态分派+登录弹窗修复、d674229=v0.7.0 版本 bump+perf 脚本修复；其下 fe9fbec/7a9af2e=T-136/T-137、46dd289=同步账号弹窗互切、23fc9bf=T-081b、6555e79=T-134），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；**v0.7.0 正式 Release 已线上（2026-12-11 经 API 发布：release_id 478208807，资产 GoodyBox-Setup-0.7.0-20261211_2110.exe 49,630,953B；仓库 private→匿名 API 404，应用内「检查更新」失效为旧状待用户裁决）**；v0.6.1 旧包 12-03 发布（不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master **d674229** 全量重链（12-11 21:03 v0.7.0 发版重链 0 警；0.7.0 exe 21:2x 拉起，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / 域测 149 绿 / tsc 净**（12-11 v0.7.0 发版门禁；build-check 旁路，0 代码警告）；**T-136~T-140 已落码已重链已上库**（fe9fbec/7a9af2e=T-136/T-137、0c42c1b=T-138~140+账号卡修复，2026-12-11 用户令「提交推送」；色卡原型入库 desktop\原型\色卡\）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
+
+### T-141 桌面端 v0.7.0 发版（版本 bump + 门禁 + Inno 打包 + GitHub Release）
+- **执行智能体**：Agent_20261211202500
+- **结果**：✅ 版本两处 bump 0.7.0；门禁 vitest 238 绿/tsc 净/域测 149 绿；perf 基线 257ms·972MB 无劣化（12-02 对照）；ISCC 打包 dist/GoodyBox-Setup-0.7.0-20261211_2110.exe（49,630,953B）；提交 d674229 + tag v0.7.0 已推，Release（id 478208807）经 API 发布+资产上传毕；生产实例已重启 0.7.0 构建
+- **相关坑**：P-126
+- **遗留**：私有仓下应用内「检查更新」匿名 404 必然失效（v0.6.1 起旧状），修法=转公开或嵌 token，待用户裁决
 
 ### T-137 设置界面重构+文案润色（通用四项/收纳盒独立页/实时重绘/ⓘ/文案润色 14 处）
 - **执行智能体**：Agent_20261210215000
@@ -218,7 +224,7 @@
 
 > 维护智能体：Agent_20261205202308
 
-**T-139 GAH 网页主题化+六条真机反馈（2026-12-11 落码+测试绿+生产重链；待真机验收/提交）**
+**T-139 GAH 网页主题化+六条真机反馈（2026-12-11 落码+测试绿+生产重链；已提交 0c42c1b 并随 v0.7.0 发版）**
 - 目标：用户六条——①配色下拉删色示例（渲染坏，用户裁决直接删）②③GAH 网页配色跟主题（颜色模式浅/深+方向 accent）④技能页全文展开收不回⑤网页解释文案收 ⓘ⑥收件箱撤派活入口。需求单 [requirements/20261211-gah-web-theme.md](../requirements/20261211-gah-web-theme.md)
 - 已完成：桌面=配色下拉纯文字项+GahModule 落 GAH_HOME/ui-theme.json（mode/accent/accentHover/accentSoft/onAccent，settingsChanged 即重写）；gah=gateway GET /ui/theme（路由表 47 条）+web 浅色 CSS 块（Fluent light 官方中性色）+accent 注入（fetch /ui/theme 失败静默保持深色）+弹性侧划线标签色浅色适配+全文 toggle 收起隐藏外挂 pre（bug=pre 在 details 外收起不隐藏）+19 处解释文案收 .info-i（CSS 圆圈 i+原生 title）+收件箱撤 wakeInput/wakeSend（/wake 端点与 Ctrl+Alt+G 原生卡保留）
 - 验证：build 全量 0 代码警告；ctest **149 绿**；gah vitest **236 绿**（+/ui/theme 3 断言组+路由表 47 条）+ tsc 干净；生产重链 exe 11:4x 拉起 20108，ui-theme.json 实证落盘（宣纸墨朱深色 accent）
@@ -229,7 +235,7 @@
 
 - 关键上下文：主题通道=ui-theme.json 文件（网页加载取一次，刷新生效——与桌面其余窗口重开生效同口径）；网页浅色中性色=Fluent light 官方值（不逐方向做中性色）；ETI 弹性划线标签色随主题重涂（硬编码 RGB 改 setPalette）
 
-**T-138 AI 日历控制改 CLI 路线（2026-12-11 落码+测试绿+生产重链；待真机验收/提交）**
+**T-138 AI 日历控制改 CLI 路线（2026-12-11 落码+测试绿+生产重链；已提交 0c42c1b 并随 v0.7.0 发版）**
 - 起因：agent 经 MCP todo_edit 改待办——提案写成功、弹窗链也触发，但模型日期语义错误（说 12-12 提案落 12-11）+ 提案裁决链体感=「控制失败」。用户路线裁决：内置接口全走 CLI + **内置九模块 MCP 删除、只保留用户自定义 MCP**（批注终裁）+ 写入直接生效。需求单 [requirements/20261211-cli-route.md](../requirements/20261211-cli-route.md)
 - 已完成：①goodybox-cli.exe（子命令=工具名去前缀，--json 透传 runDomainTool 单表注册表零重写；`tools` 子命令列 schema+enabled；逐工具门禁 Settings::cliToolEnabled——设置页停用即拒）②todo 四工具直写 tasks.json+calendar.dirty（TodoProposal 收编为直写语义单元：applyTodoProposal 保留、文件协议函数删除；**todo_edit 新增 new_date 跨日改期**；todo_add 摘 ai 强制打标）③提案裁决链退役：MainWindow watcher/TodoProposalDialog/ExternalSyncWatcher 信号/相关测试全拆 ④九个 goodybox_mcp_*.exe 目标删除（goodybox_mcpserver 库保留=CLI 逻辑源；McpModules 精简为模块目录+旧名归一）⑤内部工具设置页（仿 MCP 卡片模式：九模块卡+逐工具开关，自有持久化即写即生效）⑥GahModule 注入 GOODYBOX_CLI + GAH_HOME/skills/goodybox-cli/SKILL.md 种子（仅缺才建）⑦AgentHarness 三段定时任务提示词 + gah prompt.ts/agents-seed.ts 全改 CLI 口径
 - 验证：build 全量 0 代码警告；ctest **149 绿**；gah vitest **235 绿**（代理改造−6+3 用例）+ tsc 干净；CLI 端到端冒烟（add→list→delete 临时库 + 生产库 todo_list 只读）
@@ -374,6 +380,12 @@
 - **原因**：真类是 goodybox::AppServices；cpp 后续 include 的头声明了命名空间内版本——/permissive- 严格查找下，定义处（命名空间内）的 `AppServices` 解析到 goodybox::AppServices，与声明处（全局前向）类型不同 → 签名失配。
 - **解决**：前置声明挪进 namespace goodybox。教训：**前置声明必须与真类同作用域**；排查手法=最小 TU + /permissive- 开关 A/B 复现，再以 /P 预处理核对编译器实见的类形态。
 
+### P-126 perf_baseline 在无运行实例时挂死——--quit 弹「未在运行」模态框
+- **关联任务**：T-141 ｜ 记录智能体：Agent_20261211202500
+- **现象**：发版跑 perf 基线（当时无实例在跑）脚本 3 分钟无输出；进程树=python 等一个 GoodyBox.exe（弹窗进程），采样永不开始。
+- **原因**：`GoodyBox.exe --quit` 在无在跑实例时 OpenEventW 失败 → 弹「GoodyBox 未在运行」模态 MessageBox（main.cpp 预 QApplication 路径）等人工点确认；脚本 `capture_output` 的 subprocess.run 等进程退出 → 挂死。历史上发版总带着在跑实例，从未踩中。
+- **解决**：脚本 kill_existing 先 tasklist 探测有实例才发 --quit（顺带统一 GBK 解码）；当场强杀弹窗进程解锁（预 QApplication 无钩子，安全）。教训：**调试器式的"退出指令"也有自身 UI 交互面，脚本化前先核它的无实例分支**。
+
 > 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 > 更早热坑：P-083/P-084/P-088 → [handover/archive/pits-083-088.md](handover/archive/pits-083-088.md)
 > 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
@@ -388,6 +400,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-11 21:2x | Agent_20261211202500 | 版本(CMake+iss 两处 bump 0.7.0) / scripts(perf_baseline 无实例 --quit 挂死修复) / 门禁(vitest 238+tsc 净+域测 149 绿+perf 257ms) / dist(ISCC 打包 0.7.0-20261211_2110) / git(d674229+tag v0.7.0 推送) / release(API 建 Release 478208807+传资产 49,630,953B) / 本机(0.7.0 exe 拉起) / handover(版本行/T-141/P-126/台账) | 用户令「桌面端提交 release」：v0.7.0 全流程发版毕 | 私有仓匿名 API 404=应用内检查更新必然失效（旧状上报待裁决）；ISCC /D 开关 Git Bash 下被 MSYS 路径转换吞（MSYS_NO_PATHCONV=1 解，与 P-123 同族） |
 | 2026-12-11 13:0x | Agent_20261210215000 | theming(fluentInputQss 加 QSpinBox 上下按钮宽高压零——用户反馈箭头看不清且不要，数字只手输) / 本机(--quit 重链 0 警 exe 拉起 44100) | 用户反馈字体大小等数字框步进箭头问题：全局输入 QSS 隐藏步进按钮（键盘上下键仍可增减） | 设置四框（字号/提前量/空闲阈值/保留天数）受益，一处 QSS 全窗生效 |
 | 2026-12-11 12:5x | Agent_20261210215000 | settings(导航九项重排+快捷键并通用+GAH 页合一组+主题改名+删简介卡+openCalendarPage 修正) / harness(builtinTaskText 去参+kClosingTodoOff 退役) / inbox(todoOn 直写) / settings(Settings.agentTodoAutoManage 删) / gah(fs/grep extraRoots=数据目录+agents-seed 与 persona 授权口径) / tests(断言同步) / 本机(--quit 重链 0 警 exe 拉起 24272) / handover(T-140 行) | 用户六条设置重构：全落地 | grep 首版改 rootAbs 破坏结果前缀语义——测试当场抓，回退为两分支（工作区内原语义/附加根内搜索根改设）；误删 buildSearchPage 由 git HEAD 找回 |
 | 2026-12-11 12:2x | Agent_20261210215000 | settings(撤内部工具页+Settings 门禁两方法删) / mcpserver(描述符补 module+cli 门禁读 ui-cli-tools.json) / gah(gateway /cli/tools+/cli/toggle+web MCP 页内部工具区) / tests(vitest 238/路由 49 条) / 本机(--quit 重链 0 警 exe 拉起 37524) / handover(T-139c 行) | 用户批注「内部工具迁 GAH 界面」：原生页撤、管理面迁 MCP 页、门禁存储迁 GAH 家 json——全落地 | fromLatin1 中文标题乱码随撤页消（新门禁文件为纯 ASCII 短名） |
