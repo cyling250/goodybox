@@ -11,6 +11,8 @@
 #include <QStandardPaths>
 #include <QUrl>
 
+#include "core/settings/Settings.h"
+
 namespace goodybox {
 
 namespace {
@@ -60,6 +62,15 @@ void UpdateDownloader::downloadAndInstall(const QString &installerUrl)
     req.setTransferTimeout(kTimeoutMs);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
+    // 私有仓凭据：与 UpdateChecker 同源（ini update/githubToken，空=匿名）。
+    // installerUrl 现为 API 资产端点：octet-stream Accept 使端点回二进制而非
+    // 元数据 JSON，302 落 S3 预签名 URL 后凭据由查询串携带，无需跨跳透传
+    const QString token = Settings::instance().updateGithubToken().trimmed();
+    if (!token.isEmpty())
+        req.setRawHeader(QByteArrayLiteral("Authorization"),
+                         QByteArrayLiteral("Bearer ") + token.toUtf8());
+    req.setRawHeader(QByteArrayLiteral("Accept"),
+                     QByteArrayLiteral("application/octet-stream"));
     m_tempPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
                  + QStringLiteral("/GoodyBox-Setup-update.exe");
     m_downloadFile.setFileName(m_tempPath);

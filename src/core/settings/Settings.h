@@ -158,6 +158,11 @@ public:
     // 命中则静默，不再弹提示。手动检查不受此键影响
     QString updateIgnoredVersion() const;
     void setUpdateIgnoredVersion(const QString &version);
+    // GitHub 访问令牌（私有仓 2026-12-11 起检查更新/资产下载带 Bearer 凭据；
+    // 仓库公开可留空 = 匿名访问与旧版一致。token 只存本机 ini 与 API Key
+    // 同级保护，不入仓库不入安装包；建议 fine-grained 只读 Contents）
+    QString updateGithubToken() const;
+    void setUpdateGithubToken(const QString &token);
 
     // ---- 待办云同步（T-130；凭据纪律：token 只存本机 ini 与 API Key 同级
     //      保护，不入仓库；密码不落盘）----

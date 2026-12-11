@@ -359,6 +359,26 @@ QWidget *SettingsDialog::buildGeneralPage()
     autoCard->setTrailingWidget(m_autoStart);
     group->addCard(autoCard);
 
+    // GitHub 更新令牌（私有仓 2026-12-11）：检查更新与安装包下载带 Bearer
+    // 凭据（UpdateChecker/Downloader 每次现读 ini，此卡写完即生效）；公开仓
+    // 留空 = 匿名访问同旧版。token 敏感：回显用 PasswordEchoOnEdit（编辑时
+    // 明文可核对，失焦遮盖），自有持久化不经 commitSettings
+    auto *tokenCard = new SettingCard(
+        QStringLiteral("GitHub 更新令牌"),
+        QStringLiteral("仓库私有时检查更新需凭据：GitHub → Settings → Developer "
+                       "settings → Fine-grained tokens（对本仓库只读，Contents: "
+                       "Read-only）。仓库公开可留空"), page);
+    auto *tokenEdit = new QLineEdit(tokenCard);
+    tokenEdit->setEchoMode(QLineEdit::PasswordEchoOnEdit);
+    tokenEdit->setFixedWidth(220);
+    tokenEdit->setPlaceholderText(QStringLiteral("github_pat_…（留空=匿名）"));
+    tokenEdit->setText(Settings::instance().updateGithubToken());
+    connect(tokenEdit, &QLineEdit::editingFinished, tokenEdit, [tokenEdit] {
+        Settings::instance().setUpdateGithubToken(tokenEdit->text().trimmed());
+    });
+    tokenCard->setTrailingWidget(tokenEdit);
+    group->addCard(tokenCard);
+
     // ---- 外观（主题=配色方向，T-140 用户改名；颜色模式浅/深） ----
     auto *appearanceGroup = new SettingCardGroup(QStringLiteral("外观"), page);
     lay->addWidget(appearanceGroup);

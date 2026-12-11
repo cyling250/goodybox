@@ -47,9 +47,13 @@ inline bool isNewerThan(const QString &tag, const QString &current)
     return false;
 }
 
-// Release assets 里找安装包直链（GoodyBox-Setup-*.exe 的 browser_download_url，
-// 供 UpdateDownloader 下载静默安装）；无安装包资产（源码-only 发布）返回空串——
-// 上层仅提示跳转下载页。纯函数（只筛 assets 数组，无网络 IO），单元测试共用
+// Release assets 里找安装包下载 URL（GoodyBox-Setup-*.exe 命中项的 assets
+// 数组 url 字段 = API 资产端点）。选 API 端点而非 browser_download_url：
+// 私有仓下 web 直链对 fine-grained token 拒收（404 实证 2026-12-11），而
+// API 端点带 Accept: application/octet-stream 公开仓匿名 / 私有仓 Bearer
+// 双通（Downloader 侧加该 Accept 头）；无安装包资产（源码-only 发布）返回
+// 空串——上层仅提示跳转下载页。纯函数（只筛 assets 数组，无网络 IO），单元
+// 测试共用
 inline QString installerUrlFromAssets(const QJsonArray &assets)
 {
     static const QRegularExpression setupRe(
@@ -58,7 +62,7 @@ inline QString installerUrlFromAssets(const QJsonArray &assets)
     for (const QJsonValue &a : assets) {
         const QJsonObject asset = a.toObject();
         const QString name = asset.value(QLatin1String("name")).toString();
-        const QString dl = asset.value(QLatin1String("browser_download_url")).toString();
+        const QString dl = asset.value(QLatin1String("url")).toString();
         if (!dl.isEmpty() && setupRe.match(name).hasMatch())
             return dl;
     }
@@ -72,9 +76,10 @@ inline QString installerUrlFromAssets(const QJsonArray &assets)
 // interactive=false（启动自动检查）：仅发现新版时回调，其余静默（不打扰）。
 // 网络全程 QNetworkAccessManager 异步 + 10s 超时（GUI 线程红线：无阻塞调用）。
 //
-// T-077 自动更新：updateAvailable 附带安装包直链（assets 里
-// GoodyBox-Setup-*.exe 的 browser_download_url，供 UpdateDownloader
-// 下载静默安装）；Release 无安装包资产时直链为空（仅提示跳转页）。
+// T-077 自动更新：updateAvailable 附带安装包下载 URL（assets 里
+// GoodyBox-Setup-*.exe 的 API 资产端点 url，供 UpdateDownloader 以
+// Accept: application/octet-stream 下载静默安装，私有仓带 Bearer 凭据）；
+// Release 无安装包资产时 URL 为空（仅提示跳转页）。
 // ============================================================
 class UpdateChecker : public QObject
 {

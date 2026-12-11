@@ -1,5 +1,7 @@
 #include "UpdateChecker.h"
 
+#include "core/settings/Settings.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -34,6 +36,15 @@ void UpdateChecker::checkForUpdates(bool interactive)
     req.setTransferTimeout(kTimeoutMs);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setRawHeader(QByteArrayLiteral("Accept"),
+                     QByteArrayLiteral("application/vnd.github+json"));
+    // 私有仓凭据（2026-12-11）：ini 有 token 则带 Bearer（每次检查现读，
+    // 设置页改完即生效）；空 = 匿名，公开仓行为不变。GitHub 对
+    // browser_download_url 302 的预签名跳转无需凭据随行，QNAM 默认跟随即可
+    const QString token = Settings::instance().updateGithubToken().trimmed();
+    if (!token.isEmpty())
+        req.setRawHeader(QByteArrayLiteral("Authorization"),
+                         QByteArrayLiteral("Bearer ") + token.toUtf8());
     QNetworkReply *reply = m_nam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, interactive] {
         reply->deleteLater();

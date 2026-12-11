@@ -489,23 +489,24 @@ private slots:
 
     void update_installer_url_from_assets()
     {
-        // assets 命中 GoodyBox-Setup-*.exe → 返回首个命中的 browser_download_url
+        // assets 命中 GoodyBox-Setup-*.exe → 返回首个命中的 API 资产端点 url
+        //（私有仓下 web 直链 browser_download_url 对 fine-grained token 拒收，
+        // API 端点 octet-stream 公开/私有双通，2026-12-11 实证）
         QJsonArray assets;
         assets.append(QJsonObject{
             {"name", QStringLiteral("GoodyBox-Setup-0.6.0.exe")},
-            {"browser_download_url",
-             QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/GoodyBox-Setup-0.6.0.exe")}});
+            {"url", QStringLiteral("https://api.github.com/repos/x/y/releases/assets/1")}});
         assets.append(QJsonObject{{"name", QStringLiteral("Source code (zip)")}});
         QCOMPARE(installerUrlFromAssets(assets),
-                 QStringLiteral("https://github.com/x/y/releases/download/v0.6.0/GoodyBox-Setup-0.6.0.exe"));
+                 QStringLiteral("https://api.github.com/repos/x/y/releases/assets/1"));
 
         // 非 Setup 资产（源码包/校验文件）不命中
         QJsonArray nonSetup;
         nonSetup.append(QJsonObject{{"name", QStringLiteral("goodybox-0.6.0.zip")},
-                                    {"browser_download_url", QStringLiteral("https://host/x.zip")}});
+                                    {"url", QStringLiteral("https://api.github.com/repos/x/y/releases/assets/2")}});
         QVERIFY(installerUrlFromAssets(nonSetup).isEmpty());
 
-        // 无 assets / 有资产但缺直链 → 空（上层仅提示跳转下载页）
+        // 无 assets / 有资产但缺 url → 空（上层仅提示跳转下载页）
         QVERIFY(installerUrlFromAssets(QJsonArray{}).isEmpty());
         QJsonArray noUrl;
         noUrl.append(QJsonObject{{"name", QStringLiteral("GoodyBox-Setup-1.exe")}});
@@ -515,8 +516,9 @@ private slots:
         QJsonArray later;
         later.append(QJsonObject{{"name", QStringLiteral("SHA256SUMS")}});
         later.append(QJsonObject{{"name", QStringLiteral("goodybox-setup-0.7.0.exe")},
-                                 {"browser_download_url", QStringLiteral("https://host/setup.exe")}});
-        QCOMPARE(installerUrlFromAssets(later), QStringLiteral("https://host/setup.exe"));
+                                 {"url", QStringLiteral("https://api.github.com/repos/x/y/releases/assets/3")}});
+        QCOMPARE(installerUrlFromAssets(later),
+                 QStringLiteral("https://api.github.com/repos/x/y/releases/assets/3"));
     }
 
     // ---- DshDesktopSetupService 官方 feed 解析/续传判定/摘要比对（T-083 纯函数） ----

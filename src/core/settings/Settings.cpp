@@ -549,6 +549,17 @@ void Settings::setUpdateIgnoredVersion(const QString &version)
     syncChecked();
 }
 
+QString Settings::updateGithubToken() const
+{
+    return m_s.value("update/githubToken", QString()).toString();
+}
+
+void Settings::setUpdateGithubToken(const QString &token)
+{
+    m_s.setValue("update/githubToken", token);
+    syncChecked();
+}
+
 // ---- 待办云同步（T-130）----
 
 bool Settings::syncEnabled() const

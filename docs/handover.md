@@ -17,7 +17,7 @@
 - **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ GAH 自研智能体管家（T-108：always-on 侧车 + 侧边栏网页（T-120 三分区）+ MCP 九模块 31 件域工具）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
 - **仓库布局（T-129，2026-12-09 起父目录式）**：F:\GoodyBox 为父目录（非 git 仓），下辖三仓——`desktop\`（本仓，cyling250/goodybox）、`mobile\`（goodybox-mobile 骨架）、`server\`（goodybox-sync-server 骨架）；三端同步需求书 [requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
-- **当前版本**：0.7.0（2026-12-11 发版：tag v0.7.0 + Release 线上 release_id 478208807，资产 GoodyBox-Setup-0.7.0-20261211_2110.exe 49,630,953B；门禁 vitest 238 绿/tsc 净/域测 149 绿，perf 257ms·972MB 无劣化）。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`。**私有仓注意：匿名 API 404，应用内「检查更新」（UpdateChecker/Downloader 无凭据）在私有仓下必然失效**（v0.6.1 起旧状；修法=转公开或嵌 token，用户裁决项未决）
+- **当前版本**：0.7.0（2026-12-11 发版：tag v0.7.0 + Release 线上 release_id 478208807，资产 GoodyBox-Setup-0.7.0-20261211_2110.exe 49,630,953B；门禁 vitest 238 绿/tsc 净/域测 149 绿，perf 257ms·972MB 无劣化）。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`。**私有仓更新凭据已内建（T-142）**：ini `update/githubToken`（通用页「GitHub 更新令牌」卡可改，本机已落 git 存凭据）；无 token=匿名仅公开仓可用
 - **技术栈**：
   - C++17，代码统一在 `goodybox` 命名空间
   - Qt 6.8.3 LTS（LGPL 动态链接，本地免安装套件 `tools/qt/6.8.3/msvc2022_64`，不依赖全局 Qt）
@@ -74,11 +74,16 @@
 
 ## 历史任务
 
+### T-142 应用内更新私有仓凭据（GitHub token 内建 + 下载走 API 资产端点）
+- **执行智能体**：Agent_20261211202500
+- **结果**：✅ Settings 新增 update/githubToken（通用页「GitHub 更新令牌」卡，PasswordEchoOnEdit，自有持久化即写即生效）；UpdateChecker/Downloader 有 token 带 Bearer、空=匿名（公开仓零影响）；installerUrlFromAssets 改取 assets[].url（API 资产端点）+ Downloader 补 Accept: octet-stream——私有仓 web 直链 browser_download_url 对 token 拒收（404 实证），API 端点带 Bearer 实测 206 双通；门禁域测 149 绿（夹具同步改 url）；本机 ini 已落 git 存凭据（gho_ 经典令牌）
+- **相关坑**：P-127
+
 ### T-141 桌面端 v0.7.0 发版（版本 bump + 门禁 + Inno 打包 + GitHub Release）
 - **执行智能体**：Agent_20261211202500
 - **结果**：✅ 版本两处 bump 0.7.0；门禁 vitest 238 绿/tsc 净/域测 149 绿；perf 基线 257ms·972MB 无劣化（12-02 对照）；ISCC 打包 dist/GoodyBox-Setup-0.7.0-20261211_2110.exe（49,630,953B）；提交 d674229 + tag v0.7.0 已推，Release（id 478208807）经 API 发布+资产上传毕；生产实例已重启 0.7.0 构建
 - **相关坑**：P-126
-- **遗留**：私有仓下应用内「检查更新」匿名 404 必然失效（v0.6.1 起旧状），修法=转公开或嵌 token，待用户裁决
+- **遗留**：私有仓下应用内「检查更新」匿名 404 必然失效（v0.6.1 起旧状）——已由 T-142 内建凭据解决
 
 ### T-137 设置界面重构+文案润色（通用四项/收纳盒独立页/实时重绘/ⓘ/文案润色 14 处）
 - **执行智能体**：Agent_20261210215000
@@ -386,6 +391,12 @@
 - **原因**：`GoodyBox.exe --quit` 在无在跑实例时 OpenEventW 失败 → 弹「GoodyBox 未在运行」模态 MessageBox（main.cpp 预 QApplication 路径）等人工点确认；脚本 `capture_output` 的 subprocess.run 等进程退出 → 挂死。历史上发版总带着在跑实例，从未踩中。
 - **解决**：脚本 kill_existing 先 tasklist 探测有实例才发 --quit（顺带统一 GBK 解码）；当场强杀弹窗进程解锁（预 QApplication 无钩子，安全）。教训：**调试器式的"退出指令"也有自身 UI 交互面，脚本化前先核它的无实例分支**。
 
+### P-127 私有仓 Release 资产 web 直链对 token 拒收——API 资产端点才是双通路
+- **关联任务**：T-142 ｜ 记录智能体：Agent_20261211202500
+- **现象**：`browser_download_url`（github.com/…/releases/download/…）带 `Authorization: Bearer <token>` 第一跳即 404（同 token 打 api.github.com 正常）。
+- **原因**：github.com web 端点不认该 OAuth 令牌（gho_ 经典令牌）作下载凭据；私有仓资产的正路是 **API 资产端点** `api.github.com/…/releases/assets/<id>` + `Accept: application/octet-stream`（公开仓匿名/私有仓 Bearer 双通，实测 206）。
+- **解决**：installerUrlFromAssets 改取 assets[].url，Downloader 补 Accept 头。教训：**"下载直链"与"API 资产端点"在私有仓下不是一回事，凭据下载一律走 API 端点**。
+
 > 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 > 更早热坑：P-083/P-084/P-088 → [handover/archive/pits-083-088.md](handover/archive/pits-083-088.md)
 > 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
@@ -400,6 +411,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-11 21:4x | Agent_20261211202500 | settings(updateGithubToken 两方法+通用页令牌卡) / update(Checker/Downloader Bearer+installerUrlFromAssets 改 API 资产端点+Accept octet-stream) / tests(夹具改 url,149 绿) / 本机(ini 落 git 存凭据 gho_,0.7.0 exe 重链拉起) / handover(T-142/P-127/版本行/台账) | 用户裁定「私有仓自留，你要加就加」：应用内更新内建凭据全落地 | web 直链 404 坑实证（P-127）；API 资产端点 206 双通；installerUrlFromAssets 契约变更=测试夹具同步改 |
 | 2026-12-11 21:2x | Agent_20261211202500 | 版本(CMake+iss 两处 bump 0.7.0) / scripts(perf_baseline 无实例 --quit 挂死修复) / 门禁(vitest 238+tsc 净+域测 149 绿+perf 257ms) / dist(ISCC 打包 0.7.0-20261211_2110) / git(d674229+tag v0.7.0 推送) / release(API 建 Release 478208807+传资产 49,630,953B) / 本机(0.7.0 exe 拉起) / handover(版本行/T-141/P-126/台账) | 用户令「桌面端提交 release」：v0.7.0 全流程发版毕 | 私有仓匿名 API 404=应用内检查更新必然失效（旧状上报待裁决）；ISCC /D 开关 Git Bash 下被 MSYS 路径转换吞（MSYS_NO_PATHCONV=1 解，与 P-123 同族） |
 | 2026-12-11 13:0x | Agent_20261210215000 | theming(fluentInputQss 加 QSpinBox 上下按钮宽高压零——用户反馈箭头看不清且不要，数字只手输) / 本机(--quit 重链 0 警 exe 拉起 44100) | 用户反馈字体大小等数字框步进箭头问题：全局输入 QSS 隐藏步进按钮（键盘上下键仍可增减） | 设置四框（字号/提前量/空闲阈值/保留天数）受益，一处 QSS 全窗生效 |
 | 2026-12-11 12:5x | Agent_20261210215000 | settings(导航九项重排+快捷键并通用+GAH 页合一组+主题改名+删简介卡+openCalendarPage 修正) / harness(builtinTaskText 去参+kClosingTodoOff 退役) / inbox(todoOn 直写) / settings(Settings.agentTodoAutoManage 删) / gah(fs/grep extraRoots=数据目录+agents-seed 与 persona 授权口径) / tests(断言同步) / 本机(--quit 重链 0 警 exe 拉起 24272) / handover(T-140 行) | 用户六条设置重构：全落地 | grep 首版改 rootAbs 破坏结果前缀语义——测试当场抓，回退为两分支（工作区内原语义/附加根内搜索根改设）；误删 buildSearchPage 由 git HEAD 找回 |
