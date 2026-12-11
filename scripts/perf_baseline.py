@@ -56,14 +56,21 @@ def kill_existing():
     10s 内不退才兜底 taskkill；OCR 子进程无钩子仍直接杀（引擎 RapidOCR-json，
     只杀旧名会让上一会话 OCR 子进程变孤儿跨轮累积；旧名 PaddleOCR-json 兜底）"""
     exe = os.path.join(ROOT, "build", "Release", "GoodyBox.exe")
-    if os.path.exists(exe):
+
+    def goodybox_running():
+        """tasklist 查 GoodyBox.exe 是否在跑（GBK 解码，见踩坑 P-020）"""
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq GoodyBox.exe"],
+                           capture_output=True, check=False)
+        return "GoodyBox.exe" in (r.stdout or b"").decode("gbk", errors="replace")
+
+    # 无实例时禁发 --quit：main.cpp 在无在跑实例时会弹模态框「GoodyBox 未在
+    # 运行」（2026-12-11 实证，capture_output 等不到人点确认整脚本挂死），
+    # 先探测再退出
+    if os.path.exists(exe) and goodybox_running():
         subprocess.run([exe, "--quit"], capture_output=True, check=False)
         for _ in range(20):
             time.sleep(0.5)
-            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq GoodyBox.exe"],
-                               capture_output=True, check=False)
-            out = (r.stdout or b"").decode("utf-8", errors="replace")
-            if "GoodyBox.exe" not in out:
+            if not goodybox_running():
                 break
         else:
             subprocess.run(["taskkill", "/F", "/T", "/IM", "GoodyBox.exe"],

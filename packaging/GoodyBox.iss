@@ -6,7 +6,7 @@
 ; 版本单源 = CMakeLists.txt project()：发版时用 ISCC /DMyAppVersion=x.y.z 传入
 ; CMake 里的同一版本号，此处 #define 仅为缺省兜底（未传 /D 时编译用）
 #ifndef MyAppVersion
-#define MyAppVersion "0.6.1"
+#define MyAppVersion "0.7.0"
 #endif
 ; 构建时间戳进文件名：修复期间版本号未变，同名包易新旧混淆
 #define BuildStamp GetDateTimeString("yyyymmdd_hhnn", "", "")
