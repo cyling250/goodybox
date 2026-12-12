@@ -2,6 +2,7 @@
 
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
+#include "ui/theming/Motion.h"
 
 #include <QDesktopServices>
 #include <QDialog>
@@ -77,6 +78,13 @@ BoxManagerDialog::BoxManagerDialog(BoxCatalog &catalog, QWidget *parent)
 
     reloadList();
     applyTheme();
+}
+
+// T-146 Apple 动效：开窗淡入 360ms 减速（系统减少动态时直入，见 motion::windowIn）
+void BoxManagerDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    motion::windowIn(this);
 }
 
 // Fluent token 主题（2026-11-19 收编，方案 docs/design/

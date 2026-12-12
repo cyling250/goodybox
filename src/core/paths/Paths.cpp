@@ -51,6 +51,14 @@ QString Paths::calendarDir()
     return QDir(envDataBase() + QStringLiteral("/GoodyBox/calendar")).absolutePath();
 }
 
+QString Paths::dirtyRoot()
+{
+    // CLI↔桌面 dirty 标记共享根（T-147）：单层 env 口径，双进程口径唯一。
+    // CLI 进程无 applicationName，dataRoot()（QStandardPaths）漂到独立目录
+    // 且目录不存在时 touchDirty 静默失败——dirty 协议曾整体失效
+    return QDir(envDataBase() + QStringLiteral("/GoodyBox")).absolutePath();
+}
+
 QString Paths::boxDir()
 {
     // 与 BoxCatalog::dataDir() 历史拼法逐字符一致（T-101 改 GoodyBox 口径）

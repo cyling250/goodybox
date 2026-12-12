@@ -48,6 +48,7 @@ public:
 
 protected:
     void done(int r) override; // 关闭前冲刷文本防抖提交，保证落盘完整
+    void showEvent(QShowEvent *event) override; // T-146：Apple 淡入开窗（motion::windowIn）
 
 private slots:
     void applyTheme(); // 主题应用（构造末尾 + 系统明暗切换时重取 token）

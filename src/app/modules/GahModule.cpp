@@ -366,6 +366,25 @@ void GahModule::writeUiThemeFile()
         {QStringLiteral("accentStrong"), QString::fromLatin1(t.accentPressed)},
         {QStringLiteral("accentStrongHover"), QString::fromLatin1(t.accentHover)},
         {QStringLiteral("onAccent"), QString::fromLatin1(t.onAccent)},
+        // T-147：中性色族全量注入（T-139 只注 accent 系，网页底/卡/文本一直
+        // 是 Fluent 冷灰写死——四方向暖/冷底与网页分裂，用户报「颜色不对」）。
+        // 网页启动注入覆盖 --bg/--panel/--line/--divider/--fg/--dim/--dim2/
+        // --hover/--ctrl/--ctrl-border/--subtle/--code-bg，未注入字段回退
+        // CSS 写死值（旧网页向后兼容）
+        {QStringLiteral("bg"), QString::fromLatin1(t.bgBase)},
+        {QStringLiteral("panel"), QString::fromLatin1(t.bgCard)},
+        {QStringLiteral("panelHover"), QString::fromLatin1(t.bgCardHover)},
+        {QStringLiteral("subtle"), QString::fromLatin1(t.bgSubtle)},
+        {QStringLiteral("line"), QString::fromLatin1(t.cardStroke)},
+        {QStringLiteral("divider"), QString::fromLatin1(t.divider)},
+        {QStringLiteral("fg"), QString::fromLatin1(t.textPrimary)},
+        {QStringLiteral("dim"), QString::fromLatin1(t.textSecondary)},
+        {QStringLiteral("dim2"), QString::fromLatin1(t.textTertiary)},
+        {QStringLiteral("hover"), QString::fromLatin1(t.ctrlHover)},
+        {QStringLiteral("ctrl"), QString::fromLatin1(t.ctrlBg)},
+        {QStringLiteral("ctrlBorder"), QString::fromLatin1(t.ctrlBorder)},
+        {QStringLiteral("err"), QString::fromLatin1(t.errText)},
+        {QStringLiteral("ok"), QString::fromLatin1(t.successText)},
     };
     QDir().mkpath(Paths::gahHome());
     QFile f(Paths::gahHome() + QStringLiteral("/ui-theme.json"));
@@ -509,27 +528,52 @@ void GahModule::seedCliSkillDoc()
 {
     const QString dir = Paths::gahHome() + QStringLiteral("/skills/goodybox-cli");
     const QString file = dir + QStringLiteral("/SKILL.md");
-    if (QFileInfo::exists(file))
-        return;
     QDir().mkpath(dir);
+    // v2 升级（T-147）：v1 种子是 bash 口径（$VAR + 单引号包 JSON），Windows
+    // shell 工具实际跑 cmd /c——单引号是字面字符、多层转义会把 JSON 弄坏，
+    // 自动化任务曾空转烧满回合上限报 LoopError。旧种子（无 v2 标记）升级覆盖；
+    // 用户改写过且无标记的极小概率损失可接受（本文档是工具说明书）
+    QFile existing(file);
+    QString old;
+    if (existing.open(QIODevice::ReadOnly)) {
+        old = QString::fromUtf8(existing.readAll());
+        existing.close();
+        if (old.contains(QLatin1String("seed-v2")))
+            return; // v2 已就位（含用户改写后保留标记的情况）
+    }
     QFile f(file);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return;
     f.write(QStringLiteral(
+                "<!-- seed-v2 -->\n"
                 "# goodybox-cli —— 内置域接口命令行\n\n"
-                "> 由 GoodyBox 预置（仅缺才建）；运行路径在环境变量 GOODYBOX_CLI。\n\n"
-                "## 调用形态\n\n"
-                "```bash\n"
-                "\"$GOODYBOX_CLI\" <tool> --json '<参数JSON>'\n"
-                "\"$GOODYBOX_CLI\" tools            # 全部工具+参数说明（含每件 enabled 开关态）\n"
+                "> 由 GoodyBox 预置（v2，Windows cmd 口径）；运行路径在环境变量\n"
+                "> GOODYBOX_CLI。shell 工具在 Windows 实际执行 cmd /c。\n\n"
+                "## 调用形态（cmd 口径，务必照抄引号写法）\n\n"
+                "```bat\n"
+                "rem 无参数\n"
+                "\"%GOODYBOX_CLI%\" goodybox_todo_list\n"
+                "rem 带参数：--json 后的 JSON 用双引号包裹，内部字符串引号用 \\\" 一层转义\n"
+                "\"%GOODYBOX_CLI%\" goodybox_todo_add --json \"{\\\"date\\\":\\\"2026-12-12\\\",\\\"title\\\":\\\"买牛奶\\\"}\"\n"
+                "rem 全部工具+参数说明\n"
+                "\"%GOODYBOX_CLI%\" tools\n"
                 "```\n\n"
+                "## 转义铁律（违反即任务失败）\n\n"
+                "- **不要用单引号**包 JSON——cmd 不认单引号，会原样传给程序导致解析失败。\n"
+                "- **不要多层转义**——JSON 内部引号只需 `\\\"` 一层；`\\\\\\\"` 这类多层\n"
+                "  反斜杠会让参数变成非法 JSON。\n"
+                "- **不要用 bash 语法**（$VAR、| 管道接 jq 等）——本环境是 cmd。\n"
+                "- 环境变量用 `%GOODYBOX_CLI%` 写法（cmd 会展开）。\n\n"
                 "## 要点\n\n"
                 "- 写类操作（todo_add/todo_edit/todo_complete/todo_delete 等）直接生效：\n"
                 "  桌面日历实时刷新，无确认弹窗；动手前想清楚，依据写进回复。\n"
+                "- 勾选/取消完成用 todo_complete（done 传 true/false 均有效）。\n"
                 "- 跨日改期：todo_edit 传 new_date（原 date 定位条目当前所在日期）。\n"
                 "- 防幻觉铁律：任何写操作之后必须再跑 todo_list 复核，回复引用条目 id。\n"
                 "- 删除从严：只删作废/错录条目，先列将删项与依据；判断已做完优先标记完成。\n"
-                "- 某工具调用被拒（已在设置「内部工具」停用）时，换替代工具或向用户说明。\n")
+                "- 某工具调用被拒（已在设置「内部工具」停用）时，换替代工具或向用户说明。\n"
+                "- **回合预算**：任务上限 32 回合。多步任务先在心里列步骤再动手，\n"
+                "  不要反复试错空转；连续失败 2 次就换思路或如实向用户说明。\n")
                 .toUtf8());
     f.close();
 }

@@ -4760,7 +4760,7 @@ private slots:
         QVERIFY(digest.contains(QStringLiteral("今天是 2026-12-06（当地时间，下同），不是任何其他日期。")));
         QVERIFY(digest.contains(QStringLiteral("当前时刻 21:00")));
         QVERIFY(digest.contains(QStringLiteral("上次归纳时刻：2026-12-06 19:00（本次只归纳此后的活动）")));
-        QVERIFY(digest.contains(QStringLiteral("$GOODYBOX_CLI activity_daily"))); // T-138 CLI 口径
+        QVERIFY(digest.contains(QStringLiteral("\"%GOODYBOX_CLI%\" activity_daily"))); // T-147 cmd 口径（bash 的 $VAR/单引号在 cmd 下必坏）
         QVERIFY(digest.contains(QStringLiteral("since")));
         // 开关开：待办附加段 + 收尾待办短语在；两小时口径与 memory 禁写在
         QVERIFY(digest.contains(QStringLiteral("每两小时一次")));

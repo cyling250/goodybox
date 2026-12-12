@@ -87,7 +87,7 @@ function defaultConfig(): GahConfig {
   const preset = PROVIDER_PRESETS[DEFAULT_PRESET_ID];
   return {
     gatewayPort: 0,
-    maxTurns: 16,
+    maxTurns: 32, // T-147：16 对三件套这类批量任务不够（空转烧满即 LoopError），加倍留余量
     turnTimeoutMs: 120_000,
     provider: {
       id: preset.id,

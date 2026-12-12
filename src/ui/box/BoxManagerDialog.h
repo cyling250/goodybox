@@ -24,6 +24,9 @@ public:
     explicit BoxManagerDialog(BoxCatalog &catalog, QWidget *parent = nullptr);
     void focusBox(const QString &boxId); // 定位选中指定盒；现入口仅托盘「收纳盒管理」（传空串）
 
+protected:
+    void showEvent(QShowEvent *event) override; // T-146：Apple 淡入开窗（motion::windowIn）
+
 signals:
     void catalogChanged();               // 结构变更（模块重建面板实例）
     void adjustRequested(const QString &boxId); // 调整位置和列数（模块转面板）

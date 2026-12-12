@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 namespace goodybox {
@@ -108,6 +109,7 @@ struct ScheduleCrons
 {
     QString digest = QStringLiteral("0 */2 * * *"); // 归纳+待办：每 2 小时整
     QString monthly = QStringLiteral("0 21 * * *"); // 月报探查：每晚 21 点
+    QStringList paused; // T-147：已暂停任务（"digest"/"monthly"）——到点不唤醒（不烧 token）
 };
 
 struct ScheduledTaskDue

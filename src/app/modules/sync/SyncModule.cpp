@@ -8,6 +8,7 @@
 #include "SyncClient.h" // 同目录（modules/sync/）
 
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -83,13 +84,19 @@ void SyncModule::init(AppServices &services)
     m_watchDebounce->setInterval(kWatchDebounceMs);
     // 目录事件 300ms 合并（一次保存可能连发多个事件）；m_hub 作上下文，亡则断
     QObject::connect(m_watcher, &QFileSystemWatcher::directoryChanged, m_hub,
-            [this] { m_watchDebounce->start(); });
+            [this] {
+                qDebug("SyncModule: directoryChanged 触发");
+                m_watchDebounce->start();
+            });
     QObject::connect(m_watchDebounce, &QTimer::timeout, m_hub, [this] {
+        // T-147 修复：不再按指纹「未变」跳过——指纹比对与自身拉取回写/外部写入
+        // 存在 300ms 竞态窗口，误跳过会让外部编辑滞留到 5 分钟兜底定时器才推
+        // （跨端 3-5 分钟元凶之二）。目录事件一律排程对账：无变更轮是廉价
+        // pull 空转（自有写多花一次），换「编辑永不滞留」；m_busy/kickAgain 合流
         const QByteArray now = fileFingerprint();
-        if (now != m_lastFileHash) {
-            m_lastFileHash = now;
-            m_pushDebounce->start(); // 本地变更 3s 防抖后对账（需求书 §6）
-        }
+        m_lastFileHash = now;
+        qDebug("SyncModule: 目录事件 → 排程对账");
+        m_pushDebounce->start(); // 本地变更 3s 防抖后对账（需求书 §6）
     });
 
     m_pushDebounce = new QTimer(m_hub);
@@ -327,16 +334,22 @@ void SyncModule::reconcile()
 {
     // 门控：未开启/未登录静默返回（状态行由 settingsChanged 路径维护）
     const Settings &s = Settings::instance();
-    if (!s.syncEnabled() || s.syncToken().isEmpty() || serverUrl().isEmpty())
+    if (!s.syncEnabled() || s.syncToken().isEmpty() || serverUrl().isEmpty()) {
+        qDebug("SyncModule: reconcile 门控拦截 enabled=%d tokenEmpty=%d",
+               int(s.syncEnabled()), int(s.syncToken().isEmpty()));
         return;
+    }
     // 任务库读写口缺失（日历模块被拔）→ 本轮作废。快照为空会把镜像全量误判
     // 成「本地已删」推墓碑清空云端——护栏必须有，且要挡在 detect 之前
-    if (!m_services || !m_services->calendarSyncPrepare || !m_services->calendarSyncApply)
+    if (!m_services || !m_services->calendarSyncPrepare || !m_services->calendarSyncApply) {
+        qDebug("SyncModule: reconcile 读写口缺失");
         return;
+    }
     if (m_busy) {
         m_kickAgain = true; // 在飞：收尾后补跑一轮，收束最新变更
         return;
     }
+    qDebug("SyncModule: reconcile 启动");
     m_busy = true;
     m_remoteAccum.clear();
 
@@ -347,6 +360,9 @@ void SyncModule::reconcile()
                                         : QVector<SyncEntry>();
     const LocalDiff diff =
         detectLocalChanges(m_state, snapshot, QDateTime::currentMSecsSinceEpoch());
+    qDebug("SyncModule: detect 快照=%d confirmed=%d unbaselined=%d 游标=%lld",
+           int(snapshot.size()), int(diff.confirmed.size()),
+           int(diff.unbaselined.size()), m_state.cursor);
     m_unbaselined = diff.unbaselined;
     startPull();
 }
@@ -395,7 +411,18 @@ void SyncModule::startPull()
                        const QVector<SyncItem> batch =
                            buildPushBatch(m_state, snapshot,
                                           QDateTime::currentMSecsSinceEpoch());
+                       qDebug("SyncModule: 推送批=%d（快照=%d 游标=%lld）",
+                              int(batch.size()), int(snapshot.size()), m_state.cursor);
                        if (batch.isEmpty()) {
+                           // T-147 防竞态：批空=快照与镜像一致。若文件指纹仍漂离
+                           // 基线，说明有外部写入未被内存库吸收（dirty 重载与
+                           // 文件最终落盘的竞态，实测 CLI 直写曾滞留 5 分钟）——
+                           // 快速补跑一轮直至指纹收敛，滞留编辑不丢
+                           if (fileFingerprint() != m_lastFileHash) {
+                               m_lastFileHash = fileFingerprint();
+                               qDebug("SyncModule: 指纹漂离基线 → 1.5s 补跑");
+                               QTimer::singleShot(1500, m_hub, [this] { reconcile(); });
+                           }
                            finishCycle(true);
                            return;
                        }

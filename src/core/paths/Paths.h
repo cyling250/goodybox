@@ -36,6 +36,10 @@ public:
     // 单层 env 口径（LOCALAPPDATA 缺失回退家目录）
     static QString calendarDir(); // %LOCALAPPDATA%/GoodyBox/calendar
     static QString boxDir();      // %LOCALAPPDATA%/GoodyBox/box
+    // CLI↔桌面 dirty 标记共享根（T-147）：单层 env 口径与 calendarDir 同基——
+    // CLI 进程无 applicationName，QStandardPaths::dataRoot() 会漂到独立目录
+    //（goodybox-cli/），dirty 标记必须落双进程都能看见的固定位置
+    static QString dirtyRoot();   // %LOCALAPPDATA%/GoodyBox
 
     // GAH 家目录（T-108 蓝图 §7.6：独立家目录与 DSH 隔离；单层 env 口径
     // 与 calendar/box 同源）——GAH_HOME 注入 sidecar，fs 围栏根

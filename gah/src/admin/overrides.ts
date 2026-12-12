@@ -5,6 +5,8 @@
 // ExternalSyncWatcher dirty 先例；路径由 GoodyBox 经环境变量注入
 // （GAH_OVERRIDES_FILE），tmp+rename 原子替换。
 // 批 6 自 main.ts 按域拆出（行为等价，基准 = 既有全部用例）。
+// T-147 用户决议：内置任务可启停——paused 数组（"digest"/"monthly"），
+// 暂停 = 到点不唤醒 agent（不烧 token）；AgentInboxModule 消费。
 // ============================================================
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -18,9 +20,11 @@ export const BUILTIN_DEFAULTS = {
 
 export type BuiltinOverrides = typeof BUILTIN_DEFAULTS;
 
+export type BuiltinFull = BuiltinOverrides & { paused: string[] };
+
 export function createOverrides(overridesPath: string): {
-  read(): BuiltinOverrides;
-  write(patch: Record<string, string>): boolean;
+  read(): BuiltinFull;
+  write(patch: Record<string, unknown>): boolean;
 } {
   // 旧数字键兼容（T-116 改口径前的遗留档）：N 小时→"0 */N * * *"、H 点→"0 H * * *"
   //（todoIntervalHours 旧键随待办任务退役忽略，T-127 批 2）
@@ -32,14 +36,17 @@ export function createOverrides(overridesPath: string): {
     if (typeof h === "number" && h >= 0 && h <= 23) out.monthlyCron = `0 ${h} * * *`;
     return out;
   };
-  const read = (): BuiltinOverrides => {
-    const base = { ...BUILTIN_DEFAULTS };
+  const read = (): BuiltinFull => {
+    const base: BuiltinFull = { ...BUILTIN_DEFAULTS, paused: [] };
     try {
       if (overridesPath && existsSync(overridesPath)) {
         const raw = JSON.parse(readFileSync(overridesPath, "utf8")) as Record<string, unknown>;
-        for (const k of Object.keys(base) as Array<keyof typeof base>) {
+        for (const k of Object.keys(BUILTIN_DEFAULTS) as Array<keyof typeof BUILTIN_DEFAULTS>) {
           if (typeof raw[k] === "string" && cronValid(raw[k])) base[k] = raw[k];
         }
+        // T-147：paused 数组（digest/monthly 子集）
+        if (Array.isArray(raw.paused))
+          base.paused = raw.paused.filter((v): v is string => typeof v === "string");
         // 旧键只在缺新键时兜底（迁移兼容，写回时被新键覆盖）
         for (const [k, v] of Object.entries(legacyCron(raw))) {
           if (!(typeof raw[k] === "string" && cronValid(raw[k]))) base[k as keyof typeof base] = v as never;
@@ -48,15 +55,17 @@ export function createOverrides(overridesPath: string): {
     } catch {}
     return base;
   };
-  const write = (patch: Record<string, string>): boolean => {
+  const write = (patch: Record<string, unknown>): boolean => {
     if (!overridesPath) return false;
     try {
       mkdirSync(path.dirname(overridesPath), { recursive: true });
       const current = read();
-      for (const k of Object.keys(patch)) {
-        const v = patch[k];
-        if (typeof v === "string" && cronValid(v)) (current as unknown as Record<string, string>)[k] = v;
+      for (const k of Object.keys(BUILTIN_DEFAULTS) as Array<keyof typeof BUILTIN_DEFAULTS>) {
+        if (typeof patch[k] === "string" && cronValid(patch[k] as string))
+          current[k] = patch[k] as never;
       }
+      if (Array.isArray(patch.paused))
+        current.paused = patch.paused.filter((v): v is string => typeof v === "string");
       const tmp = overridesPath + ".tmp";
       writeFileSync(tmp, JSON.stringify(current, null, 2), "utf8");
       renameSync(tmp, overridesPath); // 原子替换（dirty 协议同款）

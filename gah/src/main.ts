@@ -758,7 +758,7 @@ async function main(): Promise<void> {
         builtin: overrides.read(),
         custom: userTasks.all() as unknown[],
       }),
-      builtinSet: (patch: Record<string, string>) => {
+      builtinSet: (patch: Record<string, unknown>) => {
         const written = overrides.write(patch);
         return { written, builtin: overrides.read() };
       },

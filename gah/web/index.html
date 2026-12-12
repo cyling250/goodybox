@@ -42,22 +42,49 @@
     --err:#c0392b; --err-strong:#d15446; --err-soft:#fdf0ef; --err-border:rgba(192,57,43,.35);
     --ok:#1e8e3e; --dot-off:#c0c0c0;
     --accent-strong:#4a4a4a; --accent-strong-hover:#3d3d3d; --on-accent:#ffffff; }
+  /* ---- Apple 动效规范（T-146）：节奏与曲线 token 化，全站动画单一出处 ----
+     常规转场 360–550ms；交互微动 160–220ms。曲线：平滑减速 decel（Apple 惯用
+     cubic-bezier(0.16,1,0.3,1)）、轻阻尼弹簧 spring（单次微过冲，禁多次弹跳）、
+     标准 standard（双向位移）。reduced-motion 下时长全部归零＝任何过渡直接呈现
+     最终静态结果（比逐条覆盖动画更稳，新加动画自动纳入）。 */
+  :root {
+    --motion-fast: 180ms;  /* 微动：hover/按压/开关 */
+    --motion-base: 360ms;  /* 常规转场下限：入场/展开 */
+    --motion-slow: 550ms;  /* 常规转场上限：大位移/视图切换 */
+    --ease-decel: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-spring: cubic-bezier(0.34, 1.24, 0.64, 1);
+    --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+    /* 材质纵深：干净留白下的细微投影（双色叠加，暗色主题下自然隐没） */
+    --shadow-card: 0 1px 1px rgba(0,0,0,.03), 0 6px 20px rgba(0,0,0,.05);
+    --shadow-float: 0 2px 6px rgba(0,0,0,.06), 0 12px 32px rgba(0,0,0,.10);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root { --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+  /* 键盘焦点可见（质量底线）：accent 外圈 + 内衬留白，鼠标点击不出圈 */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+  textarea:focus, input:focus, select:focus { outline: none; border-color: var(--accent); }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; } /* 修复 T-116：display:flex 等作者样式不得压过 hidden */
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
     display:flex; height:100vh; overflow:hidden; }
-  /* ---- 侧边栏（T-120）：三分区导航 + 弹性侧划线 ---- */
-  #side { width:186px; flex:none; display:flex; flex-direction:column; background:var(--bg);
-    border-right:1px solid var(--divider); padding:14px 10px 12px; }
-  #side h1 { font-size:15px; color:var(--accent); margin:0 8px 12px; }
+  /* ---- 侧边栏（T-120）：三分区导航 + 弹性侧划线；T-146 Apple 化留白与节奏 ---- */
+  #side { width:200px; flex:none; display:flex; flex-direction:column; background:var(--bg);
+    border-right:1px solid var(--divider); padding:20px 12px 16px; }
+  #side h1 { font-size:16px; font-weight:600; letter-spacing:-0.01em; color:var(--accent); margin:0 10px 16px; }
   /* 差异化 margin（T-120 批三）：组内条目紧凑（gap 1px），组与组之间拉开
      （组标题上 16px）——视觉上先分组再看条目 */
-  .nav-group { margin:16px 8px 5px; font-size:11px; color:var(--dim); letter-spacing:.08em; }
+  .nav-group { margin:20px 10px 6px; font-size:11px; color:var(--dim); letter-spacing:.08em; }
   .nav-group:first-of-type { margin-top:0; }
-  #mainNav { position:relative; display:flex; flex-direction:column; gap:1px; }
+  #mainNav { position:relative; display:flex; flex-direction:column; gap:2px; }
   #mainNav .nav-item { position:relative; display:block; width:100%; text-align:left; background:none; border:none;
-    color:var(--dim); font:inherit; padding:8px 12px; cursor:pointer; border-radius:6px; white-space:nowrap; }
-  #mainNav .nav-item:hover { background:var(--hover); }
+    color:var(--dim); font:inherit; padding:9px 12px; cursor:pointer; border-radius:8px; white-space:nowrap;
+    transition:color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard); }
+  #mainNav .nav-item:hover { background:var(--hover); color:var(--dim2); }
   #mainNav .nav-item.active { color:var(--fg); }
   .nav-label { position:relative; display:inline-block; transform-origin:center center; will-change:transform; }
   /* 弹性侧划线：脚本就绪后由 WAAPI 驱动；未就绪（无 JS/脚本出错）时退化为
@@ -69,11 +96,13 @@
   #mainNav:not([data-eti-ready]) .nav-item.active .nav-label::before {
     content:""; position:absolute; left:-12px; top:50%; transform:translateY(-50%);
     width:3px; height:1.2em; border-radius:2px; background:var(--accent); }
-  .side-foot { margin-top:auto; padding:8px 8px 0; }
-  main { flex:1; min-width:0; max-width:860px; margin:0 auto; padding:16px; }
-  #content { flex:1; min-width:0; overflow-y:auto; }
-  #contentinner { position:relative; max-width:860px; margin:0 auto; padding:16px; }
-  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .side-foot { margin-top:auto; padding:10px 10px 0; }
+  #content { flex:1; min-width:0; overflow-y:auto; scroll-behavior:smooth; }
+  #contentinner { position:relative; max-width:880px; margin:0 auto; padding:24px 28px 32px; }
+  /* 卡片材质（T-146）：干净留白 + 细微纵深（hairline 边界 + 低透双色投影，
+     暗色主题下投影自然隐没、由边界承担分层），圆角走 Apple 连续感的大圆角 */
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:20px;
+    margin-bottom:16px; box-shadow:var(--shadow-card); }
   .muted { color:var(--dim); font-size:12px; }
   /* 解释性话语收 ⓘ（网页改造批）：内联圆圈 + 文字 i（禁 emoji），全文进
      title 走浏览器原生 tooltip；hover 提示色随 accent */
@@ -82,9 +111,12 @@
     line-height:1; flex:none; cursor:help; user-select:none; }
   .info-i:hover { color:var(--accent); }
   #view-chat { display:flex; flex-direction:column; height:calc(100vh - 32px); min-height:420px; }
-  #chatHero { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
-  .greet-main { font-size:26px; font-weight:600; color:var(--fg); }
+  #chatHero { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; }
+  .greet-main { font-size:30px; font-weight:700; letter-spacing:-0.02em; color:var(--fg); }
   .greet-sub { font-size:13px; }
+  /* 首屏问候入场（T-146）：一次性的 rise+scale 落定，之后纹丝不动（克制） */
+  #chatHero { animation: hero-in var(--motion-slow) var(--ease-decel) both; }
+  @keyframes hero-in { from { opacity:0; transform:translateY(10px) scale(0.985); } }
   #chatComposer { display:flex; gap:8px; width:100%; max-width:640px; }
   #chatComposer textarea { flex:1; }
   #chatLog { display:none; }
@@ -95,8 +127,11 @@
   body.chat-active #chatComposer { max-width:none; }
   body.chat-active #chatLog { display:flex; flex:1; overflow-y:auto; flex-direction:column; gap:8px; padding:4px 2px 12px; }
   body.chat-active #chatComposerBottom { display:block; }
-  /* 用户消息=气泡；管家回复=全宽 markdown 文档（DSH 口径，无气泡） */
-  .msg.user { background:var(--accent-soft); align-self:flex-end; max-width:82%; padding:8px 12px; border-radius:10px;
+  /* 用户消息=气泡；管家回复=全宽 markdown 文档（DSH 口径，无气泡）。
+     新消息入场：360ms 减速上浮一次即定（T-146），不与流式内容抢戏 */
+  .msg.user, .md-doc { animation: msg-in var(--motion-base) var(--ease-decel) both; }
+  @keyframes msg-in { from { opacity:0; transform:translateY(8px); } }
+  .msg.user { background:var(--accent-soft); align-self:flex-end; max-width:82%; padding:9px 14px; border-radius:14px;
     white-space:pre-wrap; word-break:break-word; }
   .md-doc { align-self:stretch; padding:4px 2px; }
   .md-doc .mdcode, .mdcode { background:var(--subtle); border-radius:6px; padding:8px; font:12px/1.5 Consolas,monospace;
@@ -107,15 +142,19 @@
     display:flex; flex-direction:column; gap:2px; }
   .chat-act .wev { padding:1px 4px; }
   .row { display:flex; gap:8px; margin-top:10px; align-items:center; }
-  textarea, input { flex:1; background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:8px 10px; font:inherit; }
+  textarea, input { flex:1; background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:10px;
+    padding:9px 12px; font:inherit; transition:border-color var(--motion-fast) var(--ease-standard); }
   /* 主按钮走 --accent-strong（AA 深档底）+ --on-accent 文字色（桌面端主题的
-     onAccent 经 /ui/theme 注入；亮 --accent 只留给侧划线/选中态/指示类） */
-  button.act { background:var(--accent-strong); color:var(--on-accent); border:none; border-radius:8px; padding:8px 16px; font:inherit; cursor:pointer; }
+     onAccent 经 /ui/theme 注入；亮 --accent 只留给侧划线/选中态/指示类）。
+     hover/按压微动走 motion-fast 微弹簧，压沉 1px 为即时反馈非动画（T-146） */
+  button.act { background:var(--accent-strong); color:var(--on-accent); border:none; border-radius:10px; padding:8px 18px; font:inherit; cursor:pointer;
+    transition:background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-spring); }
   button.act:hover { background:var(--accent-strong-hover); }
-  button.danger { background:var(--err-soft); color:var(--err); border:1px solid var(--err-border); border-radius:8px; padding:5px 12px; font:inherit; cursor:pointer; }
+  button.danger { background:var(--err-soft); color:var(--err); border:1px solid var(--err-border); border-radius:10px; padding:5px 12px; font:inherit; cursor:pointer;
+    transition:background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-spring); }
   button.danger:disabled { opacity:.4; cursor:default; }
-  .task { padding:8px 0; border-bottom:1px solid var(--line); }
-  .item-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .task { padding:12px 0; border-bottom:1px solid var(--line); }
+  .item-row { display:flex; align-items:center; gap:8px; padding:11px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .item-row .grow { flex:1; min-width:0; }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:var(--line); color:var(--dim2); }
   .tag.running { color:var(--accent-hover); } .tag.review { color:var(--accent); } .tag.done, .tag.ok { color:var(--ok); } .tag.failed { color:var(--err); }
@@ -138,21 +177,22 @@
   button.pg { background:var(--ctrl); color:var(--fg); border:1px solid var(--ctrl-border); border-radius:8px; padding:6px 12px; font:inherit; cursor:pointer; }
   button.pg:disabled { opacity:.4; cursor:default; }
   /* 按压回弹（八项⑧）：三类操作按钮按下即沉 1px；位移是即时反馈非动画，
-     不入 .switch 的 160ms 过渡体系，reduced-motion 下保留（无 transition 可清） */
+     不入过渡体系，reduced-motion 下保留（无 transition 可清） */
   button.act:active, button.danger:active, button.pg:active { transform:translateY(1px); }
   .ctx-row { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .ctx-row .grow { flex:1; min-width:0; }
   .ctx-row .txt { white-space:pre-wrap; word-break:break-word; }
-  .switch { appearance:none; width:34px; height:18px; border-radius:10px; background:var(--ctrl-border); position:relative; cursor:pointer; flex:none;
-    transition:background-color .16s ease; }
+  .switch { appearance:none; width:36px; height:20px; border-radius:11px; background:var(--ctrl-border); position:relative; cursor:pointer; flex:none;
+    transition:background-color var(--motion-fast) var(--ease-standard); }
   .switch:checked { background:var(--accent); }
-  .switch::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:var(--dim2);
-    transition:transform .16s cubic-bezier(.2,0,0,1); }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--dim2);
+    transition:transform var(--motion-fast) var(--ease-spring), background-color var(--motion-fast) var(--ease-standard); }
   .switch:checked::after { transform:translateX(16px); background:var(--fg); }
   @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition:none; } }
   #promptText { width:100%; resize:vertical; font:13px/1.6 Consolas,"Microsoft YaHei UI",monospace; }
   /* ---- MCP 管理面（goodybox-cli 切换）：用户自定义 server（内置九模块已删） ---- */
-  .mcp-card { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-top:8px; background:var(--subtle); }
+  .mcp-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:10px; background:var(--subtle);
+    transition:border-color var(--motion-fast) var(--ease-standard); }
   .mcp-head { display:flex; align-items:center; gap:8px; }
   .mcp-head .grow { flex:1; min-width:0; }
   .dot { width:8px; height:8px; border-radius:50%; flex:none; }
@@ -160,8 +200,23 @@
   .mcp-tools { margin-top:6px; border-top:1px dashed var(--line); padding-top:6px; }
   .mcp-tools .tool-row { display:flex; align-items:center; gap:8px; padding:5px 0; font-size:13px; }
   .mcp-tools .tool-row .grow { flex:1; min-width:0; }
-  .srv-row { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-top:8px; background:var(--subtle); }
-  .srv-form { border:1px dashed var(--line); border-radius:8px; padding:10px 12px; margin-top:8px; }
+  .srv-row { border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin-top:10px; background:var(--subtle); }
+  .srv-form { border:1px dashed var(--line); border-radius:12px; padding:12px 14px; margin-top:10px; }
+  /* ---- 自动化任务（T-147 用户决议：内置启停 + Apple 卡片化） ---- */
+  .sched-card { transition:border-color var(--motion-fast) var(--ease-standard); }
+  .sched-card.paused-card { border-color:var(--divider); }
+  .sched-head { display:flex; align-items:center; gap:10px; }
+  .sched-head b { font-size:15px; letter-spacing:-0.01em; }
+  .sched-head .grow, .grow { flex:1; min-width:0; }
+  .switch-wrap { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+  .sw-lab { color:var(--dim); font-size:12px; }
+  .sched-cron { font:13px Consolas,monospace; }
+  .custom-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:10px;
+    background:var(--subtle); transition:border-color var(--motion-fast) var(--ease-standard); }
+  .custom-card .row { margin:0 0 4px; }
+  .custom-card .prompt-preview { color:var(--dim); font-size:12px; margin:4px 0 8px;
+    white-space:pre-wrap; word-break:break-word; max-height:4.5em; overflow:hidden; }
+  .custom-card.off { opacity:.55; }
 </style>
 </head>
 <body>
@@ -260,23 +315,42 @@
     </div>
   </section>
   <section id="view-sched" hidden>
-    <div class="panel">
-      <div class="muted">内置任务<span class="info-i" title="内容锁定；CRON 五段 = 分 时 日 月 周，与自定义任务同口径">i</span></div>
-      <div class="task"><b>记录归纳</b><span class="info-i" title="每 2 小时增量更新本日工作记录，顺带整理待办（受原生设置页开关控制）">i</span> ——
-        <input id="ivDigest" class="f" placeholder="0 */2 * * *" style="flex:none; width:170px"></div>
-      <div class="task"><b>月报探查</b><span class="info-i" title="每晚补收当月月报缺漏（只记本日之前）">i</span> ——
-        <input id="ivMonthly" class="f" placeholder="0 21 * * *" style="flex:none; width:170px"></div>
-      <div class="row" style="justify-content:flex-end">
+    <div class="panel sched-card">
+      <div class="sched-head">
+        <b>记录归纳</b>
+        <span class="tag" id="tagDigest">运行中</span>
+        <span class="grow"></span>
+        <label class="switch-wrap"><input type="checkbox" id="swDigest" class="switch" checked><span class="sw-lab">启用</span></label>
+      </div>
+      <div class="muted" style="margin:4px 0 8px">每 2 小时增量更新本日工作记录，顺带整理待办<span class="info-i" title="暂停 = 到点不唤醒 agent（不烧 token）；恢复后等下一个命中分钟，不补跑">i</span></div>
+      <div class="row" style="margin-top:0">
+        <input id="ivDigest" class="f sched-cron" placeholder="0 */2 * * *" style="flex:none; width:190px">
+        <span class="grow"></span>
         <span class="muted" id="ivStatus"></span>
-        <button class="act" id="ivSave">保存 CRON</button></div>
+        <button class="pg" id="ivSave">保存 CRON</button></div>
     </div>
-    <div class="panel">
-      <div class="muted">用户自定义<span class="info-i" title="完整定义权限：CRON 五段 = 分 时 日 月 周">i</span></div>
-      <div class="row"><input id="ctName" placeholder="名称，如：工作日早报">
-        <input id="ctCron" placeholder="CRON，如：0 9 * * 1-5"></div>
-      <div class="row"><input id="ctPrompt" placeholder="提示词全文（到点唤醒 agent 执行）">
-        <span class="muted" id="ctStatus"></span>
-        <button class="act" id="ctAdd">新建</button></div>
+    <div class="panel sched-card">
+      <div class="sched-head">
+        <b>月报探查</b>
+        <span class="tag" id="tagMonthly">运行中</span>
+        <span class="grow"></span>
+        <label class="switch-wrap"><input type="checkbox" id="swMonthly" class="switch" checked><span class="sw-lab">启用</span></label>
+      </div>
+      <div class="muted" style="margin:4px 0 8px">每晚补收当月月报缺漏（只记本日之前）<span class="info-i" title="暂停 = 到点不唤醒 agent（不烧 token）；恢复后等下一个命中分钟，不补跑">i</span></div>
+      <div class="row" style="margin-top:0">
+        <input id="ivMonthly" class="f sched-cron" placeholder="0 21 * * *" style="flex:none; width:190px">
+        <span class="grow"></span>
+        <button class="pg" id="ivSave2">保存 CRON</button></div>
+    </div>
+    <div class="panel sched-card">
+      <div class="sched-head">
+        <b>用户自定义</b><span class="info-i" title="完整定义权限：CRON 五段 = 分 时 日 月 周；启停/删除只影响自定义任务">i</span>
+      </div>
+      <div class="row" style="margin-top:0"><input id="ctName" placeholder="名称，如：工作日早报">
+        <input id="ctCron" placeholder="CRON，如：0 9 * * 1-5" style="flex:0 0 200px"></div>
+      <div class="row" style="margin-top:0"><input id="ctPrompt" placeholder="提示词全文（到点唤醒 agent 执行）">
+        <button class="pg" id="ctAdd" style="flex:none">新建</button></div>
+      <span class="muted" id="ctStatus"></span>
       <div id="customList">加载中…</div>
     </div>
   </section>
@@ -541,7 +615,10 @@ const ETI = (() => {
       function pageTransition(nextEl, dir) {
         if (!nextEl) return;
         try {
-          // 新页跟随前沿（硬）弹簧的归一化进度平移+淡入：过冲免费来自物理
+          // 系统减少动态：直接呈现最终静态结果（质量底线），不播任何过渡
+          if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          // 新页跟随前沿（硬）弹簧的归一化进度平移+淡入：过冲免费来自物理；
+          // 叠加 0.985→1 的细微缩放做纵深连续（T-146，同为单主角不添乱）
           const samples = activeSamples;
           if (samples && samples.length > 1) {
             const from = dir >= 0 ? samples[0].yB : samples[0].yT;
@@ -555,17 +632,17 @@ const ETI = (() => {
               const dist = 22 * dir;
               kf.push({
                 offset: p,
-                transform: `translateY(${((1 - prog) * dist).toFixed(3)}px)`,
+                transform: `translateY(${((1 - prog) * dist).toFixed(3)}px) scale(${(0.988 + 0.012 * prog).toFixed(4)})`,
                 opacity: Math.min(1, (prog * 2.2).toFixed(4)),
               });
             }
             nextEl.animate(kf, { duration: SETTLE_MS, easing: "linear" });
           } else {
             nextEl.animate(
-              [{ opacity: 0, transform: `translateY(${22 * dir}px)` },
-               { opacity: 1, transform: `translateY(${-2 * dir}px)`, offset: 0.7 },
+              [{ opacity: 0, transform: `translateY(${22 * dir}px) scale(0.985)` },
+               { opacity: 1, transform: `translateY(${-2 * dir}px) scale(0.999)`, offset: 0.7 },
                { opacity: 1, transform: "none" }],
-              { duration: 450, easing: "ease-out" });
+              { duration: 450, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
           }
         } catch { /* 页面动画失败不外溢 */ }
       }
@@ -673,9 +750,10 @@ let eti = null;
 function retireView(el) {
   el.hidden = false;
   el.style.position = "absolute";
-  el.style.left = "16px";
-  el.style.right = "16px";
-  el.style.top = "16px";
+  // 偏移与 #contentinner 的 24px 留白同步（T-146），叠层才与常态位置对齐
+  el.style.left = "24px";
+  el.style.right = "24px";
+  el.style.top = "24px";
   el.style.pointerEvents = "none";
   el.dataset.retiring = "1";
   const done = () => {
@@ -688,9 +766,12 @@ function retireView(el) {
     el.style.pointerEvents = "";
     el.style.opacity = "";
   };
-  // 减少动态：跳过 160ms 淡出，直达终态（done 在上方定义，故守卫放此处而非函数首行）
+  // 减少动态：跳过淡出，直达终态（done 在上方定义，故守卫放此处而非函数首行）
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
-  const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease-out" });
+  // 退场走加速离场曲线（Apple 口径：入场减速、离场加速），200ms 不拖沓
+  const out = el.animate(
+    [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.985)" }],
+    { duration: 200, easing: "cubic-bezier(0.4, 0, 1, 1)" });
   out.finished.then(done).catch(done);
 }
 function switchView(v, animate = true) {
@@ -761,8 +842,30 @@ try {
     if (typeof t.accentStrong === "string") s.setProperty("--accent-strong", t.accentStrong);
     if (typeof t.accentStrongHover === "string") s.setProperty("--accent-strong-hover", t.accentStrongHover);
     if (typeof t.onAccent === "string") s.setProperty("--on-accent", t.onAccent);
-    if (t.mode === "light" && eti) eti.setPalette([140, 140, 140], [27, 27, 27]);
-    if (t.mode === "dark" && eti) eti.setPalette([91, 147, 255], [255, 255, 255]);
+    // T-147：中性色族全量注入（底/卡/线/文本三档/控件四态/代码底）——网页
+    // 从此随桌面四方向主题整体着色（paper 暖纸黑/gilt 黛蓝灰/dusk 暮紫灰…），
+    // 不再是「accent 暖 + 冷灰底」的分裂配色；旧服务端无这些字段时回退 CSS 写死值
+    const neutral = [
+      ["bg", "--bg"], ["panel", "--panel"], ["panelHover", "--hover"],
+      ["subtle", "--subtle"], ["line", "--line"], ["divider", "--divider"],
+      ["fg", "--fg"], ["dim", "--dim"], ["dim2", "--dim2"],
+      ["ctrl", "--ctrl"], ["ctrlBorder", "--ctrl-border"],
+    ];
+    for (const [key, cssVar] of neutral) {
+      if (typeof t[key] === "string") s.setProperty(cssVar, t[key]);
+    }
+    // 侧划线标签色随方向文本档（注入后按 fg/dim 实际值换算 RGB，不再按档写死）
+    if (eti) {
+      const parse = (v, fallback) => {
+        const m = typeof v === "string" && v.match(/^#([0-9a-f]{6})$/i);
+        if (!m) return fallback;
+        const n = parseInt(m[1], 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      };
+      const active = parse(t.fg, t.mode === "light" ? [27, 27, 27] : [255, 255, 255]);
+      const dim = parse(t.dim, t.mode === "light" ? [140, 140, 140] : [150, 150, 150]);
+      eti.setPalette(dim, active);
+    }
   };
   const pull = async () => {
     const t = await (await api("/ui/theme")).json();
@@ -1171,26 +1274,39 @@ setInterval(() => {
 refreshInbox();
 refreshAskReview();
 
-// ---- 自动化任务（内置 CRON + 用户自定义 CRON） ----
+// ---- 自动化任务（T-147 用户决议：内置启停 + 用户自定义启停/删除 + 卡片化） ----
 async function refreshSched() {
   try {
     const st = await (await api("/schedule")).json();
-    $("ivDigest").value = st.builtin.digestCron ?? "0 */2 * * *";
-    $("ivMonthly").value = st.builtin.monthlyCron ?? "0 21 * * *";
+    const b = st.builtin ?? {};
+    const paused = Array.isArray(b.paused) ? b.paused : [];
+    const digestOn = !paused.includes("digest");
+    const monthlyOn = !paused.includes("monthly");
+    $("ivDigest").value = b.digestCron ?? "0 */2 * * *";
+    $("ivMonthly").value = b.monthlyCron ?? "0 21 * * *";
+    $("swDigest").checked = digestOn;
+    $("swMonthly").checked = monthlyOn;
+    $("tagDigest").textContent = digestOn ? "运行中" : "已暂停";
+    $("tagMonthly").textContent = monthlyOn ? "运行中" : "已暂停";
+    // 暂停态卡片降透明 + 边界弱化（不弹动画，纯静态表达）
+    $("tagDigest").closest(".sched-card").classList.toggle("paused-card", !digestOn);
+    $("tagMonthly").closest(".sched-card").classList.toggle("paused-card", !monthlyOn);
     const list = Array.isArray(st.custom) ? st.custom : [];
     if (list.length === 0) {
-      $("customList").innerHTML = '<div class="muted">（暂无自定义任务——上方表单新建）</div>';
+      $("customList").innerHTML = '<div class="muted" style="margin-top:10px">（暂无自定义任务——上方表单新建）</div>';
       return;
     }
     $("customList").innerHTML = "";
     for (const t of list) {
       const div = document.createElement("div");
-      div.className = "task";
+      div.className = "custom-card" + (t.enabled ? "" : " off");
       div.innerHTML =
-        `<label class="muted" style="gap:4px"><input type="checkbox" data-en="${t.id}" ${t.enabled ? "checked" : ""}> 启用</label> ` +
-        `<b>${esc(t.name)}</b> <span class="tag">${esc(t.cron)}</span>` +
-        `<div class="muted">${esc(t.prompt)}</div>` +
-        `<button class="danger" data-del="${t.id}">删除</button>`;
+        `<div class="row">` +
+        `<label class="switch-wrap"><input type="checkbox" data-en="${t.id}" class="switch" ${t.enabled ? "checked" : ""}><span class="sw-lab">启用</span></label>` +
+        `<b style="margin-left:4px">${esc(t.name)}</b>` +
+        `<span class="grow"></span><span class="tag">${esc(t.cron)}</span>` +
+        `<button class="danger" data-del="${t.id}">删除</button></div>` +
+        `<div class="prompt-preview">${esc(t.prompt)}</div>`;
       $("customList").appendChild(div);
     }
     $("customList").querySelectorAll("[data-en]").forEach((cb) => {
@@ -1208,6 +1324,19 @@ async function refreshSched() {
     });
   } catch (e) { $("customList").innerHTML = `<div class="muted">加载失败：${e}</div>`; }
 }
+// 内置启停（T-147）：切开关即把 paused 子集写服务器（30s 内同步到桌面定时器）
+async function setBuiltinPaused() {
+  const paused = [];
+  if (!$("swDigest").checked) paused.push("digest");
+  if (!$("swMonthly").checked) paused.push("monthly");
+  const resp = await api("/schedule/builtin", { method: "POST", body: JSON.stringify({ paused }) });
+  // 修复：写成功后重拉重涂（徽标/开关/卡片态以服务器为准）——原实现只写
+  // 状态行文字，徽标与卡片停留旧态（开关关了徽标还「运行中」的自相矛盾）
+  if (resp.ok) await refreshSched();
+}
+$("swDigest").onchange = setBuiltinPaused;
+$("swMonthly").onchange = setBuiltinPaused;
+$("ivSave2").onclick = () => $("ivSave").click();
 $("ivSave").onclick = async () => {
   const resp = await api("/schedule/builtin", { method: "POST", body: JSON.stringify({
     digestCron: $("ivDigest").value.trim(),

@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -269,9 +270,22 @@ void AgentInboxModule::scheduleTick()
                 m_sched.digest = QStringLiteral("0 */%1 * * *").arg(n);
             if (const int h = num(QStringLiteral("monthlyHour")); h >= 0 && h <= 23)
                 m_sched.monthly = QStringLiteral("0 %1 * * *").arg(h);
+            // T-147 启停：paused 数组（digest/monthly 子集）——暂停 = 到点不唤醒
+            // agent（不烧 token）；恢复后等下一个命中分钟，不补跑
+            const QJsonArray pa = o.value(QStringLiteral("paused")).toArray();
+            m_sched.paused.clear();
+            for (const QJsonValue &p : pa)
+                if (p.isString())
+                    m_sched.paused.append(p.toString());
         }
     }
-    const auto due = agentharness::dueScheduledTasks(now, m_inbox.bookmarks, m_sched);
+    // T-147 启停：paused 的任务到点不入收件表（token 不烧）；bookmarks 也不记，
+    // 恢复后等下一个命中分钟自然执行，不补跑
+    auto due = agentharness::dueScheduledTasks(now, m_inbox.bookmarks, m_sched);
+    if (due.digest && m_sched.paused.contains(QStringLiteral("digest")))
+        due.digest = false;
+    if (due.monthly && m_sched.paused.contains(QStringLiteral("monthly")))
+        due.monthly = false;
     bool fired = false;
     // prompt 全文（含 P-109 字面日期头与「上次归纳时刻」增量基线）由
     // builtinTaskText 生成；bookmarks 旧值必须在其读取之后再写新值

@@ -295,16 +295,22 @@ ScheduledTaskDue dueScheduledTasks(qint64 nowMs,
 // 改「每天晚上一次」）----
 namespace {
 
-// 任务头（P-109 字面注入延续）：日期/时刻由调用方系统时钟给出，正文零推理
+// 任务头（P-109 字面注入延续）：日期/时刻由调用方系统时钟给出，正文零推理。
+// T-147：CLI 调用口径改 cmd（shell 工具 Windows 实际执行 cmd /c）——bash 口径
+// 的 $VAR/单引号包 JSON 在 cmd 下必坏（单引号是字面字符），自动化任务曾空转
+// 烧满回合上限报 LoopError；JSON 内部引号只需 \" 一层转义
 const QString kDigestBody = QStringLiteral(
     "这是 GoodyBox 预置的定时归纳任务（每两小时一次），供桌面日历展示今日摘要。请：\n"
-    "1) shell 执行 `$GOODYBOX_CLI activity_daily --json '{\"since\":\"<上次归纳时刻>\"}'`"
-    "取活动增量——since 传上文「上次归纳时刻」；\n"
-    "2) shell 执行 `$GOODYBOX_CLI digest_read_daily --json '{\"date\":\"<今天日期>\"}'`"
+    "1) shell 执行（cmd 口径，照抄引号写法）`\"%GOODYBOX_CLI%\" activity_daily --json "
+    "\"{\\\"since\\\":\\\"<上次归纳时刻>\\\"}\"` 取活动增量——since 传上文「上次归纳时刻」；\n"
+    "2) shell 执行 `\"%GOODYBOX_CLI%\" digest_read_daily --json \"{\\\"date\\\":\\\"<今天日期>\\\"}\"`"
     "读今天已有的日报（如有）；\n"
-    "3) 合并归纳后执行 `$GOODYBOX_CLI digest_write_daily`（参数 JSON 带日期与内容）"
-    "写回今天日期的日报——每次都是对本日记录的增量更新（保留原有条目，把最新的键入"
+    "3) 合并归纳后执行 `\"%GOODYBOX_CLI%\" digest_write_daily`（参数 JSON 带日期与内容，"
+    "转写法同上）写回今天日期的日报——每次都是对本日记录的增量更新（保留原有条目，把最新的键入"
     "与活动补充进去）。\n"
+    "转义铁律：本环境是 cmd——环境变量用 %GOODYBOX_CLI% 写法；JSON 用双引号包裹、内部"
+    "引号只用 \\\" 一层转义；禁止单引号包 JSON、禁止 $VAR、禁止多层反斜杠（违反即参数"
+    "解析失败，空转浪费回合）。\n"
     "规则：日报每天只有一个文件——已存在则更新原文件（保留原有条目、增量修订），不存在"
     "才新建；禁止改名或另存副本。本时段没有新活动数据时不要改写文件。\n");
 
@@ -313,10 +319,10 @@ const QString kDigestBody = QStringLiteral(
 // $GOODYBOX_CLI 口径
 const QString kTodoAppendix = QStringLiteral(
     "另外请顺手整理待办：\n"
-    "1) 结合上面已取的活动数据与今日日报，shell 执行 "
-    "`$GOODYBOX_CLI todo_list` 看今天起未来 7 天的已有待办；\n"
+    "1) 结合上面已取的活动数据与今日日报，shell 执行（cmd 口径）"
+    "`\"%GOODYBOX_CLI%\" todo_list` 看今天起未来 7 天的已有待办；\n"
     "2) 按真实合理需求管理待办：活动或记录显示用户说过要做、要记住、要跟进的事"
-    "（能推断出日期——今天、明天或未来某天）就用 `$GOODYBOX_CLI todo_add` 新增"
+    "（能推断出日期——今天、明天或未来某天）就用 `\"%GOODYBOX_CLI%\" todo_add` 新增"
     "（能确定时刻就写 HH:mm，不确定就不写 time）；记录清楚显示某条待办用户已经做完"
     "的，用 todo_complete 标记完成（依据写进回复）；已作废或写错的用 todo_edit / "
     "todo_delete 修正。\n"
@@ -338,10 +344,10 @@ const QString kClosingTodoOn = QStringLiteral(
 
 const QString kMonthlyBody = QStringLiteral(
     "这是 GoodyBox 预置的月报探查任务（每天晚上一次）。请：\n"
-    "1) shell 执行 `$GOODYBOX_CLI digest_list` 列出本月本日之前的全部日报与当月月报；\n"
-    "2) shell 执行 `$GOODYBOX_CLI digest_read_monthly` 读当月月报，对照检查是否收录了"
+    "1) shell 执行（cmd 口径）`\"%GOODYBOX_CLI%\" digest_list` 列出本月本日之前的全部日报与当月月报；\n"
+    "2) shell 执行 `\"%GOODYBOX_CLI%\" digest_read_monthly` 读当月月报，对照检查是否收录了"
     "本日之前每个有日报的日子的要点；\n"
-    "3) 有缺漏就把缺的日报要点增量并入当月月报（`$GOODYBOX_CLI digest_write_monthly`，"
+    "3) 有缺漏就把缺的日报要点增量并入当月月报（`\"%GOODYBOX_CLI%\" digest_write_monthly`，"
     "单文件增量修订）；没有缺漏就不写文件，只回一句「当月月报无缺漏」。\n"
     "铁律：当月月报只记录本日之前的内容，绝不把本日写进当月月报；本日的记录由"
     "归纳任务负责。\n"

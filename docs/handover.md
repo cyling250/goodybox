@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-11 11:5x（**T-139 GAH 网页主题化+六条真机反馈**——配色下拉删色示例、GAH 网页随颜色模式浅/深+方向 accent（ui-theme.json 通道+/ui/theme 端点+浅色 CSS 块）、技能页全文可收回（外挂 pre 收起隐藏）、网页 19 处解释文案收 ⓘ、收件箱撤派活入口；build 0 警 + ctest 149 + vitest 236 + tsc 净；生产重链 exe 11:4x 拉起 20108） · Agent_20261210215000
+> 最后更新：2026-12-12 13:4x（**T-143 本机父目录重建+三仓就位+SDK 补齐+三端构建拉起**——desktop 搬入 E:\GoodyBox、server/mobile 克隆、Gradle 8.10.2+Maven 代理修正、server 63 测绿+jar 42MB 拉 18080（e2e 注册 200）、mobile apk 12.5MB 上模拟器登录页渲染、desktop 全量重链 GoodyBox.exe 拉起） · Agent_20261212125300
 
 
 
@@ -15,7 +15,7 @@
 
 - **项目名称**：GoodyBox（T-086 定名；前身线：MySnipaste → Snipaste → GoodyBox；T-101 全库与数据身份统一洗名）
 - **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ GAH 自研智能体管家（T-108：always-on 侧车 + 侧边栏网页（T-120 三分区）+ MCP 九模块 31 件域工具）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
-- **仓库布局（T-129，2026-12-09 起父目录式）**：F:\GoodyBox 为父目录（非 git 仓），下辖三仓——`desktop\`（本仓，cyling250/goodybox）、`mobile\`（goodybox-mobile 骨架）、`server\`（goodybox-sync-server 骨架）；三端同步需求书 [requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
+- **仓库布局（T-129 起父目录式；T-143 本机重建）**：每机一个父目录（非 git 仓）下辖三仓；**本机 C 机父目录 `E:\GoodyBox`**（2026-12-12 重建：整仓搬入 desktop\，原 F:\GoodyBox 随 F 盘撤销）——`desktop\`（本仓，cyling250/goodybox）、`mobile\`（cyling250/goodybox-mobile，Kotlin+Compose，M3 一期已落码）、`server\`（cyling250/goodybox-sync-server，Java 21+Spring Boot 3.3.4+MyBatis-Plus，自 Node 版迁移，mvn test 63 绿）；三端同步需求书 [requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
 - **当前版本**：0.7.0（2026-12-11 发版：tag v0.7.0 + Release 线上 release_id 478208807，资产 GoodyBox-Setup-0.7.0-20261211_2110.exe 49,630,953B；门禁 vitest 238 绿/tsc 净/域测 149 绿，perf 257ms·972MB 无劣化）。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`。**私有仓更新凭据已内建（T-142）**：ini `update/githubToken`（通用页「GitHub 更新令牌」卡可改，本机已落 git 存凭据）；无 token=匿名仅公开仓可用
 - **技术栈**：
@@ -73,6 +73,46 @@
 - **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **d674229**（12-11 用户两令推：0c42c1b=T-138/139/140+账号卡登录态分派+登录弹窗修复、d674229=v0.7.0 版本 bump+perf 脚本修复；其下 fe9fbec/7a9af2e=T-136/T-137、46dd289=同步账号弹窗互切、23fc9bf=T-081b、6555e79=T-134），其下 7ade407=真机观察入档 / 2f7fce4=批 4 做梦 v1 / d9e21a9=批 3 记账熔断 / c991d50=批 2 C++ 两件套 / 37e5a9a=批 1 TS 止血 / 0b8073f=蓝图文档 / 0cd4174+49c9120=T-126 运行 #5；2026-12-07 用户令「推送」一次性上库；**v0.7.0 正式 Release 已线上（2026-12-11 经 API 发布：release_id 478208807，资产 GoodyBox-Setup-0.7.0-20261211_2110.exe 49,630,953B；仓库 private→匿名 API 404，应用内「检查更新」失效为旧状待用户裁决）**；v0.6.1 旧包 12-03 发布（不含二维码识别，P-116 推断，用户裁决暂不重出）；**架构改造 Phase 1+2 已落地**（T-084/T-085；Phase 3 bundle 化待动工条件）；T-078 M2 安装器编排已由 T-083 应用内安装向导替代；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；本机生产 = master **d674229** 全量重链（12-11 21:03 v0.7.0 发版重链 0 警；0.7.0 exe 21:2x 拉起，路径 F:\GoodyBox\desktop\build\Release；**原「待托盘退出串行重链」随本次全量重链结清——T-126 批 A/B/C+T-127 批 2+T-128 批 1/4 已全部编入生产**）；验证基线 **vitest 238 绿 / 域测 149 绿 / tsc 净**（12-11 v0.7.0 发版门禁；build-check 旁路，0 代码警告）；**T-136~T-140 已落码已重链已上库**（fe9fbec/7a9af2e=T-136/T-137、0c42c1b=T-138~140+账号卡修复，2026-12-11 用户令「提交推送」；色卡原型入库 desktop\原型\色卡\）；无 CI；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）；**C 机生产实例 28224 在跑（宿主 12-05 23:5x 拉起；侧车两度重启 2340→12364→41972，看门狗补拉实证）**；Esc 卡死 bug（用户报修）取证探针就绪待复现（temp_scripts/script_20261205_205800_capture_esc_probe.py）
 
 ## 历史任务
+
+### T-147 跨端同步时效修复 + 老终端回线安全性结论（移动端为主）
+- **执行智能体**：Agent_20261212125300
+- **用户问题**：A「桌面勾选 → 移动端 3-5 分钟才同步，要求 30 秒内」；B「极老终端重新上线会不会打乱既有同步」
+- **根因（A，三件套）**：①移动端 `waitLoop`/`reconcile` 只捕 IOException——服务端 4xx/5xx 走 `Network.call` 抛的 ApiException（RuntimeException 系）会**静默杀死长轮询协程**，此后只剩 15 分钟兜底 Worker ②桌面 SyncModule 指纹比对与自身拉取回写/外部写入存在 300ms 竞态，误跳过的编辑滞留至 5 分钟兜底定时器 ③**CLI 通道 dirty 协议整体失效**：CLI 进程无 applicationName，`Paths::dataRoot()`（QStandardPaths）漂到独立目录（goodybox-cli/）且目录不存在时 touchDirty 静默失败——CLI 直写后桌面 reloadSettings 永不触发（另：`todo_edit` 本不支持 done 字段——勾选/取消用 `todo_complete`，实测曾用错工具放大排查）
+- **修复**：①mobile：waitLoop 改捕 Exception（退避重挂不死）②mobile：reconcile 增捕 ApiException → lastError 呈现 ③mobile：MainActivity ON_RESUME 即 startWaitLoop+reconcile（打开一秒内新鲜）④desktop：SyncModule 目录事件一律排程对账（撤指纹跳过）+ 推送空批后指纹漂离基线 → 1.5s 补跑 ⑤desktop：dirty 通道统一到 `Paths::dirtyRoot()`（单层 env 固定根 %LOCALAPPDATA%/GoodyBox，双进程共享）——touchDirty 落点与 ExternalSyncWatcher 监听根同改，mkpath 兜底
+- **实测（终态）**：桌面 CLI todo_complete（done=false 真差异）16:11:29 → 服务器 rev19 立即落 → **手机后台（FGS、未碰手机）16:11:31.6 对账完成 cursor=19——全程 2.5 秒**；此前手机勾选 → 桌面 6 秒 ✓
+- **B 结论（协议层面安全）**：老终端回线不会打乱既有同步——两段式检测（本地无 diff 不推陈货）+ 拉先推后（远端应用即消解陈旧 pending）+ 服务端时钟权威（推送晚于服务器 5 分钟按服务端时间收编）。两个已文档化边界：墓碑仅保留 90 天（>90 天下线终端的本地幽灵条目若被用户主动编辑会在全端复活）；时钟**落后**严重的终端其 pending 可能反复 applied:false 卡住（护栏只治超前，v1.4 可考虑服务端对过去偏移同样收编）
+- **后台常驻（用户决议落地）**：新建 `sync/SyncForegroundService`——前台服务持住进程（前台态豁免冻结器/后台清理，长轮询后台真实存活）；specialUse 类型（免 dataSync 的 Android 15 6 小时/日 硬限，subtype 备注用途）；IMPORTANCE_MIN 常驻通知「GoodyBox 同步」；START_STICKY 被杀自愈（onCreate 幂等重挂长轮询）；登录态 start / 登出-401 stop（MainActivity 接线）；权限=POST_NOTIFICATIONS（已有申请）+ FOREGROUND_SERVICE(_SPECIAL_USE)（normal 级自动授）+ 电池白名单（设置页既有按钮引导，荣耀必做）
+- **桌面竞态根因（实测日志闭环）**：detect/推送空批与 CLI 写入的 300ms 指纹比对竞态——外部写入落在拉取回写重写的同窗口时被误判「指纹未变」跳过，滞留至 5 分钟兜底定时器 detect 才推（快照届时=最终态）＝用户「3-5 分钟」完整机制；已修（目录事件一律排程对账，指纹仅记账；推送空批后指纹漂离基线 → 1.5s 补跑）
+- **相关坑**：日志观测坑——GUI exe 的 qDebug(stderr) 重定向不可靠，桌面同步链路观测需先落文件日志
+- **追加一（用户两反馈）**：①**GAH 网页颜色不对**＝中性色族从未随主题（T-139 只注 accent 系，网页底/文本一直 Fluent 冷灰写死，与宣纸墨朱暖纸黑分裂）——修：ui-theme.json 扩展中性色族全量下发（GahModule writeUiThemeFile 加 bg/panel/line/divider/fg/dim/dim2/hover/ctrl/ctrlBorder/subtle/err/ok 等）+ 网关透传（server.ts readUiTheme 白名单扩展）+ 网页注入映射（index.html apply() 中性映射 + 侧划线标签色按注入 fg/dim 实值换算）；实测网页整体暖纸黑与桌面一致（浏览器截图验收）②**自动化任务 LoopError「超过回合上限 16」**＝双重叠加：AI 照 SKILL v1 的 bash 口径示例写命令（$VAR/单引号包 JSON），cmd 下单引号是字面字符+多层转义把 --json 参数弄成非法 JSON → 空转烧满 16 回合——修：SKILL 种子升 v2（cmd 口径正确示例+转义铁律+回合预算提示；带 `<!-- seed-v2 -->` 标记，旧种子自动升级覆盖）+ gah maxTurns 默认 16→**32**（config.ts）；另：`todo_edit` 本不支持 done 字段（勾选/取消走 todo_complete），排查时曾用错工具
+- **追加二（用户决议）**：自动化任务页重构+全量启停——①内置两件套（记录归纳/月报探查）加启停开关：builtin-overrides.json 新 `paused` 数组协议（overrides.ts 读写扩展 + AgentInboxModule scheduleTick 过滤：paused 任务到点不入收件表不烧 token，bookmarks 不记，恢复后等下一命中分钟不补跑）②网页 view-sched Apple 卡片化重构（内置两卡：状态徽标「运行中/已暂停」+ 启用 Switch + CRON 行；自定义卡片化：启停/删除/CRON 徽标/提示词预览；暂停态卡片透明度弱化；全部走 T-146 材质 token）③实测：网页开关 → builtin-overrides.json paused 落盘 ✓（桌面 30s 缓存内生效）；**首验抓出 UI 回馈缺失**（切开关后徽标/卡片不重涂，setBuiltinPaused 只写状态行）——修：写成功后 refreshSched 重拉重涂，双向切换徽标即时翻转实测 ✓
+
+### T-146 三端 UI「Apple 风格」重构（布局+动效，主题色零改动；桌面日历模块豁免）
+- **执行智能体**：Agent_20261212125300
+- **规范（用户四条）**：①节奏 360–550ms、交互微动轻阻尼弹簧/减速 cubic-bezier(0.16,1,0.3,1)，禁僵硬线性与多次弹跳 ②位置/缩放/裁剪遮罩连续过渡，长页粘性分屏与轻视差不阻滚动 ③干净留白+细微纵深，一屏一主角，交互外不抖 ④键盘焦点可见、prefers-reduced-motion 直接终态、无脚本正文可用
+- **GAH 网页（gah/web/index.html 单文件内联）**：CSS 动效 token 层（--motion-fast 180/base 360/slow 550 + --ease-decel/spring/standard + reduced 全局时长归零）+ :focus-visible accent 外圈 + 卡片材质（16px 圆角+双色低透投影+留白节奏 20px 内边距/16px 节距）+ 微交互全量 token 化（按钮/开关/导航/输入框 hover+过渡）+ 消息/首屏 rise 入场一次即定 + JS 批（页过渡加 0.985→1 scale 与 reduced 守卫、retire 偏移同步 24px、退场改 200ms 加速+微缩）。主题色零改动（Fluent token 块原样）；ETI 弹簧物理本来即 Apple 级未动
+- **移动端（mobile 仓）**：新建 `ui/theme/Motion.kt`（FAST 180/BASE 360/SLOW 550 + CubicBezierEasing(0.16,1,0.3,1) Decel/Standard/Exit + spring 轻阻尼 + rememberReducedMotion 读 ANIMATOR_DURATION_SCALE）；NavHost 全局转场（推入右滑 360ms 减速+淡入、退场 220ms 加速淡出，reduced→None）；LoginScreen 留白/标题字阶/按钮 52dp 14dp 圆角/邀请码字段 AnimatedVisibility；CalendarScreen 月切换 AnimatedContent 方向感知滑动；DayScreen 行距 16dp+animateItem；SettingsScreen Section 卡 16dp 圆角+节距 16；AddTodo 留白 24dp；小组件内边距 10dp/标题 12sp
+- **Windows 端（除桌面日历）**：新建 `src/ui/theming/Motion.h`（kFast/Base/SlowMs + BezierSpline 精确复刻 decel/exit 曲线 + reduced() 复用 fluent SPI 探测 + windowIn/fadeIn 淡入 helper，落定即摘特效）；SettingsDialog showEvent 淡入 + QStackedWidget 页切换 fadeIn + 样式表圆角微调（导航 6px/分组容器 12px/工具钮 6px）；BoxManagerDialog showEvent 淡入。桌面日历模块（CalendarPanel/Renderer 等）按用户裁定豁免未动
+- **验证**：GAH 网页 = 代码改造落定（gateway 随生产 exe 重启后生效，深/浅两态浏览器截图未单测）；移动端 build 绿 + 模拟器实测（16dp 卡片圆角/节距/翻月 AnimatedContent 无崩溃；动效为时序呈现截图无法单帧取证）；Windows 端全量重链绿（首轮 GoodyBox.exe 被在跑实例锁文件 LNK1104，杀实例重链 15:25）+ domain_tests 绿 + 新 exe 拉起（PID 26560）
+- **相关坑**：P-130/P-131（本会话早前）｜ **遗留**：GAH 网页深/浅两态浏览器截图验证未做（改造以 CSS/JS 代码审读为主）；其余对话框（SyncAccountDialogs 等）可后续接 motion::windowIn
+
+### T-145 移动端待办小组件重设计（占满宽 + 设置进 App + 单实例 + 冻结器根修）
+- **执行智能体**：Agent_20261212125300
+- **起因**：用户报「点显完成后整卡卡死」（点隐完成/今日全部切换/点标头唤 App 全失灵）+ 三决议「占满整行宽、卡上设置迁 App 内、全桌面仅允许一张」
+- **根因（冻结器）**：App 退后台后进程被缓存应用冻结器冻住（实测全部线程停 `do_freezer_trap`、cgroup.freeze=1），卡上广播型 action（actionRunCallback）被系统**押后到下次解冻才投递**——桌面观感即「点了没反应，几分钟后突然全生效」（解冻态点击秒执行的 A/B 实锤）
+- **改动（mobile 仓）**：①widget_info 撤 targetCellWidth 改 minWidth=360dp 钳位（**500dp 超出行宽会被 Pixel 启动器整只剔除 picker**，Gmail/Google 之间空位实拍；360dp=常见行宽，任意列数网格放置即满行）②卡上双 pill 撤除，TodoListWidget 只剩标头（clickable 进 App）+列表；③范围/显完成两设置迁 SettingsScreen 新「桌面小组件」节（collectAsState 即改即刷）④勾选框改经 **WidgetActionActivity（Theme.NoDisplay 跳板）**：activity 启动系统必解冻→toggleDone 落库（刷新随仓库出口）⑤单实例：provideGlance 检 getGlanceIds>1，非首张渲染「桌面只允许一张待办卡片」占位
+- **验证**：放置即满行（HostView 67→1013 与工作区严丝合缝实拍）；标头点击进 App ✓；登录+加待办→卡片即时出现任务行 ✓；**T-145b 三反馈轮**（用户实测后追加）：①卡片勾选「回弹不生效」＝冻结器押后广播（P-129 家族），勾选改走 NoDisplay 跳板后 logcat 实锤 `WidgetActionActivity uuid=… extraKeys=[todo_uuid,…]` 落库翻转持久 ✓，另修跳板前置副作用（taskAffinity=""+excludeFromRecents+noHistory，勾完不再把 App 顶前台，dumpsys 实证前台仍 launcher）②新增待办撤卡片弹窗改独立页 AddTodoScreen（+ → add/{date} 路由 → 整页表单保存回列表，实测全流程 ✓）③点任务条目不再进 App（TaskRow 撤 clickable；标头行保留，实测行点击前台仍 launcher ✓）④设置页「桌面小组件」节实测：切「显示已完成」→ 卡片即时隐藏 done 项 ✓⑤单实例实测：第二张卡渲染「桌面只允许一张待办卡片，请移除这一张」✓
+- **相关坑**：P-130/P-131（sdkmanager stdin/模拟器增量装）｜ **遗留**：旧卡须删重加才吃新尺寸（provider info 在 bind 时读）
+
+### T-144 同步页「服务器地址」登录后不回流（真机反馈修复）
+- **执行智能体**：Agent_20261212125300
+- **结果**：✅ 根因=字段仅页面构造时装填（SettingsDialog.cpp:876），登录/注册窗就地改地址写 ini 后无回读，字段停留 placeholder（INI 实证已落 serverUrl）；修=afterAuth 单点补 setText 回读（有意不放 refreshAccount——其挂每秒状态拍会砸用户输入）；增量重链 GoodyBox 目标换装拉起（exe 14:10，PID 25380）
+- **相关坑**：无 ｜ **待用户**：重新走一遍登录流（或退出登录再登录）验证字段即时回流
+
+### T-143 本机父目录重建 + 三仓就位 + SDK 补齐 + 三端构建拉起（C 机 E:\GoodyBox）
+- **执行智能体**：Agent_20261212125300
+- **结果**：✅ 整仓搬入 desktop\（c19eb57 干净；旧 build 树 1.66G/dist 0.6.1 包/垃圾日志/.venv 清约 2.5G）+ 克隆 server/mobile；装 Gradle 8.10.2 于 D:\Gradle + 用户级 gradle.properties 落代理；修 Maven settings.xml 陈旧代理 7897→17890；SDK 补齐 emulator+system-images;android-35;google_apis;x86_64（3.5G）+AVD goodybox-api35（Pixel 6）；**三端构建**：desktop CMake 全量重链 Release（GoodyBox.exe+域测）、server `mvn package` 42MB fat jar（63 测绿 56.7s）、mobile `assembleDebug` apk 12.5MB（3m04s）；**三端拉起**：server 18080（对齐 App 默认 10.0.2.2:18080）health 200+e2e 注册 e2etest 返 token 200、模拟器装 apk 启动登录页渲染截图 ✓、GoodyBox.exe 拉起进程在位
+- **相关坑**：P-128~P-131 ｜ **遗留**：本机 server 为会话内后台进程（长期跑按 server/README 自启）；mobile 仓 .gitignore 未覆盖 .kotlin/；本机 AGENTS.md Maven 行过时（路径 apache-maven-3.9.16、已配代理 17890）待用户更新
 
 ### T-142 应用内更新私有仓凭据（GitHub token 内建 + 下载走 API 资产端点）
 - **执行智能体**：Agent_20261211202500
@@ -153,52 +193,7 @@
 - **执行智能体**：Agent_20261204200000
 - **结果**：✅ 十批+补丁批全部「修改→独立验收」闭环零回滚（批 4/批 7 各一次返工复验通过）：vitest 108→154、ctest 116→119 槽；GAH 稳健+安全十修与数据完整性三修、gateway 43 路由注册表化、main.ts 按域拆分（1022→647 行+admin/ 五模块）、双端 UI 八项原则落地、README 11 处与代码侧 6 处失真修正
 - **相关坑**：无新增 ｜ 台账：[docs/optimization/ledger.md](../optimization/ledger.md)（运行 #4 节：逐批明细/过滤清单/待用户决策）
-
-### T-122 AI 待办标记与提案裁决（承接 T-121 诊断的功能落地）
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户需求+三条批注全落地：①CalendarTaskItem.ai 字段（JSON Ai），todo_add 落盘强制打标，日历渲染/代办面板/内容搜索/提醒扫描四处过滤（AI 待办用户不可见不弹提醒；MCP todo_list 输出 ai 供 agent 自管）②todo 四改类工具提案制（reason 必填缺则 isError 自纠→提案文件 dataRoot/todo-proposals→touch todo-proposal.dirty→watcher 新信号→MainWindow 5s 防抖→TodoProposalDialog 逐条裁决【认可(apply 落盘)/继续保留/其他提示(回注 agent)】；关闭 10 分钟冷却；48h 过期清理）③kTodoPrompt 重写（去宁少勿滥倾向/防幻觉铁律「改后必须 todo_list 复核引用 id」/判断用户已完成提完成提案/用户条目不告而删禁令）④core 新 TodoProposal 协议单实现（两侧共用）；批三侧栏两修同批（悬停压条 z-index+差异化 margin）
-- **相关坑**：P-113/P-114/P-115｜ 需求：[requirements/20261204-todo-ai-proposal.md](../requirements/20261204-todo-ai-proposal.md) ｜ 细档：[handover/t122_ai待办提案裁决.md](handover/t122_ai待办提案裁决.md)
-- **验证**：双树 0 代码警告；ctest **117 全绿**（todo 两用例重写为提案制全流程+新增 ai_invisible：调度跳 ai/提案往返/过期清理）；生产重链重启；真实弹窗待整点任务触发后用户目验
-
-### T-121 待办自动管理「从未写过待办」诊断（三层根因，零代码改动）
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户体感"从没写过/删过待办"取证完毕：链路是活的（51 个任务 12-02 起每小时投递、开关缺省开、监控有原料）；①26 次模型调用直接失败（12-03 十次=P-107 基线带毒 400；12-04 07-15 点=401 key 发散，16 点起根修生效）②成功 25 次 agent 全部只读不动——**全库 `todo_add/complete/edit/delete` 调用数=0**，只有 6 次 `todo_list`，回复一律"已覆盖/无新增有证据"（宁少勿滥纪律+16 条旧档占位）③12-03「新增 3 条」系**幻觉完成**（只改记忆文件就宣称代办已更新，P-112）——当时台账被误导。另发现：tasks.json 现存 16 条全无 id（12-03 时还读到 8 条带 id——档被无 id 档覆盖，来源未定），9 条已过期挂账
-- **相关坑**：P-112 ｜ 细档：[handover/t121_待办自动管理诊断.md](handover/t121_待办自动管理诊断.md)
-- **验证**：wake.jsonl/gah.db/events/tasks.json 四源交叉取证；候选三动作（清过期档/放宽 prompt 保守度/防幻觉校验）待用户裁决
-
-### T-120 网页侧边栏改版 + 内置 MCP 九模块拆分 + 弹性侧划线双端落地
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户五项裁决落地（真拆多 server/智能体全家桶上网页/内置去打开文件夹按钮/分区导航/弹性侧划线双端）：①web 三分区侧边栏（工作区/扩展/设置）+ 竖直双弹簧弹性侧划线（前沿 300/20 后沿 90/17，WAAPI+rAF 联动，减少动态直落位，脚本失败内容仍可见）；②「智能体设置」页（模型API/思考强度/上下文/提示词合并）——API 真源迁 GAH config.json provider 节（网页唯一编辑口+侧车内热生效+网关测试连接），Settings 读序改 config 优先 INI 兜底，GahModule 首启一次性迁移旧 INI 键、退役 T-119 联动；③内置 MCP 真拆 9 模块 exe（31 件工具分域，改名 5 件别名兼容，OCR 只随 capture，McpToolsDomain 归属按名前缀派生）；④gah McpHub 多 server 对账（config v2：mcp.builtin+servers，旧单 server 读侧迁移；/provider·/mcp/module·/mcp/servers CRUD·open-dir mcp-user 新端点；loop.setTools 工具面热重建）；⑤MCP 页重做（内置模块卡片+用户自定义管理）；⑥原生设置智能体分区改跳转卡（gahOpenView 直达 ?view=agent）+ ElasticNavIndicator Qt 弹性侧划线
-- **相关坑**：P-111 ｜ 需求：[requirements/20261204-gah-web-sidebar-mcp-servers.md](../requirements/20261204-gah-web-sidebar-mcp-servers.md) ｜ 细档：[handover/t120_网页侧边栏与MCP拆分.md](handover/t120_网页侧边栏与MCP拆分.md)
-- **验证**：vitest 106 绿+typecheck 干净；build-check/build 双树 0 代码警告；ctest 116 全绿（新 mcp_module_split_catalog：9 模块/31 件全集并集/改名别名/抽查）；digest exe 协议冒烟；独立侧车浏览器 E2E（侧边栏结构/9 模块全连接 31 件/智能体页三段/弹性条几何实证/provider 热生效 131072→65536/模块启停 31→30→31）；生产重链+旧 goodybox_mcp_server.exe 已删+应用重启
-
-### T-119 用户验收反馈批二（GLM 401 根修+设置非模态+监控卡顿取证）
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户四条反馈：①**GLM 401 根修**——换 GLM key 后侧车仍持旧 env 打 deepseek 端点（智能体页从没写过 GAH config.json；测试连接走 ini 直测 GLM 成功掩盖了发散）→ GahModule 挂 settingsChanged 联动：translate 组（key/baseURL/model）→ config.json provider 节重写（id 按 baseURL 逐商映射、thinking/contextTokens 保留、仅 OpenAI 兼容格式联动）+侧车热重启 hotRestartSidecar（不撤设置页双槽）；生产 config.json 已收敛为 glm/bigmodel（16:00 整点验证）②④**设置对话框非模态化**——exec() 应用级模态挡全部应用级窗口（收纳盒等不可点）+截图 overlay（Esc 前卡顿）两案同根因；MainWindow 改常驻单例（QPointer+WA_DeleteOnClose，重复打开只前置，防抖冲刷仍走 done）③补**设置联动 3s 去抖**（用户批注「修改即保存」确认即时保存语义——逐字输入连发广播会逐字热重启侧车，去抖合并为停手 3s 后一次）②④代码红线检查全合规（LL 钩子回调只入队/OCR 截图在线程池/UIA 在 STA worker）；探针历史数据（12-02）证实主线程泵停摆最高 909ms 但彼时监控关闭，归因需一次监控开启的 GOODYBOX_PROBE=1 复现；最可能机理=RapidOCR 推理 CPU 尖峰叠加 LL 钩子必经主线程的固有路径，数据到位后再定修法（候选：共享钩子专职线程化/引擎线程上限）
-- **相关坑**：无 ｜ 细档：无
-- **验证**：build-check 0 警 ctest 绿；生产重链（exe 15:24>源码 15:20，实例 12056+侧车 28656）；config.json 生产收敛实证
-
-### T-118 代办卡片展开简介块内滚动补全（超 4 行文字滚不到底的 bug）+反装配补拉竞态
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户报简介文字过多鼠标滚轮滚不全——根因=展开简介区只是 drawText 进固定 4 行卡体（圆角裁剪裁掉超出部分），块内滚动在 T-100 编辑下沉重构时丢失且 wheelEvent 只滚列表；补 m_descScroll 按条目键的块内偏移（wheel 落在简介视口且内容超高时驱动偏移吃掉滚轮，绘制整体上移+卡体裁剪即视口，mutateItems 时重置）。**追加（用户截图报简介与标题文字重叠）**：偏移上移后需简介视口相交裁剪（IntersectClip）不越标题行。**追加（重链时 --quit 卡死 20 分钟取证）**：反装配中 GahModule 补拉竞态（waitForFinished 派发点复活侧车拖死退出路径）——补 m_shuttingDown 反装配闸（ensureGah 早退）；另修双实例互斥弹窗先于 QApplication 的 qFatal（弹窗改到 app 构造后）；卡死实例已自解/强杀备用未用
-- **相关坑**：无 ｜ 细档：无
-- **验证**：build-check 0 警 ctest 绿；生产重链（exe 11:30>源码 11:29，实例 19136）；**--quit 一次干净退出=teardown 闸生效实证**
-
-### T-116 用户验收反馈批（溢出 bug+提示词双层+CRON 化三件套+AI 回复文档化+思考强度+对齐/开目录/撤删）
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户九条反馈逐条落地：①**bug 根修**：`#view-chat{display:flex}` 压过 UA 的 `[hidden]`（作者样式>UA 样式）致对话内容溢出到所有栏目——全局 `[hidden]{display:none!important}`；②提示词页改双层（固定人格层只读展示「绝对不可改」+AGENTS.md 个性化层，二者拼接进系统提示）；③内置三件套 **CRON 化**（C++ 五段解析器 cronValid/cronMatches 进 AgentHarness 纯函数、dueScheduledTasks 改分钟桶防重、builtin-overrides.json 换 Cron 键+旧数字键兼容、web 内置区三个 CRON 输入、domain_tests 重写为 CRON 口径+解析器单测）；④AI 回复去气泡化（全宽 markdown 文档流+流式逐 delta 渲染+「管家工作中… N 秒」计时+工具活动条默认折叠）；⑤思考强度适配（config.provider.thinking→glm thinking.type/deepseek reasoner 切模型/openai reasoning_effort+400/422 自动剥离降级+热切换 provider.setThinking+提示词页控件）；⑥MCP/技能行开关对齐（.item-row flex）；⑦技能/MCP 打开文件夹（POST /open-dir→explorer）；⑧上下文管理撤消息删除（只读+注入保留，删除交 always-on 自动压缩）
-- **相关坑**：无 ｜ 细档：无
-- **验证**：vitest 106 绿+build-check 0 警 ctest 绿（新 CRON 用例组）+scratch 浏览器 E2E（溢出修复/文档流/对齐/双层提示词/CRON 输入保存）+生产重链（exe 18:39>源码 18:33）
-
-### T-115 GAH web 七栏目重构（对话 DSH 风格化 + 删任务页 + 四个管理页）
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户全面口述七栏目需求（邀请指正/追问，选择题被跳过→按推荐项代决四条）：①对话页 DSH 风格（空态时段欢迎词+居中输入框→开聊后下移、气泡、轻量 markdown、run 完成后内联工具活动条）；②收件箱撤运行时面板、顶部加 ask_user 提问卡+task 待确认卡；③删任务页（任务状态机与端点保留——桌面投递链在用）；④上下文管理页（统计/会话消息逐条删/注入/记忆与 spill 文件删——删除复用 appendCompacted 基线机制）；⑤技能页（清单+SKILL.md 全文+逐项开关+刷新；新增只走文件夹复制/对话创建）；⑥MCP 页（工具清单+逐项开关，形态同技能）；⑦个性化提示词页（AGENTS.md 大输入框+保存 32KB 同口径）；开关状态存 GAH_HOME/web-state.json 重启保持，loop 加 toolEnabled 钩子+提示词装配过滤禁用技能；vitest 106 绿+scratch 浏览器 E2E 七栏全过；侧车重启生效（无 C++ 改动，无需重链 exe）
-- **相关坑**：无 ｜ 需求：[requirements/20261203-gah-web-v2.md](../requirements/20261203-gah-web-v2.md) ｜ 细档：无
-
-### T-114 工作流时间线全量可见（DB 化）+ 收件箱运行时面板（对话过程像 DSH 一样可见）
-- **执行智能体**：Agent_20261203163000
-- **结果**：✅ 用户批注「看不到对话过程/要展示 skills·MCP·提示词·上下文——Always-on 不等于隐藏」：①`/run-events` 从内存环（重启清零=现症根因）改读 gah.db events（data JSON 还原+最新 500 条），压缩/回信事件补抓入库，死代码环删除；②web 时间线 `assistant-message`（loop 本就逐轮发全量消息）映射「模型输出」按文本渲染+后续工具调用行提示；③新增 `GET /runtime`+收件箱「运行时」可折叠面板（上下文窗口/最近一轮用量/会话消息数/压缩次数、内置+MCP 工具名单、技能清单、AGENTS.md 全文 32KB 同口径）；vitest 106 绿；scratch 浏览器 E2E 全过（9 行对话过程+面板四块）
-- **相关坑**：无 ｜ 需求：[requirements/20261203-runtime-visibility.md](../requirements/20261203-runtime-visibility.md) ｜ 细档：无
+> 更早：T-114~T-122 → [handover/archive/tasks-114-122.md](handover/archive/tasks-114-122.md)
 
 > 更早：T-107~T-113 → [handover/archive/tasks-107-113.md](handover/archive/tasks-107-113.md)
 
@@ -397,6 +392,30 @@
 - **原因**：github.com web 端点不认该 OAuth 令牌（gho_ 经典令牌）作下载凭据；私有仓资产的正路是 **API 资产端点** `api.github.com/…/releases/assets/<id>` + `Accept: application/octet-stream`（公开仓匿名/私有仓 Bearer 双通，实测 206）。
 - **解决**：installerUrlFromAssets 改取 assets[].url，Downloader 补 Accept 头。教训：**"下载直链"与"API 资产端点"在私有仓下不是一回事，凭据下载一律走 API 端点**。
 
+### P-128 Maven 全局 settings.xml 陈旧激活代理——端口漂移后全量下载拒连
+- **关联任务**：T-143 ｜ 记录智能体：Agent_20261212125300
+- **现象**：mvn 下载报 `Connect to 127.0.0.1:7897 failed: Connection refused`，而本机代理实际在 17890。
+- **原因**：`D:\Maven\apache-maven-3.9.16\conf\settings.xml` 有 `<active>true</active>` 代理指向旧 Clash 端口 7897；MAVEN_OPTS 的 -D 属性覆不过 settings.xml 的 active 代理。
+- **解决**：settings.xml 代理改 17890（id 同步改 local-proxy-17890）。教训：**代理端口漂移后，全局工具链里的旧端口是隐形地雷；报错里出现的端口号就是线索**（AGENTS.md「Maven 未配代理」记载已过时，待用户更新）。
+
+### P-129 GRADLE_OPTS 代理属性进不了 daemon——Gradle 联网代理只认 gradle.properties
+- **关联任务**：T-143 ｜ 记录智能体：Agent_20261212125300
+- **现象**：GRADLE_OPTS="-Dhttps.proxyHost=…" 下 assembleDebug 仍解析不到 AGP 8.7.3（Google 仓直连被墙），curl 带代理却 200。
+- **原因**：Gradle daemon 的 JVM 不继承客户端 GRADLE_OPTS 里的 -D 代理属性。
+- **解决**：写用户级 `~/.gradle/gradle.properties`（systemProp.http(s).proxyHost/Port + nonProxyHosts localhost）并 `gradle --stop` 换新 daemon。教训：**Gradle 联网代理认 gradle.properties 的 systemProp.*，不认环境变量**。
+
+### P-130 sdkmanager 非交互卡死在 stdin 许可提示——喂 `yes |` 管道解
+- **关联任务**：T-143 ｜ 记录智能体：Agent_20261212125300
+- **现象**：后台跑 sdkmanager 装系统镜像：进程活着、零出站连接、内存不动，永远不落盘。
+- **原因**：装包时交互式许可确认读 stdin，后台无终端即无限阻塞（此前 `--licenses` 预先应答过也躲不过装包时的再次提示）。
+- **解决**：`yes | cmd //c sdk_install.bat` 喂持续应答。教训：**sdkmanager 后台跑必须带 stdin 应答管道，装包提示与 --licenses 是两回事**。
+
+### P-131 模拟器增量装 apk 报 StorageManager allocateBytes——`--no-incremental` 解
+- **关联任务**：T-143 ｜ 记录智能体：Agent_20261212125300
+- **现象**：`adb install -r app-debug.apk` 失败于 StorageManager.allocateBytes 栈，宿主盘与 /data 均有空间。
+- **原因**：模拟器 fast-deploy 增量安装路径的已知毛病（与空间无关，报错误导）。
+- **解决**：`adb install -r --no-incremental` 即 Success。教训：**模拟器上装 apk 遇 allocateBytes 报错先试 --no-incremental，别去清磁盘**；另 adb shell 路径参数在 Git Bash 被 MSYS 转换（/data→D:/Git/data，P-123 同族），须 `MSYS_NO_PATHCONV=1`。
+
 > 更早热坑：P-089~P-099 → [handover/archive/pits-089-099.md](handover/archive/pits-089-099.md)
 > 更早热坑：P-083/P-084/P-088 → [handover/archive/pits-083-088.md](handover/archive/pits-083-088.md)
 > 更早热坑：P-072~P-082 → [handover/archive/pits-072-082.md](handover/archive/pits-072-082.md)
@@ -410,6 +429,16 @@
 > 更早台账（2026-11-01 ~ 12-03）→ [handover/archive/ledger-arch.md](handover/archive/ledger-arch.md)
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
+|---|---|---|---|---|
+| 2026-12-12 15:5x | Agent_20261212125300 | mobile/repo(SyncEngine waitLoop 捕 Exception+reconcile 捕 ApiException+MainActivity ON_RESUME 对账) / 双向实测(冷启动手机勾选 6s 到桌面、桌面 CLI rev18 落服务器+手机拉取) / handover(T-147/台账) | 用户报「跨端勾选 3-5 分钟才同步（要求 30s）+ 老终端回线是否打乱」：T-147 修复与结论 | 长轮询协程会被 ApiException 静默杀死（原只捕 IOException）＝延迟元凶之一；B 结论=协议三层防护安全，边界=墓碑 90 天复活与落后时钟 pending 卡住；后台 30s 需前台服务（待用户决策） |
+|---|---|---|---|---|
+| 2026-12-12 15:0x | Agent_20261212125300 | mobile/widget(TodoListWidget 重设计+WidgetActionActivity 跳板+单实例占位) / mobile/ui(SettingsScreen 桌面小组件节+AddTodoScreen 独立新增页+DayScreen FAB 导航) / mobile/res(widget_info minWidth 360dp 钳位) / 模拟器(重放卡+全链验证) / handover(T-145/台账) | 用户三反馈「勾选回弹不生效/新增改独立页/行点击别进App」+三决议「占满宽/设置进App/单实例」：T-145 全落并真机验证 | 根因=缓存应用冻结器押后广播动作（do_freezer_trap 实拍）；勾选走 NoDisplay 跳板绕开；minWidth>行宽会被启动器剔除 picker（500dp 教训） |
+| 2026-12-12 15:3x | Agent_20261212125300 | gah/web(动效 token 层+材质留白+微交互+focus-visible+reduced 全局归零+页过渡 scale/reduced 守卫) / mobile(ui/theme/Motion.kt 新建+NavHost 转场+Login/Calendar/Day/Settings/AddTodo 布局动效+小组件留白) / desktop/src/ui(theming/Motion.h 新建+SettingsDialog/BoxManagerDialog 淡入+页切换 fadeIn+圆角微调) / 本机(GoodyBox 重链 15:25 拉起 26560+domain_tests 绿) / handover(T-146/台账) | 用户令「按苹果设计美学重构 UI，主题色不动，除桌面日历外所有 UI+移动端小组件+GAH 网页」：T-146 三端批次 | 动效 token 三端同规范（180/360/550ms+bezier(0.16,1,0.3,1)）；Windows 减动态复用 fluent SPI 探测；桌面日历模块按裁定豁免；GoodyBox.exe 在跑锁文件致 LNK1104（杀实例重链老坑再证） |
+|---|---|---|---|---|
+| 2026-12-12 14:1x | Agent_20261212125300 | ui/settings(SettingsDialog afterAuth 补服务器地址回读) / 本机(GoodyBox 增量重链换装 exe 14:10 拉起 25380) / handover(T-144/台账) | 用户反馈「填好服务器地址之后这里没有自动填充」：同步页字段登录后回流修复 | 根因=字段仅构造时装填；INI 实证登录窗已写 serverUrl；防回归点=勿把回读塞进挂每秒拍的 refreshAccount |
+|---|---|---|---|---|
+| 2026-12-12 13:1x | Agent_20261212125300 | 本机(E:\GoodyBox 父目录重建+desktop 搬入+清理 2.5G) / 三仓(server+mobile 克隆) / 工具链(Gradle 8.10.2→D:\Gradle+~/.gradle/gradle.properties 代理+settings.xml 7897→17890) / server(mvn test 63 绿) / mobile(assembleDebug 出 apk 12.5MB) / handover(布局行/T-143/P-128/P-129/台账) | 用户令「整理目录，清理无用文件，下载必要SDK」：C 机三仓布局重建+构建链预热 | mobile 仓无 wrapper（本机直用 Gradle）；SDK 缺 emulator+AVD 列单待确认；desktop 下次构建全量重链 |
+| 2026-12-12 13:4x | Agent_20261212125300 | SDK(emulator+镜像 android-35/google_apis/x86_64 3.5G+AVD goodybox-api35) / desktop(CMake 全量重链 Release 毕) / server(8080→18080 对齐 App 默认，e2e 注册 200) / 拉起(模拟器装 apk 启动登录页+desktop exe 进程在位) / handover(T-143 刷新/P-130/P-131/台账) | 用户令「全部安装构建拉起」：SDK 补齐+三端全量构建+三端拉起验证 | sdkmanager stdin 卡死=yes 管道解（P-130）；模拟器增量装 apk=--no-incremental 解（P-131）；desktop 早期 bat 中文注释 GBK 乱码=ASCII 注释解 |
 |---|---|---|---|---|
 | 2026-12-11 21:4x | Agent_20261211202500 | settings(updateGithubToken 两方法+通用页令牌卡) / update(Checker/Downloader Bearer+installerUrlFromAssets 改 API 资产端点+Accept octet-stream) / tests(夹具改 url,149 绿) / 本机(ini 落 git 存凭据 gho_,0.7.0 exe 重链拉起) / handover(T-142/P-127/版本行/台账) | 用户裁定「私有仓自留，你要加就加」：应用内更新内建凭据全落地 | web 直链 404 坑实证（P-127）；API 资产端点 206 双通；installerUrlFromAssets 契约变更=测试夹具同步改 |
 | 2026-12-11 21:2x | Agent_20261211202500 | 版本(CMake+iss 两处 bump 0.7.0) / scripts(perf_baseline 无实例 --quit 挂死修复) / 门禁(vitest 238+tsc 净+域测 149 绿+perf 257ms) / dist(ISCC 打包 0.7.0-20261211_2110) / git(d674229+tag v0.7.0 推送) / release(API 建 Release 478208807+传资产 49,630,953B) / 本机(0.7.0 exe 拉起) / handover(版本行/T-141/P-126/台账) | 用户令「桌面端提交 release」：v0.7.0 全流程发版毕 | 私有仓匿名 API 404=应用内检查更新必然失效（旧状上报待裁决）；ISCC /D 开关 Git Bash 下被 MSYS 路径转换吞（MSYS_NO_PATHCONV=1 解，与 P-123 同族） |

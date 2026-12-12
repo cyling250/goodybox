@@ -1,5 +1,7 @@
 #include "ExternalSyncWatcher.h"
 
+#include "core/paths/Paths.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileSystemWatcher>
@@ -10,17 +12,20 @@ namespace goodybox {
 ExternalSyncWatcher::ExternalSyncWatcher(const QString &dataRoot, QObject *parent)
     : QObject(parent)
 {
+    // T-147：监听根改 Paths::dirtyRoot()（单层 env 固定根，与 CLI 的
+    // touchDirty 落点同源）——原 dataRoot（QStandardPaths 双层）与 CLI
+    // 进程的漂移目录不同源，CLI 的 dirty 标记从未被本监听看见
+    const QString watchRoot = Paths::dirtyRoot();
     auto *watcher = new QFileSystemWatcher(this);
-    const QDir root(dataRoot);
-    if (root.exists())
-        watcher->addPath(dataRoot); // 目录级监听：dirty 文件可能尚不存在
+    QDir().mkpath(watchRoot); // 目录级监听：dirty 文件可能尚不存在
+    watcher->addPath(watchRoot);
 
-    connect(watcher, &QFileSystemWatcher::directoryChanged, this, [this, dataRoot](const QString &) {
+    connect(watcher, &QFileSystemWatcher::directoryChanged, this, [this, watchRoot](const QString &) {
         // 目录事件不携带文件名：逐个探测标记文件（事件风暴期 QFile::exists
         // 为元数据探测，开销可忽略；dirty 触发频率 = 人一次对话一条）
-        onDataChanged(dataRoot + QStringLiteral("/settings.dirty"));
-        onDataChanged(dataRoot + QStringLiteral("/calendar.dirty"));
-        onDataChanged(dataRoot + QStringLiteral("/box.dirty"));
+        onDataChanged(watchRoot + QStringLiteral("/settings.dirty"));
+        onDataChanged(watchRoot + QStringLiteral("/calendar.dirty"));
+        onDataChanged(watchRoot + QStringLiteral("/box.dirty"));
     });
 }
 

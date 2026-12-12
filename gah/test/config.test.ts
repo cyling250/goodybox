@@ -95,12 +95,12 @@ describe("config 旧档 mcp.builtin 键迁移（去 builtin）", () => {
 // 坏档兜底（工单批3-1）：config.json 写半截/坏掉时回全默认继续起服，
 // 不再抛错使 main fatal——与 session/inbox/tasks「坏档跳过」口径一致
 describe("config 坏档兜底", () => {
-  it("半截 JSON → 回默认配置且不抛（gatewayPort=0/maxTurns=16 等）", async () => {
+  it("半截 JSON → 回默认配置且不抛（gatewayPort=0/maxTurns=32 等）", async () => {
     const home = await tempHome();
     await writeFile(path.join(home, "config.json"), '{"gatewayPort": 1234, "maxTur', "utf8");
     const config = await loadConfig(home); // 不抛即过
     expect(config.gatewayPort).toBe(0);
-    expect(config.maxTurns).toBe(16);
+    expect(config.maxTurns).toBe(32);
     expect(config.turnTimeoutMs).toBe(120_000);
     expect(config.mcp).toEqual({});
   });
@@ -130,7 +130,7 @@ describe("config 坏档兜底", () => {
     const home = await tempHome();
     const config = await loadConfig(home);
     expect(config.gatewayPort).toBe(0);
-    expect(config.maxTurns).toBe(16);
+    expect(config.maxTurns).toBe(32);
     await expect(readFile(path.join(home, "config.json.bad"), "utf8")).rejects.toThrow();
   });
 });

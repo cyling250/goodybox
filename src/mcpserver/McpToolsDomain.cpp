@@ -6,6 +6,7 @@
 #include "core/calendar/CalendarTaskStore.h"
 #include "core/calendar/TodoProposal.h"  // T-122 提案制：改类工具不落盘，提案待桌面裁决
 #include "core/calendar/TodoScheduler.h" // kMaxLeadMinutes 口径（clampRemindMinutes 注释）
+#include "core/paths/Paths.h"
 #include "core/search/SearchQuery.h"
 #include "core/search/SnapshotSearcher.h"
 #include "core/settings/Settings.h"
@@ -33,10 +34,16 @@ QJsonObject err(const QString &message)
     return QJsonObject{{"ok", false}, {"error", message}};
 }
 
-// dirty 触碰（ExternalSyncWatcher 监听数据目录，读后即删协议）
+// dirty 触碰（ExternalSyncWatcher 监听数据目录，读后即删协议）。
+// T-147 修复：落点改 Paths::dirtyRoot()（双进程共享的单层 env 固定根）——
+// 原 dataRoot 在 CLI 进程走 QStandardPaths（无 applicationName 漂到独立
+// 目录且目录不存在时 open 静默失败），dirty 标记从未送达桌面端
 void touchDirty(const QString &dataRoot, const QString &name)
 {
-    QFile f(dataRoot + QLatin1Char('/') + name);
+    Q_UNUSED(dataRoot);
+    const QString root = Paths::dirtyRoot();
+    QDir().mkpath(root);
+    QFile f(root + QLatin1Char('/') + name);
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         f.write(QByteArray::number(QDateTime::currentMSecsSinceEpoch()));
 }

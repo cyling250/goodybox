@@ -43,6 +43,21 @@ const DEFAULT_THEME = {
   accentStrong: "#416fdc",
   accentStrongHover: "#3d6ce0",
   onAccent: "#ffffff",
+  // T-147 中性族缺省空串：网页端 typeof 检查回退 CSS 写死值
+  bg: "",
+  panel: "",
+  panelHover: "",
+  subtle: "",
+  line: "",
+  divider: "",
+  fg: "",
+  dim: "",
+  dim2: "",
+  hover: "",
+  ctrl: "",
+  ctrlBorder: "",
+  err: "",
+  ok: "",
 };
 
 function readUiTheme(): Record<string, string> {
@@ -58,6 +73,22 @@ function readUiTheme(): Record<string, string> {
       accentStrong: str(parsed.accentStrong, DEFAULT_THEME.accentStrong),
       accentStrongHover: str(parsed.accentStrongHover, DEFAULT_THEME.accentStrongHover),
       onAccent: str(parsed.onAccent, DEFAULT_THEME.onAccent),
+      // T-147：中性色族透传（四方向主题全量下发，网页整体随主题着色）；
+      // 旧 ui-theme.json 无这些字段时落空串，网页端 typeof 检查自动回退
+      bg: str(parsed.bg, ""),
+      panel: str(parsed.panel, ""),
+      panelHover: str(parsed.panelHover, ""),
+      subtle: str(parsed.subtle, ""),
+      line: str(parsed.line, ""),
+      divider: str(parsed.divider, ""),
+      fg: str(parsed.fg, ""),
+      dim: str(parsed.dim, ""),
+      dim2: str(parsed.dim2, ""),
+      hover: str(parsed.hover, ""),
+      ctrl: str(parsed.ctrl, ""),
+      ctrlBorder: str(parsed.ctrlBorder, ""),
+      err: str(parsed.err, ""),
+      ok: str(parsed.ok, ""),
     };
   } catch {
     return { ...DEFAULT_THEME };
@@ -183,9 +214,9 @@ export interface GatewayHandlers {
   }): unknown[];
   /** 类 SQL 高级查询（SELECT-only 白名单） */
   select(sql: string): { columns: string[]; rows: Record<string, unknown>[] };
-  /** 自动化任务页（内置间隔 + 用户自定义清单） */
-  scheduleGet(): { builtin: Record<string, string>; custom: unknown[] };
-  builtinSet(patch: Record<string, string>): { written: boolean; builtin: Record<string, string> };
+  /** 自动化任务页（内置间隔+启停 + 用户自定义清单） */
+  scheduleGet(): { builtin: Record<string, unknown>; custom: unknown[] };
+  builtinSet(patch: Record<string, unknown>): { written: boolean; builtin: Record<string, unknown> };
   customAdd(name: string, cron: string, prompt: string): { id: string };
   customUpdate(id: string, patch: Record<string, unknown>): void;
   customDelete(id: string): void;
@@ -626,8 +657,16 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
     {
       method: "POST", path: "/schedule/builtin", auth: true, bodyLimit: 4096,
       handler: ({ res, body }) => {
-        const patch = body as Record<string, string>;
-        for (const v of Object.values(patch)) {
+        const patch = body as Record<string, unknown>;
+        // CRON 字段逐个校验；paused 数组仅收 digest/monthly 子集（T-147 启停）
+        for (const [k, v] of Object.entries(patch)) {
+          if (k === "paused") {
+            if (!Array.isArray(v) || v.some((x) => x !== "digest" && x !== "monthly")) {
+              json(res, 400, { error: "paused 须为 digest/monthly 的子集" });
+              return;
+            }
+            continue;
+          }
           if (typeof v !== "string" || !cronValid(v)) {
             json(res, 400, { error: "CRON 表达式须为五段（分 时 日 月 周）：" + String(v) });
             return;

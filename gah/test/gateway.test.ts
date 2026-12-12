@@ -1165,13 +1165,16 @@ describe("gateway 网页主题：GET /ui/theme", () => {
       // 鉴权口径：非豁免端点，无 token 401
       const noAuth = await fetch(`http://127.0.0.1:${gw.port}/ui/theme`);
       expect(noAuth.status).toBe(401);
-      // 文件缺失 → 深色默认（现网默认色）
+      // 文件缺失 → 深色默认（现网默认色；T-147 中性字段落空串）
       const missing = await fetch(`http://127.0.0.1:${gw.port}/ui/theme?token=${gw.token}`);
       expect(missing.status).toBe(200);
       expect(await missing.json()).toEqual({
         mode: "dark", accent: "#5b93ff", accentHover: "#79a6ff",
         accentSoft: "rgba(91,147,255,.18)", accentStrong: "#416fdc",
         accentStrongHover: "#3d6ce0", onAccent: "#ffffff",
+        bg: "", panel: "", panelHover: "", subtle: "", line: "", divider: "",
+        fg: "", dim: "", dim2: "", hover: "", ctrl: "", ctrlBorder: "",
+        err: "", ok: "",
       });
       // 好档 → 回显（每请求现读，设置变更热跟随）；未知字段不外透
       await writeFile(
@@ -1180,6 +1183,7 @@ describe("gateway 网页主题：GET /ui/theme", () => {
           mode: "light", accent: "#D9B45C", accentHover: "#E4C47C",
           accentSoft: "rgba(217,180,92,0.18)", onAccent: "#1C1A17",
           accentStrong: "#B08D3E", accentStrongHover: "#E4C47C", extra: "drop",
+          bg: "#F2EEE6", panel: "#FBF9F4", fg: "#26221B",
         }),
       );
       const themed = await fetch(`http://127.0.0.1:${gw.port}/ui/theme?token=${gw.token}`);
@@ -1187,6 +1191,9 @@ describe("gateway 网页主题：GET /ui/theme", () => {
         mode: "light", accent: "#D9B45C", accentHover: "#E4C47C",
         accentSoft: "rgba(217,180,92,0.18)", accentStrong: "#B08D3E",
         accentStrongHover: "#E4C47C", onAccent: "#1C1A17",
+        bg: "#F2EEE6", panel: "#FBF9F4", panelHover: "", subtle: "",
+        line: "", divider: "", fg: "#26221B", dim: "", dim2: "",
+        hover: "", ctrl: "", ctrlBorder: "", err: "", ok: "",
       });
       // 坏档（非 JSON）→ 深色默认
       await writeFile(path.join(dir, "ui-theme.json"), "{oops");

@@ -12,6 +12,7 @@
 #include "core/settings/Settings.h"
 #include "ui/ThemeColors.h"
 #include "ui/theming/FluentTheme.h"
+#include "ui/theming/Motion.h"
 
 #include <algorithm>
 #include <functional>
@@ -140,6 +141,11 @@ SettingsDialog::SettingsDialog(AppServices *services, QWidget *parent)
     m_pages->addWidget(wrapInScroll(buildSyncPage()));
 
     connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
+    // 页切换淡入（T-146 Apple 动效）：新页 360ms 减速淡入单主角呈现，reduced 直达
+    connect(m_pages, &QStackedWidget::currentChanged, m_pages, [this](int) {
+        if (m_pages->currentWidget())
+            motion::fadeIn(m_pages->currentWidget());
+    });
     m_nav->setCurrentRow(0);
 
     navLayout->addWidget(m_nav, 1); // 吃满纵向：sizeHint 矮于 QSS 条目实际高，短了会出滚动条
@@ -173,6 +179,13 @@ void SettingsDialog::done(int r)
 {
     flushPendingCommit();
     QDialog::done(r);
+}
+
+// T-146 Apple 动效：开窗淡入 360ms 减速（系统减少动态时直入，见 motion::windowIn）
+void SettingsDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    motion::windowIn(this);
 }
 
 void SettingsDialog::scheduleTextCommit()
@@ -946,9 +959,13 @@ QWidget *SettingsDialog::buildSyncPage()
         logoutBtn->setVisible(logged);
     };
     refreshAccount();
-    // 登录成功统一动作：刷新账号卡 + 广播（token 就位，模块起跑/长轮询挂单）
+    // 登录成功统一动作：刷新账号卡 + 广播（token 就位，模块起跑/长轮询挂单）。
+    // 服务器地址一并回读：登录/注册窗就地可改地址且已写 ini（SyncAccountDialogs
+    // 四处 setSyncServerUrl），本页字段只在构造时装填一次，不回读则停留 placeholder；
+    // 不放 refreshAccount——它挂每秒状态拍，会砸掉用户正在输入的内容
     const auto afterAuth = [this, refreshAccount] {
         refreshAccount();
+        m_syncServerEdit->setText(Settings::instance().syncServerUrl());
         if (m_services)
             m_services->notifySettingsChanged();
     };
@@ -1280,8 +1297,8 @@ void SettingsDialog::applyTheme()
                       // 态只留文字加重；左缘弹性条由 ElasticNavIndicator 独家绘制。
                       // 全部 item 常挂透明 3px 左边框，选中切换无文本位移
                       "QListWidget#settingsNavList::item { color: %3;"
-                      "  padding: 9px 14px 9px 11px; border-left: 3px solid transparent;"
-                      "  border-radius: 4px; margin: 1px 6px; }"
+                      "  padding: 10px 14px 10px 11px; border-left: 3px solid transparent;"
+                      "  border-radius: 6px; margin: 1px 6px; }"
                       "QListWidget#settingsNavList::item:hover { background: %4; }"
                       "QListWidget#settingsNavList::item:selected { background: transparent;"
                       "  border-left-color: transparent; color: %3; font-weight: 600; }"
@@ -1292,7 +1309,7 @@ void SettingsDialog::applyTheme()
                       "#settingGroupTitle { color: %3; font-size: 14px; font-weight: 600;"
                       "  padding-left: 2px; }"
                       "QFrame#settingCardGroup { background: %5; border: 1px solid %6;"
-                      "  border-radius: 8px; }"
+                      "  border-radius: 12px; }"
                       "QWidget#settingCard { background: transparent; }"
                       "QWidget#settingCard:hover { background: %7; }"
                       "#settingCardTitle { color: %3; font-size: 14px; font-weight: 600;"
@@ -1306,7 +1323,7 @@ void SettingsDialog::applyTheme()
                   QStringLiteral("QWidget#settingCardSeparator { background: %1; }"
                                  "#settingsHint { color: %2; font-size: 12px; }"
                                  "QToolButton { background: %3; border: 1px solid %4;"
-                                 "  border-radius: 4px; padding: 4px 10px; color: %5; }"
+                                 "  border-radius: 6px; padding: 4px 10px; color: %5; }"
                                  "QToolButton:hover { background: %6; }")
                       .arg(t.divider, t.textTertiary, t.ctrlBg, t.ctrlBorder,
                            t.textPrimary, t.ctrlHover) +
