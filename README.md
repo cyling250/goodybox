@@ -34,7 +34,7 @@ GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热�
 | **全盘文件秒搜** | Everything 式本地文件名即时搜索：五卷快照秒载（$MFT 直读 + USN 增量实时更新），`path:` / `ext:` / `size:` 过滤语法，多词 AND 与 `*`/`?` 通配符；索引后台建立，重建期间用部分就绪的索引，兼容模式卷照样可搜 | `Ctrl+Q`（设置 → 快捷键 可改键） |
 | **MCP 服务器** | 九个独立模块 server（MCP stdio，`goodybox_mcp_<模块>.exe`），由 GAH 侧车 McpHub 按模块拉起/停收，把桌面能力以 31 件 `goodybox_*` 工具分域暴露给 agent：日历（日程增删查与显示设置读写）、代办（清单增删改查与完成标记）、活动监控（日志读取与监控设置）、收纳盒（目录查询与内容增删）、翻译（术语注入文本翻译）、系统设置（系统信息与应用设置读写）、截图识别（整屏截图 / 离线 OCR / 截图历史检索）、全局搜索（全盘文件秒搜）、摘要（日/月报落盘、读取与检索） | 自动（GAH 按模块拉起） |
 | **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `GoodyBox-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
-| **待办云同步**（可选，默认关） | 桌面待办与自建云端双向同步：启动拉取一次、本地变更约 3 秒防抖推送、服务端有变更**长轮询秒级唤醒**对账（另配 5 分钟兜底），离线静默重试；条目级 LWW + 游标增量 + 删除墓碑，首登录以服务端为准收编本地；ai 条目不出桌面。设置 → 同步页：开关/服务器地址/CA 证书留页，登录·注册·修改密码三弹窗 + 已登录账号卡（token 只存本机 ini，密码不落盘）。需自建 goodybox-sync-server（Java 版，协议见其 `docs/protocol.md`），服务端未部署时功能静默待命 | 设置 → 同步 |
+| **待办云同步**（可选，默认关） | 桌面待办与自建云端双向同步：启动拉取一次、本地变更约 3 秒防抖推送、服务端有变更**长轮询秒级唤醒**对账（另配 5 分钟兜底），离线静默重试；条目级 LWW + 游标增量 + 删除墓碑，首登录以服务端为准收编本地；ai 条目不出桌面。设置 → 同步页：开关/服务器地址/CA 证书留页，登录·注册·修改密码三弹窗 + 已登录账号卡（token 只存本机 ini，密码不落盘）。需自建 [goodybox-sync-server](https://github.com/cyling250/goodybox-sync-server)（Java 版，协议见其 `docs/protocol.md`），服务端未部署时功能静默待命 | 设置 → 同步 |
 | **系统托盘常驻** | 后台运行，托盘菜单（设置 / 关于 / 退出），开机自启可选 | - |
 
 ## 快速开始
@@ -49,7 +49,7 @@ build/Release/GoodyBox.exe
 ctest -C Release --test-dir build --output-on-failure
 ```
 
-> 生成器按本机 VS 版本选择：VS 2026 用 `"Visual Studio 18 2026"`（本机口径），VS 2022 用 `"Visual Studio 17 2022"`。
+> 生成器按本机 VS 版本选择：VS 2026 用 `"Visual Studio 18 2026"`，VS 2022 用 `"Visual Studio 17 2022"`。
 > 首次运行前需获取 Qt 套件、OCR 引擎与 zxing 二维码库（默认应装），见下方「外部依赖获取」；智能体功能另需系统安装 Node.js（≥ 24）并在 `gah/` 执行 `npm install`，见下方「构建」。
 
 ## 技术栈
@@ -86,7 +86,7 @@ ctest -C Release --test-dir build --output-on-failure
 │   │   ├── paths/              #   数据目录单一出口（dataRoot/monitor/captures/digest/calendar/box/gahHome/agentData/sync 等）
 │   │   ├── search/             #   全盘秒搜域：FileIndex 索引 + SearchQuery 解析匹配 + USN 增量 + 引擎
 │   │   ├── settings/           #   设置持久化（INI）
-│   │   ├── sync/               #   待办云同步域（T-130）：协议映射/状态（镜像+pending+游标）/diff-合并纯逻辑，可单测
+│   │   ├── sync/               #   待办云同步域：协议映射/状态（镜像+pending+游标）/diff-合并纯逻辑，可单测
 │   │   ├── translation/        #   翻译服务 + 划词翻译
 │   │   └── update/             #   自动更新：GitHub Release 检查 + 安装包下载静默安装
 │   ├── ui/                     # 界面层（按功能分库，聚合为 goodybox_ui）
@@ -101,7 +101,7 @@ ctest -C Release --test-dir build --output-on-failure
 │   │   ├── theming/            #   FluentTheme：全 UI 配色唯一来源（明暗双套 token + QSS）
 │   │   └── translate/          #   划词翻译卡片
 │   ├── hook/                   # 桌面日历 Explorer 注入 DLL（纯 Win32，构建为 GoodyBoxCalendarHook.dll）
-│   ├── mcpserver/              # MCP 能力桥（T-120 拆分）：9 个模块 server exe 共用薄入口 module_main.cpp（GOODYBOX_MCP_MODULE 编译期注入）+ McpModules 模块目录，31 件 goodybox_* 工具按模块分组（日历/代办/活动监控/收纳盒/翻译/系统设置/截图识别/全局搜索/摘要）
+│   ├── mcpserver/              # MCP 能力桥：9 个模块 server exe 共用薄入口 module_main.cpp（GOODYBOX_MCP_MODULE 编译期注入）+ McpModules 模块目录，31 件 goodybox_* 工具按模块分组（日历/代办/活动监控/收纳盒/翻译/系统设置/截图识别/全局搜索/摘要）
 │   └── resources/              # 资源（qrc / 图标 / 日历皮肤贴图）
 ├── tests/                      # 域逻辑单元测试（QtTest，ctest 运行）
 ├── gah/                        # GAH 智能体管家侧车（Node/TS，always-on）
@@ -109,8 +109,8 @@ ctest -C Release --test-dir build --output-on-failure
 │   ├── web/                    #   管家网页（单文件 index.html：工作区/扩展/设置三分区侧边栏）
 │   └── test/                   #   vitest 单测
 ├── scripts/                    # 辅助脚本（纳管）：Qt/RapidOCR/zxing/WebView2 套件获取、ico 生成、性能基线
-├── temp_scripts/               # 临时脚本与中间产物（不推送）
-├── tools/                      # 第三方二进制（不推送，由脚本生成）
+├── temp_scripts/               # 临时脚本与中间产物（不入库）
+├── tools/                      # 第三方二进制（不入库，由脚本获取）
 │   ├── qt/6.8.3/msvc2022_64/   #   Qt 套件
 │   ├── rapidocr/               #   OCR 引擎（RapidOCR-json.exe + onnx 模型）
 │   └── zxing/                  #   二维码识别库（zxing-cpp 源码）
@@ -129,7 +129,7 @@ ctest -C Release --test-dir build --output-on-failure
 python scripts/install_qt.py
 ```
 
-经 `127.0.0.1:17890` 代理访问 Qt 官方仓库（脚本内常量，按本机实际代理端口调整），仅下载 `qtbase` / `qtsvg` / `qttools` 模块。构建后 `windeployqt` 自动部署 DLL 到 exe 旁。
+如网络环境需要代理，可修改脚本内的代理常量。仅下载 `qtbase` / `qtsvg` / `qttools` 模块。构建后 `windeployqt` 自动部署 DLL 到 exe 旁。
 
 ### 2. RapidOCR → `tools/rapidocr`
 
@@ -257,7 +257,7 @@ build/Release/GoodyBox.exe
 
 ## 项目架构
 
-采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `goodybox` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / GAH 宿主 / agent 收件表 / agent 发件箱 / 桌面日历 / 收纳盒 / 全盘秒搜是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / GAH / 手动指令卡 / 全盘秒搜注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。数据目录一律经 `core/paths/Paths` 单一出口取根（主程序与九个 MCP 模块 server 同口径，禁各模块自拼）；GAH 宿主模块（`GahModule`）负责侧车拉起/看门狗/stdout token 捕获/摘要落盘监听；三件套定时任务由 GoodyBox 定时器驱动（判定纯函数在 `core/agentharness`，可单测），prompt 模板唯一归属 `AgentInboxModule` 常量区（DSH 已退役，`modules/dsh` 摘除）。
+采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `goodybox` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / GAH 宿主 / agent 收件表 / agent 发件箱 / 桌面日历 / 收纳盒 / 全盘秒搜是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / GAH / 手动指令卡 / 全盘秒搜注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。数据目录一律经 `core/paths/Paths` 单一出口取根（主程序与九个 MCP 模块 server 同口径，禁各模块自拼）；GAH 宿主模块（`GahModule`）负责侧车拉起/看门狗/stdout token 捕获/摘要落盘监听；三件套定时任务由 GoodyBox 定时器驱动（判定纯函数在 `core/agentharness`，可单测），prompt 模板唯一归属 `AgentInboxModule` 常量区。
 
 ```
 app/         应用层（可执行入口）
@@ -290,6 +290,11 @@ ui/          界面层（静态库，依赖 core）
   └─ translate    划词翻译卡片
 mcpserver/   MCP 能力桥（9 个模块 server exe——日历/代办/活动监控/收纳盒/翻译/系统设置/截图识别/全局搜索/摘要，31 件 goodybox_* 工具分域，GAH McpHub 按模块经 stdio 拉起）
 ```
+
+## 相关仓库
+
+- [goodybox-sync-server](https://github.com/cyling250/goodybox-sync-server)——待办云同步服务端（Java 21 / Spring Boot 3）
+- [goodybox-mobile](https://github.com/cyling250/goodybox-mobile)——待办云同步 Android 移动端（Kotlin / Compose）
 
 ## License
 

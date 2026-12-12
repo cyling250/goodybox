@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-12 21:1x（**T-148 v0.8.0 三端构建提交发布**——desktop/mobile 双仓两笔提交+tag v0.8.0 推送、双 Release 线上挂资产（desktop 67,911,915B / mobile 首发 apk 12,492,999B）、门禁 vitest 238+域测 149+perf 411ms、夹具补齐+T-147 临时诊断摘除重出包 2059） · Agent_20261212195000
+> 最后更新：2026-12-12 21:5x（**T-149 三仓开源准备**——mobile/server 补 GPL-3.0 LICENSE+README License 章节、三仓 README 公开化清理（跨仓相对路径/机器路径/内部任务号/个人代理端口→公开口径）、三仓提交推送） · Agent_20261212213900
 
 
 
@@ -73,6 +73,11 @@
 - **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **0c22bd2**（12-12 用户令「构建提交推送发布」T-148：52caec7=T-144~T-147+域测夹具补齐+T-147 临时诊断摘除、0c22bd2=v0.8.0 bump+需求单入库；其上 c19eb57=T-142），tag **v0.8.0** 已推；**v0.8.0 正式 Release 已线上（release_id 479477372，资产 GoodyBox-Setup-0.8.0-20261212_2059.exe 67,911,915B；上传走 curl -T 代理，urllib 大件超时见 P-133）**；v0.7.0 Release 线上仍在（release_id 478208807）；无 CI；**架构改造 Phase 1+2 已落地**（T-084/T-085）；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；**私有仓更新凭据已内建（T-142）**——本机 ini 已落 gho_ 存凭据，应用内「检查更新」可用；本机生产 = master **0c22bd2** 全量重链（12-12 20:53/20:5x v0.8.0 重链 0 代码警告，发版后换装拉起）；验证基线 **vitest 238 绿 / 域测 149 绿 / tsc 净**（12-12 v0.8.0 发版门禁；perf 411ms·504MB 本机首测基线）；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用；本机 zxing 静态链入已装）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
+
+### T-149 三仓开源准备（LICENSE 补齐 + README 公开化 + 推送）
+- 执行智能体：Agent_20261212213900
+- 结果：✅ mobile/server 补 GPL-3.0 LICENSE（与桌面仓同版原文，md5 三仓一致）+ License 章节/badge；三仓 README 清理开发痕迹（跨仓 `../` 相对路径→姊妹仓库 GitHub 链接、E 机/F 盘构建手册→通用构建指引、T-1xx/M3 内部任务号与"用户裁定"措辞、个人代理端口）；三仓提交并推送上库
+- 相关坑：无新增 ｜ 备注：mobile 仓无 Gradle Wrapper，README 构建指引写 Android Studio / 本机 Gradle 路线
 
 ### T-148 v0.8.0 三端构建提交发布
 - **执行智能体**：Agent_20261212195000
@@ -400,6 +405,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-12 21:5x | Agent_20261212213900 | 三仓 README(desktop 6 处微创+相关仓库章节 / mobile 重写公开口径 / server 重写+测试数 34→60+ 校准 @Test 64) / 三仓 git(LICENSE+README+handover 提交推送走代理) / handover(server T-136+T-137、desktop T-149+台账) | 用户令「代理已开启，开发痕迹可以删掉再推送」：三仓开源前公开化毕并推送上库 | mobile 仓无 wrapper（README 走 Android Studio/本机 Gradle 路线）；gnu.org 在线校验因代理未起改用本机 TeX Live 原文逐字节比对（674 行/35149B 一致） |
 | 2026-12-12 21:1x | Agent_20261212195000 | 双仓 git(desktop 52caec7+0c22bd2+tag v0.8.0、mobile dc7bb0d+c817a6a+tag) / 版本(两处 bump 0.8.0) / 门禁(vitest 238+tsc 净+域测 149+perf 411ms) / 打包(ISCC 2059 包 67.9MB；2056 带诊断包删除) / release(API desktop 479477372+mobile 479481829，资产 curl 上传) / 本机(0.8.0 exe 拉起) / handover(T-148+T-138~140 入历史、当前任务归档、P-132/P-133、快照三行、台账) | 用户令「构建提交推送发布」：v0.8.0 双仓发版毕（0.8.0/双仓发布范围经 AskUser 定档） | 域测夹具 bash 口径未跟 T-147 cmd 提示词（当场补齐）；main.cpp 临时诊断带病进首包（P-132）；urllib 大资产超时=curl 解（P-133） |
 | 2026-12-12 15:5x | Agent_20261212125300 | mobile/repo(SyncEngine waitLoop 捕 Exception+reconcile 捕 ApiException+MainActivity ON_RESUME 对账) / 双向实测(冷启动手机勾选 6s 到桌面、桌面 CLI rev18 落服务器+手机拉取) / handover(T-147/台账) | 用户报「跨端勾选 3-5 分钟才同步（要求 30s）+ 老终端回线是否打乱」：T-147 修复与结论 | 长轮询协程会被 ApiException 静默杀死（原只捕 IOException）＝延迟元凶之一；B 结论=协议三层防护安全，边界=墓碑 90 天复活与落后时钟 pending 卡住；后台 30s 需前台服务（待用户决策） |
 |---|---|---|---|---|
