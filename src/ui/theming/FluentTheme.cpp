@@ -226,15 +226,16 @@ QString fluentTextEditSheet(const QColor &text, const QColor &bg,
     // 两份原模板属性顺序与内边距不同（TranslateCard 的 font-size 靠前/8px，
     // OcrPanel 的靠后/4px），单一模板拼不出两份原字节——按 focusBorder 有效性
     // 分支各走一条逐字模板；:focus 规则以 OcrPanel 四参版拼接口径复刻
+    // 字号两分支同归 kFontCaption=12 刻度（原 13px 游离）
     if (!focusBorder.isValid()) {
         return QStringLiteral(
-            "QTextEdit { color: %1; font-size: 13px;"
+            "QTextEdit { color: %1; font-size: 12px;"
             "  background: %2; border: 1px solid %3; border-radius: 4px;"
             "  padding: 8px; }").arg(hex(text), hex(bg), hex(border));
     }
     return QStringLiteral(
         "QTextEdit { color: %1; background: %2; border: 1px solid %3;"
-        "  border-radius: 4px; padding: 4px; font-size: 13px; }"
+        "  border-radius: 4px; padding: 4px; font-size: 12px; }"
         "QTextEdit:focus { border-color: %4; }")
         .arg(hex(text), hex(bg), hex(border), hex(focusBorder));
 }

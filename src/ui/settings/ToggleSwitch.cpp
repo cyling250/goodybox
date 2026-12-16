@@ -52,15 +52,21 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
 
     const FluentTokens t = fluentTheme(uiColorSchemeDark());
 
-    // 胶囊：选中 accent 实底；未选中 hover 时底色加深一档便于发现可点
+    // 胶囊：选中 accent 实底；未选中 hover 底加深一档便于发现可点；按下取
+    // 主题按下档（accentPressed/ctrlPressed，同 fluentButtonQss :pressed 口径）
+    // ——按压即时的触觉反馈，不加动画（克制片）
     QRectF track(0.5, 0.5, kTrackW - 1.0, kTrackH - 1.0);
     QColor trackColor;
     if (isChecked()) {
         trackColor = QColor(m_hover ? t.accentHover : t.accent);
+        if (isDown())
+            trackColor = QColor(t.accentPressed);
     } else {
         trackColor = QColor(t.ctrlBorder);
         if (m_hover)
             trackColor = QColor(t.ctrlHover);
+        if (isDown())
+            trackColor = QColor(t.ctrlPressed);
     }
     if (!isEnabled()) {
         trackColor = QColor(t.bgSubtle);
@@ -69,10 +75,12 @@ void ToggleSwitch::paintEvent(QPaintEvent *)
     g.setBrush(trackColor);
     g.drawRoundedRect(track, kTrackH / 2.0 - 0.5, kTrackH / 2.0 - 0.5);
 
-    // 白色滑块：行程 = 宽 - 高（左右各留半高内边距），关闭态微缩进
+    // 白色滑块：行程 = 宽 - 高（左右各留半高内边距），关闭态微缩进；
+    // 按住时滑块缩 1px（Win11 控件按压微缩手感，静态无动画）
+    const qreal thumbD = isDown() ? kThumbD - 1.0 : kThumbD;
     const qreal travel = kTrackW - kTrackH;
-    const qreal x = kTrackH / 2.0 - kThumbD / 2.0 + thumbPos() * travel;
-    QRectF thumb(x, (kTrackH - kThumbD) / 2.0, kThumbD, kThumbD);
+    const qreal x = kTrackH / 2.0 - thumbD / 2.0 + thumbPos() * travel;
+    QRectF thumb(x, (kTrackH - thumbD) / 2.0, thumbD, thumbD);
     g.setBrush(isEnabled() ? QColor(t.onAccent) : QColor(t.textDisabled));
     g.drawEllipse(thumb);
 }

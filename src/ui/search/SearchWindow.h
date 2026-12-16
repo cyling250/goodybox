@@ -35,6 +35,7 @@ public:
     void togglePopup();
 
 protected:
+    void showEvent(QShowEvent *event) override;    // 开窗淡入（motion::windowIn）
     void paintEvent(QPaintEvent *event) override;
     bool event(QEvent *event) override;            // WindowDeactivate 失焦隐藏
     bool eventFilter(QObject *obj, QEvent *event) override; // 输入框键盘接管

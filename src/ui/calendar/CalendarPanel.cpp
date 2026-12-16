@@ -817,13 +817,42 @@ void CalendarPanel::importTasks()
     CalendarTaskStore imported;
     // importJson（批4 ai 口径闭合）：导入档 Ai=true 剥离——用户导入的
     // 条目=用户可见；导出侧已在 exportJson 过滤 ai，口径两端闭合
-    if (imported.importJson(QString::fromUtf8(f.readAll()))) {
-        m_store.mergeFrom(imported);
-        render();
-        showInfo(QStringLiteral("导入"), QStringLiteral("导入完成。"));
-    } else {
+    if (!imported.importJson(QString::fromUtf8(f.readAll()))) {
         showInfo(QStringLiteral("导入失败"), QStringLiteral("JSON 解析失败。"));
+        return;
     }
+    ensureStoreLoaded(); // 现库条目数与同键替换都要求真载入（duty 未启动时 m_store 是空壳）
+    // 确认弹窗（D4 护栏）：导入 = 同键整表替换并落盘，误导入无法撤销，把规模
+    // 亮给用户再动手。数字从实际数据取：N/M = 导入档天数/条目数（ai 已剥离，
+    // 全部计入），X = 现库将被本次覆盖天数下的既有条目数（mergeFrom 只动这些键）
+    int importDays = 0, importItems = 0, replacedItems = 0;
+    for (auto it = imported.all().constBegin(); it != imported.all().constEnd(); ++it) {
+        ++importDays;
+        importItems += it.value().size();
+        replacedItems += m_store.all().value(it.key()).size();
+    }
+    QMessageBox *box = new QMessageBox(
+        QMessageBox::Question, QStringLiteral("导入"),
+        QStringLiteral("将载入 %1 天 %2 条，替换现有 %3 条。\n"
+                       "导入前自动备份现有任务到 tasks.json.bak。")
+            .arg(importDays)
+            .arg(importItems)
+            .arg(replacedItems),
+        QMessageBox::Yes | QMessageBox::No, nullptr);
+    connect(box, &QDialog::finished, this, [this, imported, box](int result) {
+        if (result == QMessageBox::Yes) {
+            CalendarTaskStore::backupTasksFile(); // 导入前备份（单份滚动覆盖）
+            m_store.mergeFrom(imported);
+            render();
+            showInfo(QStringLiteral("导入"), QStringLiteral("导入完成。"));
+        }
+        box->deleteLater();
+    });
+    trackModal(box);
+    box->show();
+    centerOnPanel(box); // show 后尺寸才定，随即搬回日历所在屏
+    box->raise();
+    box->activateWindow();
 }
 
 // ---- 待办云同步两槽（T-130；SyncModule 经 AppServices 槽调用） ----

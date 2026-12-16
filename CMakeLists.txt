@@ -166,6 +166,11 @@ add_library(goodybox_mcpserver STATIC
 )
 target_link_libraries(goodybox_mcpserver PUBLIC goodybox_core Qt6::Core Qt6::Gui)
 target_include_directories(goodybox_mcpserver PUBLIC "${CMAKE_SOURCE_DIR}/src")
+# McpTools initialize 的 serverInfo.version 取编译期版本；core 的 PRIVATE 定义
+# 不随 PUBLIC link 传导到本目标，须在此显式注入
+target_compile_definitions(goodybox_mcpserver PRIVATE
+    GOODYBOX_VERSION=\"${PROJECT_VERSION}\"
+)
 
 # ---- T-120 域拆分（九个 goodybox_mcp_<模块> stdio exe）已随 T-138 路线裁决
 # 退役：内置接口改走 goodybox-cli.exe（AI 经 shell 直调，同注册表零重写）；

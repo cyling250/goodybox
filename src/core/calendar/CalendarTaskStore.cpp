@@ -177,6 +177,23 @@ CalendarTaskStore CalendarTaskStore::load()
     return store;
 }
 
+// 导入前备份（D4 护栏）：导入是同键整表替换并落盘，确认弹窗拦得住"手滑"拦
+// 不住"导错文件"的后悔——旧 tasks.json 留一份 .bak。先删旧份再复制（QFile::
+// copy 遇已存在目标直接失败不覆盖）；备份失败不阻断导入（与 save 失败仅
+// qWarning 同取舍，导入本身已经用户确认）
+void CalendarTaskStore::backupTasksFile()
+{
+    const QString path = CalendarSettings::tasksPath();
+    if (!QFile::exists(path))
+        return; // 首次使用无旧档可备份
+    const QString bak = path + QStringLiteral(".bak");
+    QFile::remove(bak);
+    QFile src(path);
+    if (!src.copy(bak))
+        qWarning("CalendarTaskStore: 导入前备份 %s → %s 失败：%s",
+                 qPrintable(path), qPrintable(bak), qPrintable(src.errorString()));
+}
+
 // 全库序列化（仅 save 用）：全量含 ai 条目。exportJson 不再走此处（批4 O-1
 // 注释修正：导出经 visibleItems 过滤 ai，两者输出不再字节一致）
 QJsonObject CalendarTaskStore::toJsonObject() const

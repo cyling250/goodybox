@@ -31,8 +31,6 @@ QString Paths::capturesDir() { return dataRoot() + QStringLiteral("/captures"); 
 
 QString Paths::digestDir() { return dataRoot() + QStringLiteral("/dsh"); }
 
-QString Paths::dshSetupDir() { return dataRoot() + QStringLiteral("/dsh-setup"); }
-
 QString Paths::probeDir() { return dataRoot() + QStringLiteral("/probe"); }
 
 QString Paths::searchIndexDir() { return dataRoot() + QStringLiteral("/search-index"); }

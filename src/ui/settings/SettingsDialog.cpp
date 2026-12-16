@@ -887,13 +887,36 @@ QWidget *SettingsDialog::buildSyncPage()
     m_syncServerEdit->setPlaceholderText(QStringLiteral("https://服务器IP"));
     m_syncServerEdit->setFixedWidth(220);
     m_syncServerEdit->setText(s.syncServerUrl());
-    connect(m_syncServerEdit, &QLineEdit::editingFinished, this, [this] {
-        Settings::instance().setSyncServerUrl(m_syncServerEdit->text().trimmed());
+    // 地址就地校验（D4）：非 http(s) 开头的值不落盘——坏地址混进 ini 要到
+    // https 请求失败才暴露，难排查。沿用改键失败先例的机制：就地提示行 +
+    // 语义色（失败 errText 红字，正常/中性 textTertiary 灰档）
+    const QString serverHintText = QStringLiteral(
+        "地址需以 http:// 或 https:// 开头（如 https://123.45.67.89）；留空为清除。");
+    auto *serverHint = makeHint(serverHintText);
+    const auto setServerHint = [serverHint, serverHintText](const QString &failMsg) {
+        const FluentTokens t = fluentTheme(uiColorSchemeDark());
+        serverHint->setText(failMsg.isEmpty() ? serverHintText : failMsg);
+        serverHint->setStyleSheet(
+            QStringLiteral("color: %1;").arg(failMsg.isEmpty() ? t.textTertiary
+                                                               : t.errText));
+    };
+    connect(m_syncServerEdit, &QLineEdit::editingFinished, this, [this, setServerHint] {
+        const QString url = m_syncServerEdit->text().trimmed();
+        // 空串 = 清除地址（沿用现状，合法）；其余必须 http:// 或 https:// 开头
+        if (!url.isEmpty() && !url.startsWith(QStringLiteral("http://"))
+            && !url.startsWith(QStringLiteral("https://"))) {
+            setServerHint(QStringLiteral("未保存：地址需以 http:// 或 https:// 开头"
+                                         "（如 https://123.45.67.89）"));
+            return;
+        }
+        Settings::instance().setSyncServerUrl(url);
+        setServerHint(QString());
         if (m_services)
             m_services->notifySettingsChanged();
     });
     serverCard->setTrailingWidget(m_syncServerEdit);
     serverGroup->addCard(serverCard);
+    lay->addWidget(serverHint);
 
     auto *caCard = new SettingCard(
         QStringLiteral("CA 证书（TLS 钉扎）"),

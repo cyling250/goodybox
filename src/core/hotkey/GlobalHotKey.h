@@ -3,8 +3,61 @@
 #include <QObject>
 #include <QAbstractNativeEventFilter>
 #include <QHash>
+#include <QVector>
 
 namespace goodybox {
+
+// ---- 抽纯决策（D3 测试保护网）：注册入参归一、本进程冲突判定、优先级钩子
+// ---- 的修饰键实时态匹配与自动重复识别。Win32 注册/钩子本体不在测试范围
+// ----（维持人工口径）；类方法委托调用，行为与调用点零变化。用例见
+// ---- tests/domain_settings.cpp
+
+// 注册侧修饰键归一：仅注册入参追加 MOD_NOREPEAT(0x4000)（按住不放不重发
+// WM_HOTKEY）；Entry 仍存原始组合——本进程冲突检测的相等比较与
+// hotKeyDisplayName 文案（按 0x1/0x2/0x4/0x8 取位）均不受影响
+inline quint32 hotkeyRegisterModifiers(quint32 modifiers)
+{
+    constexpr quint32 kModNoRepeat = 0x4000; // MOD_NOREPEAT（Win7+，GlobalHotKey.cpp 同值）
+    return modifiers | kModNoRepeat;
+}
+
+// R5-D2 本进程冲突判定（抽纯）：既有绑定快照中存在「不同 id、已注册、
+// vk 与修饰键全等」的条目 → 冲突——Windows 对同组合全局去重（含本进程），
+// 第二次注册必败，文案应指向内部快捷键而非外部程序
+struct HotKeyBinding
+{
+    int id = 0;
+    quint32 vk = 0;
+    quint32 modifiers = 0;
+    bool registered = false;
+};
+bool hotkeyInProcessConflict(const QVector<HotKeyBinding> &bindings,
+                             int requestId, quint32 vk, quint32 modifiers);
+
+// 优先级钩子门槛（T-097）：修饰键实时态与注册要求【严格相等】——要求的
+// 必须在场，没要求的必须不在场（Shift+F1 不得命中裸 F1）。win 参数为
+// LWIN/RWIN 的合并实时态；位含义 0x1=Shift 0x2=Ctrl 0x4=Alt 0x8=Win
+inline bool hotkeyModifiersLiveMatch(quint32 required, bool shift, bool ctrl,
+                                     bool alt, bool win)
+{
+    if (((required & 0x1) != 0) != shift)
+        return false;
+    if (((required & 0x2) != 0) != ctrl)
+        return false;
+    if (((required & 0x4) != 0) != alt)
+        return false;
+    if (((required & 0x8) != 0) != win)
+        return false;
+    return true;
+}
+
+// 优先级钩子重复识别：已吞过 down（held）且距上次吞键 <2s 判为按住不放的
+// 自动重复——正常重复毫秒级；2s 宽限兼顾钩子漏掉 up 后的陈旧 held（视为
+// 新按触发，避免热键从此哑死）。tick 差按无符号回绕语义计算
+inline bool hotkeyPriorityAutoRepeat(bool held, quint32 lastDownTick, quint32 downTick)
+{
+    return held && quint32(downTick - lastDownTick) < 2000;
+}
 
 // ============================================================
 // Windows 全局热键封装
