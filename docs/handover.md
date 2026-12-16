@@ -76,7 +76,7 @@
 
 ### T-151 shell 工具 Windows cmd 引号口径根修（定时三件套 12-12 起全败真凶）
 - 执行智能体：Agent_20261216102200
-- 结果：✅ GAH `shell.ts` Windows 分支改 `cmd /d /s /c "<command>"` + `windowsVerbatimArguments: true`（libuv 原口径把 command 内引号转义成 `\"`，cmd 不认，带引号路径命令全数「不是内部或外部命令」）；shell.test 补「引号路径开头+含空格参数」回归用例（vitest 239 绿+tsc 净），createShellTool 实跑定时任务三命令全部退出码 0；随 v0.8.2-debug 预发布上线（Release 484369905，ISCC 前补跑 pack_gah_runtime.py 铺 GAH 运行时，包 78,543,064B）
+- 结果：✅ GAH `shell.ts` Windows 分支改 `cmd /d /s /c "<command>"` + `windowsVerbatimArguments: true`（libuv 原口径把 command 内引号转义成 `\"`，cmd 不认，带引号路径命令全数「不是内部或外部命令」）；shell.test 补「引号路径开头+含空格参数」回归用例（vitest 239 绿+tsc 净），createShellTool 实跑定时任务三命令全部退出码 0；随 v0.8.2-debug 预发布上线（Release 484369905，ISCC 前补跑 pack_gah_runtime.py 铺 GAH 运行时，包 78,543,064B）；14:53 临时 CRON 触发真实调度 E2E 复核成功（记录归纳 run-finished 13 轮，dsh/daily/2026-12-16.md 1212B 生成，override 已恢复默认）
 - 相关坑：P-135 ｜ 细档：[handover/t151_shell_cmd_quoting.md](handover/t151_shell_cmd_quoting.md)
 
 ### T-150 定时三件套 LoopError 根修（CLI 域面漏登记五件数据工具 + CLI 数据根漂移）

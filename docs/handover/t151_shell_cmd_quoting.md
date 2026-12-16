@@ -40,7 +40,7 @@
 - GitHub Release v0.8.2-debug（id 484369905，prerelease=true，curl -T 上传 state=uploaded）；0.8.1-debug（484224228）为失效预发布，保留未删。
 - 本机：杀 0.8.1 实例 → 全量重链 0.8.2 → pack_gah_runtime → ISCC → PowerShell 拉起 PID 30008，GAH 侧车 PID 18076。
 
-## 待复核
+## 待复核（14:53 已 E2E 复核成功）
 
-- 16:00 定时归纳任务（每 2 小时一次）应首次成功；看 `outbox/sent/` 是否出现成功记录 + `dsh/daily/2026-12-16.md` 生成。若仍败，先查 GAH 侧车是否加载新 shell.ts（进程启动时间）与 `GOODYBOX_CLI` 环境变量。
+- ✅ 2026-12-16 14:53 临时把 `builtin-overrides.json` 的 `digestCron` 设为 `53 14 * * *` 触发真实调度：inbox 新事件 `schedule` 14:53:30 → GAH `run-finished`（**13 轮**，promptTokens 114146，非 LoopError）→ `dsh/daily/2026-12-16.md` 14:53 生成（1212B，含 14:00–14:53 增量日报）；配置已恢复默认并删除临时 override 文件。16:00 及后续每 2 小时任务按默认 `0 */2 * * *` 正常调度。
 - 0.8.1-debug 的 GitHub Release/tag 是否删除（失效预发布，待用户定）。
