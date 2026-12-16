@@ -84,10 +84,11 @@ void TodoAlertDialog::paintEvent(QPaintEvent *)
     g.drawText(QPoint(16, 12 + QFontMetrics(titleFont).ascent()),
                QStringLiteral("⏰ 代办提醒"));
 
-    // 时间行：11月30日 14:30 · 提前 15 分钟
+    // 时间行：11月30日 14:30 · 提前 15 分钟（次级文本档直取 token，
+    // 旁路收口：不再由主文本档 darker 派生）
     const QFont metaFont = calendarContentFont(13);
     g.setFont(metaFont);
-    g.setPen(QColor(t.textPrimary).darker(130));
+    g.setPen(QColor(t.textSecondary));
     const QString meta = QStringLiteral("%1月%2日 %3%4")
                              .arg(m_date.month())
                              .arg(m_date.day())

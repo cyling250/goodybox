@@ -408,7 +408,8 @@ bool mcpHandleFrame(const QString &line, const QJsonArray &tools,
         // 深层嵌套走 insert（MSVC 大括号初始化列表炸 C2440，McpTools 同教训）
         QJsonObject serverInfo;
         serverInfo.insert(QStringLiteral("name"), serverName);
-        serverInfo.insert(QStringLiteral("version"), QStringLiteral("1.0.0"));
+        // 版本取编译期注入（与 core/UpdateChecker 同源，随 PROJECT_VERSION 走），不写死
+        serverInfo.insert(QStringLiteral("version"), QStringLiteral(GOODYBOX_VERSION));
         QJsonObject capabilities;
         capabilities.insert(QStringLiteral("tools"), QJsonObject{});
         QJsonObject result;

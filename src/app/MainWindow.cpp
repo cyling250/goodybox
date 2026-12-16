@@ -189,6 +189,16 @@ MainWindow::MainWindow(QObject *parent)
     m_menu->addAction("关于", [this] {
         QMessageBox box(nullptr);
         box.setWindowTitle(QStringLiteral("关于 GoodyBox"));
+        // Fluent 化最低限度：窗口 chrome（深色标题栏 + Mica，失败回退 bgBase
+        // 固色）+ token 按钮 QSS——深色模式与四方向下不再呈系统原生白框；
+        // 未重写为自绘卡片（留待用户裁决）。明暗随系统（同菜单取 uiColorSchemeDark）
+        const FluentTokens t = fluentTheme(uiColorSchemeDark());
+        box.setStyleSheet(fluentButtonQss(t)
+                          + QStringLiteral("QMessageBox { background: %1; }"
+                                           "QLabel { color: %2; }")
+                                .arg(QString::fromLatin1(t.bgBase),
+                                     QString::fromLatin1(t.textPrimary)));
+        applyFluentWindowChrome(&box, t.dark);
         // 构建时间用于辨别安装的是哪一版包（多轮修复期间包名相同易混淆）
         box.setText(QStringLiteral("GoodyBox v" GOODYBOX_VERSION "\n\n"
                                    "Windows 全局实用小工具箱：区域截图 + OCR + 划词翻译 + 贴图\n"

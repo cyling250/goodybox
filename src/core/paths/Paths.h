@@ -15,7 +15,7 @@ namespace goodybox {
 // （src/mcpserver/main.cpp），dataRoot() 与主进程同值。
 //
 // 测试注入口：setDataRootOverride 只影响 dataRoot 系出口（monitor/
-// captures/digest/dsh-setup/probe）；calendar/box 各有自身 override
+// captures/digest/probe）；calendar/box 各有自身 override
 // （CalendarSettings/BoxCatalog），互不牵连。非线程安全：路径仅主线程
 // 访问（与 Settings 同口径）。
 // ============================================================
@@ -28,7 +28,6 @@ public:
     static QString monitorDir();  // dataRoot()/monitor（活动监控 JSONL 日志）
     static QString capturesDir(); // dataRoot()/captures（截图历史，按月子目录）
     static QString digestDir();   // dataRoot()/dsh（日报/月报与 dsh 预置标记）
-    static QString dshSetupDir(); // dataRoot()/dsh-setup（桌面端安装下载缓存）
     static QString probeDir();    // dataRoot()/probe（主线程探针日志）
     static QString searchIndexDir(); // dataRoot()/search-index（T-093 全盘秒搜索引快照）
     static QString syncDir();     // dataRoot()/sync（T-130 待办云同步：state.json/ca.crt）

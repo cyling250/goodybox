@@ -2,6 +2,7 @@
 
 #include "app/AppServices.h"
 #include "core/settings/Settings.h"
+#include "ui/theming/Motion.h"
 
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -122,6 +123,13 @@ SyncLoginDialog::SyncLoginDialog(AppServices *services, QWidget *parent)
     m_userEdit->setFocus();
 }
 
+// T-146 Apple 动效：开窗淡入 360ms 减速（系统减少动态时直入，见 motion::windowIn）
+void SyncLoginDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    motion::windowIn(this);
+}
+
 void SyncLoginDialog::submit()
 {
     if (!m_services || !m_services->syncLogin)
@@ -187,6 +195,13 @@ SyncRegisterDialog::SyncRegisterDialog(AppServices *services, QWidget *parent)
     if (auto *box = qobject_cast<QVBoxLayout *>(layout()))
         box->insertWidget(box->count() - 1, switchRow);
     m_userEdit->setFocus();
+}
+
+// T-146 Apple 动效：开窗淡入 360ms 减速（系统减少动态时直入，见 motion::windowIn）
+void SyncRegisterDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    motion::windowIn(this);
 }
 
 void SyncRegisterDialog::submit()
@@ -273,6 +288,13 @@ SyncPasswordDialog::SyncPasswordDialog(AppServices *services, QWidget *parent)
     form->addRow(QStringLiteral("确认新密码："), m_confirmEdit);
     connect(m_submit, &QPushButton::clicked, this, [this] { submit(); });
     m_oldEdit->setFocus();
+}
+
+// T-146 Apple 动效：开窗淡入 360ms 减速（系统减少动态时直入，见 motion::windowIn）
+void SyncPasswordDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    motion::windowIn(this);
 }
 
 void SyncPasswordDialog::submit()

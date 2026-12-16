@@ -61,4 +61,38 @@ private:
     QThread *m_thread = nullptr;
 };
 
+// ---- 抽纯决策/纯函数（D3 测试保护网）：矩形有效性/几何包含判定、
+// ---- latest-wins 代次契约与检测结果的裁剪换算。纯标量逻辑、无任何系统
+// ---- 调用；类内匿名辅助函数委托调用，行为与调用点零变化。用例见
+// ---- tests/domain_capture_history.cpp
+
+// 有效矩形：宽高均为正（不能用面积>0 判断——invalidRect {0,0,-1,-1} 的
+// "负×负"面积为正，恰是本判定要拦的退化矩形）
+inline bool smartRectValid(int left, int top, int right, int bottom)
+{
+    return right > left && bottom > top;
+}
+
+// 几何包含：右、下边界开区间（点恰在边界不算包含，相邻矩形不互吞）
+inline bool smartRectContains(int left, int top, int right, int bottom, int x, int y)
+{
+    return x >= left && x < right && y >= top && y < bottom;
+}
+
+// latest-wins 代次契约（抽纯）：检测结果代次与当前捕获代次不等 → 过期丢弃。
+// latest-wins 本体是 Worker::submit 的无条件覆盖（无分支可抽）；过期丢弃的
+// 相等比较由消费方经本谓词执行（CaptureWindow onSmartFound 已接线，D4），
+// 判定口径单点维护，直测与生产同源
+inline bool smartRectResultStale(quint64 resultGen, quint64 currentGen)
+{
+    return resultGen != currentGen;
+}
+
+// 纯函数（位置校验换算）：检测结果矩形先裁剪到顶层窗口可见范围（滚动容器
+// 等虚拟布局矩形可能伸出屏幕外），再按「物理 = 逻辑 × 所在屏 dpr」换回
+// 逻辑全局矩形；dpr<=0 兜底 1.0（异常屏参不产生缩放爆炸），qRound 四舍五入
+QRect smartRectLogicalFromPhysical(int left, int top, int right, int bottom,
+                                   int frameLeft, int frameTop,
+                                   int frameRight, int frameBottom, qreal dpr);
+
 } // namespace goodybox

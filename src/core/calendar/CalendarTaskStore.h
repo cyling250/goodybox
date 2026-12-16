@@ -59,6 +59,9 @@ class CalendarTaskStore
 public:
     // 文件缺失 / 解析失败 → 空库
     static CalendarTaskStore load();
+    // 导入前备份（D4 护栏）：tasks.json → tasks.json.bak 单份滚动覆盖；
+    // 主档缺失（首次使用）无可备份跳过，失败仅 qWarning 不阻断导入
+    static void backupTasksFile();
     // 解析任意 JSON（加载用）；失败返回 false
     bool fromJson(const QString &json);
     // 解析导入档（importTasks 用，批4）：同 fromJson 但剥离 Ai 标记——
