@@ -1,7 +1,7 @@
 # 项目交接文档
 
 > 本文档由 AI 维护，用于任务交接。主档 ≤ 500 行，旧条目见 docs/handover/archive/（按编号按需检索，不通读）。
-> 最后更新：2026-12-16 14:5x（**T-151 shell 工具 cmd 引号口径根修 + v0.8.2-debug 预发布**——`shell.ts` 改 `cmd /d /s /c "<command>"`+`windowsVerbatimArguments`，修定时三件套 12-12 起全败的真凶（P-135）；vitest 239 绿/tsc 净；Release 484369905 含 GAH 运行时铺装，本机 0.8.2 拉起） · Agent_20261216102200
+> 最后更新：2026-12-16 15:0x（**v0.8.2 正式发布**——T-150+T-151 修复 E2E 验证通过后转正式：tag v0.8.2 + Release 484544460（prerelease=false，latest=v0.8.2），资产 78,543,064B；14:53 真实调度复核记录归纳 13 轮 run-finished + daily 生成） · Agent_20261216102200
 
 
 
@@ -17,7 +17,7 @@
 - **一句话描述**：Windows 全局实用小工具箱（常驻托盘、热键唤起、功能模块可拔插）——当前内置区域截图 + 本地离线 OCR（RapidOCR）+ 大模型翻译（OpenAI 兼容 / Anthropic 双协议）+ 贴图 + 活动监控（键入/时间线/OCR 快照本地日志）+ GAH 自研智能体管家（T-108：always-on 侧车 + 侧边栏网页（T-120 三分区）+ goodybox-cli 域工具直调）+ 桌面日历与代办提醒（T-054/T-088，照搬 E:\rlqd 注入机制）+ 收纳盒（桌面图标整理）+ 全盘文件秒搜（T-093，Everything 式 Alt+Q），持续新增小工具
 - **仓库布局（T-129 起父目录式；T-143 本机重建）**：每机一个父目录（非 git 仓）下辖三仓；**本机 C 机父目录 `E:\GoodyBox`**（2026-12-12 重建：整仓搬入 desktop\，原 F:\GoodyBox 随 F 盘撤销）——`desktop\`（本仓，cyling250/goodybox）、`mobile\`（cyling250/goodybox-mobile，Kotlin+Compose，M3 一期已落码）、`server\`（cyling250/goodybox-sync-server，Java 21+Spring Boot 3.3.4+MyBatis-Plus，自 Node 版迁移，mvn test 63 绿）；三端同步需求书 [requirements/20261209-todo-cloud-sync-prd.md](../requirements/20261209-todo-cloud-sync-prd.md)（§13 决议记录）
 - **开源协议**：GPL-3.0（2026-09-02 由 Apache-2.0 变更；衍生作品必须同协议开源，闭源商用不被允许）
-- **当前版本**：0.8.2-debug（2026-12-16 预发布：tag v0.8.2-debug + Release 线上 release_id 484369905（prerelease=true，latest 端点不推正式用户），资产 GoodyBox-Setup-0.8.2-20261216_1441.exe 78,543,064B（ISCC 前已跑 pack_gah_runtime.py 铺 GAH 侧车）；门禁 vitest 239 绿/tsc 净/域测全绿，T-151 shell 引号根修；**0.8.1-debug 为失效预发布（Release 484224228，仅含 T-150、缺 shell 根修且包漏铺 GAH），勿用**）。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`。**私有仓更新凭据已内建（T-142）**：ini `update/githubToken`（通用页「GitHub 更新令牌」卡可改，本机已落 git 存凭据）；无 token=匿名仅公开仓可用
+- **当前版本**：0.8.2（2026-12-16 **正式发布**：tag v0.8.2（指 dbaef8b）+ Release 线上 release_id 484544460（prerelease=false，latest 端点返回 v0.8.2），资产 GoodyBox-Setup-0.8.2-20261216_1441.exe 78,543,064B（ISCC 前已跑 pack_gah_runtime.py 铺 GAH 侧车）；门禁 vitest 239 绿/tsc 净/域测全绿；内容=T-150 CLI 域面回补+数据根同源（P-134）+ T-151 shell 引号根修（P-135），14:53 真实调度 E2E 复核通过（记录归纳 13 轮 run-finished + daily 生成）；预发布记录：v0.8.2-debug（484369905，同资产）、v0.8.1-debug（484224228，失效勿用，缺 shell 根修且漏铺 GAH））。版本号在**两处**需同步改：`CMakeLists.txt` 的 `project(... VERSION ...)`（经编译定义 `GOODYBOX_VERSION` 供托盘「关于」与更新检查取用）与 `packaging/GoodyBox.iss` 的 `#define MyAppVersion`。**私有仓更新凭据已内建（T-142）**：ini `update/githubToken`（通用页「GitHub 更新令牌」卡可改，本机已落 git 存凭据）；无 token=匿名仅公开仓可用
 - **技术栈**：
   - C++17，代码统一在 `goodybox` 命名空间
   - Qt 6.8.3 LTS（LGPL 动态链接，本地免安装套件 `tools/qt/6.8.3/msvc2022_64`，不依赖全局 Qt）
@@ -70,13 +70,13 @@
   - 打包：`"D:\Inno Setup 6\ISCC.exe" packaging\GoodyBox.iss`（ISCC 6.7.3；输出 `dist/GoodyBox-Setup-<版本>.exe`）
   - Python 环境：项目根 `.venv`（Python 3.14，uv 管理；C 机 Git Bash 的 uv/cmake 已在 PATH，python 用 `uv run`；11-30 旧机记录 Git Bash 无全局 python，兜底绝对路径 `D:\CMake\bin`、`D:\uv` 或临时 PATH）
   - UI 实拍冒烟脚本：`temp_scripts/script_ui_review_20261101.py`（模拟 F1 + 拖选区 + ESC，存 out/*.png）
-- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **dbaef8b**（12-16 T-151 发版：dcaf1f4=shell.ts cmd 引号口径根修（P-135，gah/test 补回归）、dbaef8b=v0.8.2-debug bump；其前 e23591e=T-150 发版入档、9c907ee/1c8d1de=T-150 修复+0.8.1-debug），tag **v0.8.2-debug** 已推；**v0.8.2-debug 预发布已线上（release_id 484369905，prerelease=true 不推正式用户，资产 GoodyBox-Setup-0.8.2-20261216_1441.exe 78,543,064B，含 GAH 运行时铺装）；v0.8.1-debug 失效（release_id 484224228，缺 shell 根修且漏铺 GAH，勿用）；v0.8.0 正式 Release 仍在（release_id 479477372）**；v0.7.0 Release 线上仍在（release_id 478208807）；无 CI；**架构改造 Phase 1+2 已落地**（T-084/T-085）；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；**私有仓更新凭据已内建（T-142）**——本机 ini 已落 gho_ 存凭据，应用内「检查更新」可用；本机生产 = master **dbaef8b** 全量重链（12-16 14:4x v0.8.2-debug 重链 0 代码警告，杀 0.8.1 实例后 pack_gah_runtime 铺装+ISCC 打包+拉起）；验证基线 **vitest 239 绿 / 域测全绿（含 T-150 CLI 域面必含+分发往返新用例） / tsc 净**（12-16 发版门禁；T-151 shell 用例 +1）；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用；本机 zxing 静态链入已装）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
+- **当前状态**：远程 = `cyling250/goodybox`（master 已推至 **7b216ae**（12-16 T-151 收尾：dcaf1f4=shell.ts cmd 引号口径根修（P-135，gah/test 补回归）、dbaef8b=v0.8.2 bump、1103cf8/7b216ae=发版入档+E2E 复核记录；其前 e23591e=T-150 发版入档、9c907ee/1c8d1de=T-150 修复+0.8.1-debug），tag **v0.8.2**（正式，指 dbaef8b）/v0.8.2-debug/v0.8.1-debug 已推；**v0.8.2 正式 Release 已线上（release_id 484544460，prerelease=false，latest 端点=v0.8.2，资产 GoodyBox-Setup-0.8.2-20261216_1441.exe 78,543,064B，含 GAH 运行时铺装）；v0.8.2-debug（484369905）/v0.8.1-debug（484224228，失效勿用）保留为 pre-release；v0.8.0 正式 Release 仍在（479477372）**；v0.7.0 Release 线上仍在（478208807）；无 CI；**架构改造 Phase 1+2 已落地**（T-084/T-085）；T-104 网页版 DSH→T-108 GAH 全链落地（DSH 退役）；**私有仓更新凭据已内建（T-142）**——本机 ini 已落 gho_ 存凭据，应用内「检查更新」可用；本机生产 = master **7b216ae** 全量重链（12-16 14:4x v0.8.2 重链 0 代码警告，杀 0.8.1 实例后 pack_gah_runtime 铺装+ISCC 打包+拉起）；验证基线 **vitest 239 绿 / 域测全绿（含 T-150 CLI 域面必含+分发往返新用例） / tsc 净**（12-16 发版门禁；T-151 shell 用例 +1）；OCR/zxing 引擎缺失时不阻断构建（运行时提示不可用/二维码不可用；本机 zxing 静态链入已装）；诊断探针已门控（`GOODYBOX_PROBE=1` 才装配）
 
 ## 历史任务
 
 ### T-151 shell 工具 Windows cmd 引号口径根修（定时三件套 12-12 起全败真凶）
 - 执行智能体：Agent_20261216102200
-- 结果：✅ GAH `shell.ts` Windows 分支改 `cmd /d /s /c "<command>"` + `windowsVerbatimArguments: true`（libuv 原口径把 command 内引号转义成 `\"`，cmd 不认，带引号路径命令全数「不是内部或外部命令」）；shell.test 补「引号路径开头+含空格参数」回归用例（vitest 239 绿+tsc 净），createShellTool 实跑定时任务三命令全部退出码 0；随 v0.8.2-debug 预发布上线（Release 484369905，ISCC 前补跑 pack_gah_runtime.py 铺 GAH 运行时，包 78,543,064B）；14:53 临时 CRON 触发真实调度 E2E 复核成功（记录归纳 run-finished 13 轮，dsh/daily/2026-12-16.md 1212B 生成，override 已恢复默认）
+- 结果：✅ GAH `shell.ts` Windows 分支改 `cmd /d /s /c "<command>"` + `windowsVerbatimArguments: true`（libuv 原口径把 command 内引号转义成 `\"`，cmd 不认，带引号路径命令全数「不是内部或外部命令」）；shell.test 补「引号路径开头+含空格参数」回归用例（vitest 239 绿+tsc 净），createShellTool 实跑定时任务三命令全部退出码 0；随 v0.8.2-debug 预发布上线（Release 484369905，ISCC 前补跑 pack_gah_runtime.py 铺 GAH 运行时，包 78,543,064B）；14:53 临时 CRON 触发真实调度 E2E 复核成功（记录归纳 run-finished 13 轮，dsh/daily/2026-12-16.md 1212B 生成，override 已恢复默认）；验证通过后转正式 **v0.8.2**（Release 484544460，prerelease=false，latest=v0.8.2）
 - 相关坑：P-135 ｜ 细档：[handover/t151_shell_cmd_quoting.md](handover/t151_shell_cmd_quoting.md)
 
 ### T-150 定时三件套 LoopError 根修（CLI 域面漏登记五件数据工具 + CLI 数据根漂移）
@@ -214,7 +214,7 @@
 
 **（当前无进行中任务）**
 
-- 最近结项：T-151 shell cmd 引号根修 + v0.8.2-debug 预发布（2026-12-16，见历史任务）
+- 最近结项：T-151 shell cmd 引号根修 + v0.8.2 正式发布（2026-12-16，见历史任务）
 - T-138~T-140 细节 → [handover/archive/current-superseded-1212.md](handover/archive/current-superseded-1212.md)
 
 ## 踩坑记录
@@ -428,6 +428,7 @@
 
 | 时间 | 智能体 | 板块 | 操作 | 摘要 |
 |---|---|---|---|---|
+| 2026-12-16 15:0x | Agent_20261216102200 | git(tag v0.8.2 推至 dbaef8b) / release(正式 Release id 484544460 prerelease=false + latest 端点=v0.8.2 + 复用资产 78,543,064B curl -T uploaded) / handover(头部/当前版本/当前状态/T-151/当前任务/台账) | 用户确认「正常了，请推送并发布」：v0.8.2 由 pre-release 转正式发布（14:53 真实调度 E2E 已验证） | 0.8.2-debug/0.8.1-debug 预发布保留未删 |
 | 2026-12-16 14:5x | Agent_20261216102200 | gah(shell.ts Windows 分支 cmd /d /s /c + windowsVerbatimArguments；shell.test 补引号路径回归) / 门禁(vitest 239 绿+tsc 净) / 本机(杀 0.8.1 实例 → 重链 0.8.2 → pack_gah_runtime 铺 GAH 运行时 → ISCC 57.1s 包 78,543,064B → 拉起 PID 30008) / release(v0.8.2-debug pre-release id 484369905 + curl -T 资产 uploaded) / handover(头部/当前版本/当前状态/dist/T-151/P-135/台账/细档) | 用户报「依旧失败，没有修好」：定位真凶 shell.ts libuv 引号转义（非未拉起最新），根修+重启侧车+e2e 实跑原命令三连退出码 0，v0.8.2-debug 预发布 | 0.8.1-debug 失效且包漏铺 gah（pack_gah_runtime 漏跑）；T-150 曾误报「自愈」；dist 旧包按纪律删；树改动待提交 docs |
 | 2026-12-16 11:4x | Agent_20261216102200 | git(desktop 9c907ee feat T-150 + 1c8d1de chore(release) bump + tag v0.8.1-debug 推送走代理) / 门禁(vitest 238 绿+tsc 净+域测全绿含新用例+perf 340ms·176MB 对照 411ms 无劣化) / 本机(杀 0.8.0 实例 PID 26420 → 全量重链 0.8.1 → ISCC 28.6s 出包 67,901,117B → PowerShell 拉起 PID 1612) / release(API 建 pre-release id 484224228 + curl -T 资产上传 state=uploaded 实证) / dist(旧 0.8.0 包按纪律删除) / handover(头部/快照四处/当前版本/T-150 结果行/台账) | 用户令「推送发布DEBUG版本」：v0.8.1-debug 预发布上线（版本号/门禁口径经 AskUser 跳过，按推荐项代决并记需求单） | cmd start 拉起被 MSYS 路径转换弄成 \\\\ 弹窗（改 PowerShell Start-Process 解）；--quit 后实例被守护重拉（改 taskkill /F）；发版脚本路径曾写错 temp_scripts 层级当场改 |
 | 2026-12-16 10:3x | Agent_20261216102200 | mcpserver(domainToolRegistry 回补 5 件+moduleOf 前缀放宽+McpTools 死面撤 5 件 / cli_main 补 org/app 名+--data-root 注入 Paths override) / tests(+CLI 域面必含断言+分发往返用例，全绿) / 本机(goodybox-cli 重链+验证：tools 29 件/digest_list 真实清单/activity_daily since 增量/隔离写实测) / gah(活体 AGENTS.md 旧工具名+旧授权政策同步) / handover(头部/快照 4 处/T-150/P-134/台账/细档) | 用户报「定时三件套失败修一下」：LoopError 根因三层全数根修（CLI 域面漏登记 P-134+数据根漂移+活体 AGENTS.md 旧名），12:00 起归纳任务自愈 | GoodyBox.exe 零改动免重启；daily 目录测试残留文件已清；树未提交待令 |
