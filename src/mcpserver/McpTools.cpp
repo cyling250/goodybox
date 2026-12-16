@@ -43,13 +43,8 @@ QJsonArray mcpToolDescriptors()
 
 const char *coreToolModule(const QString &name)
 {
-    if (name == QLatin1String("goodybox_activity_daily"))
-        return "activity";
-    if (name == QLatin1String("goodybox_digest_write_daily")
-        || name == QLatin1String("goodybox_digest_read_daily")
-        || name == QLatin1String("goodybox_digest_write_monthly")
-        || name == QLatin1String("goodybox_digest_read_monthly"))
-        return "digest";
+    // activity/digest 五件 T-150 起归 CLI 域面（moduleOf 前缀派生），核心面
+    // 只剩截图两件
     if (name == QLatin1String("goodybox_capture_screenshot")
         || name == QLatin1String("goodybox_capture_ocr_image"))
         return "capture";
@@ -76,69 +71,13 @@ QJsonArray mcpToolDescriptors(const QString &moduleId)
                            {"inputSchema", schema}};
     };
 
-    QJsonObject activityProps;
-    activityProps.insert(QStringLiteral("date"),
-                         strProp(QStringLiteral("日期 YYYY-MM-DD，默认今天")));
-    activityProps.insert(QStringLiteral("since"),
-                         strProp(QStringLiteral("可选：只取该时刻之后的记录（YYYY-MM-DD HH:mm），"
-                                              "返回其中最近的 max_lines 条。写日报请传 since 只取增量")));
-    activityProps.insert(QStringLiteral("stream"),
-                         strProp(QStringLiteral("timeline/keys/textlog/ocrtext/clipboard/all，默认 all")));
-    activityProps.insert(QStringLiteral("max_lines"),
-                         intProp(QStringLiteral("每流最多行数，默认 60，上限 200")));
-
-    QJsonObject writeDailyProps;
-    writeDailyProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
-    writeDailyProps.insert(QStringLiteral("markdown"),
-                           strProp(QStringLiteral("日报正文（Markdown）")));
-
-    QJsonObject readDailyProps;
-    readDailyProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
-
-    QJsonObject writeMonthlyProps;
-    writeMonthlyProps.insert(QStringLiteral("year"), intProp(QStringLiteral("四位年份，默认当前年")));
-    writeMonthlyProps.insert(QStringLiteral("month"), intProp(QStringLiteral("1-12，默认当前月")));
-    writeMonthlyProps.insert(QStringLiteral("markdown"), strProp(QStringLiteral("月报正文（Markdown）")));
-
-    QJsonObject readMonthlyProps;
-    readMonthlyProps.insert(QStringLiteral("year"), intProp(QStringLiteral("四位年份，默认当前年")));
-    readMonthlyProps.insert(QStringLiteral("month"), intProp(QStringLiteral("1-12，默认当前月")));
-
     QJsonObject ocrImageProps;
     ocrImageProps.insert(QStringLiteral("image_path"),
                          strProp(QStringLiteral("本地图片绝对路径")));
 
     QJsonArray tools;
-    tools += tool(
-        QStringLiteral("goodybox_activity_daily"),
-        QStringLiteral("读取本机活动监控日志（只存本机）：timeline（窗口时间线，含活跃秒数/键入/"
-                       "点击）、keys（键入文本历史流）、textlog（文本镜像，拼音→汉字 replace 全程）、"
-                       "ocrtext（中文上屏识别）、clipboard（剪贴板记录）。"
-                       "回答「今天干了什么」或写日报时用本工具取数。"
-                       "stream 传 all 一次取全部（默认）。写日报请传 since 只取增量，"
-                       "不要重复读全天数据。"),
-        objectSchema(activityProps));
-    // T-120 拆分改名：write/read_daily|monthly_digest → goodybox_digest_*（摘要模块；
-    // 旧名经 mcpNormalizeToolName 别名兼容，CRON 提示词已同步换新名）
-    tools += tool(
-        QStringLiteral("goodybox_digest_write_daily"),
-        QStringLiteral("写入指定日期的「本日工作记录」（Markdown）。这是 GoodyBox "
-                       "桌面日历摘要链路的约定路径：写完后日历面板对应日期格会出现摘要链接。"
-                       "日报任务成文后必须经本工具落盘。"),
-        objectSchema(writeDailyProps));
-    tools += tool(
-        QStringLiteral("goodybox_digest_read_daily"),
-        QStringLiteral("读取指定日期的「本日工作记录」内容（月报汇总时逐日取数用）。"),
-        objectSchema(readDailyProps));
-    tools += tool(
-        QStringLiteral("goodybox_digest_write_monthly"),
-        QStringLiteral("写入指定月份的工作月报（Markdown，滚动更新当月）。"
-                       "月报链接展示在桌面日历左上角。"),
-        objectSchema(writeMonthlyProps));
-    tools += tool(
-        QStringLiteral("goodybox_digest_read_monthly"),
-        QStringLiteral("读取指定月份的工作月报内容。"),
-        objectSchema(readMonthlyProps));
+    // activity/digest 五件 T-150 起归 CLI 域面（domainToolRegistry 分发），此处
+    // 只留需 GUI 进程的截图两件——QCoreApplication 的 CLI 承载不了 QScreen
     tools += tool(
         QStringLiteral("goodybox_capture_screenshot"),
         QStringLiteral("截取当前屏幕（整虚拟桌面拼图），PNG 存临时目录并返回路径。"

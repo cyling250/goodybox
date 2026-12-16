@@ -44,6 +44,12 @@ int main(int argc, char *argv[])
 {
     // QCoreApplication：Paths::dataRoot() 走 QStandardPaths 需要实例在
     QCoreApplication app(argc, argv);
+    // 数据根同源（T-150，P-121 家族）：CLI 进程缺 org/app 名时 QStandardPaths
+    // 漂到 goodybox-cli/ 独立目录——digest_list/search 恒空、活动/日报读写落
+    // 错盘（T-147 只修了 dirty 通道，数据根未修）。与桌面 main.cpp 同名同源，
+    // Paths::dataRoot() 单一出口即恢复 %LOCALAPPDATA%/GoodyBox/GoodyBox
+    QCoreApplication::setOrganizationName(QStringLiteral("GoodyBox"));
+    QCoreApplication::setApplicationName(QStringLiteral("GoodyBox"));
 
     QStringList raw;
     for (int i = 1; i < argc; ++i)
@@ -73,6 +79,11 @@ int main(int argc, char *argv[])
 
     const QString dataRoot =
         dataRootOverride.isEmpty() ? Paths::dataRoot() : dataRootOverride;
+    // flag 全量生效（T-150）：activity/digest 存储定位走 Paths 单一出口
+    //（touchDirty 同口径），须注入 override 才能被 --data-root 重定向——
+    // 仅测试/排查用；缺省走上面 dataRoot 同一出口
+    if (!dataRootOverride.isEmpty())
+        Paths::setDataRootOverride(dataRootOverride);
 
     if (tool == QStringLiteral("tools")) {
         // 工具清单：全部域工具的 name/description/module/schema（模块过滤可

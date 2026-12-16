@@ -2957,6 +2957,71 @@ private slots:
         QVERIFY(!r.isError);
     }
 
+    // ---- T-150 回补功能面（runDomainTool 分发）：activity_daily 增量读 +
+    // digest 四件读写往返——存储根经 Paths override 重定向临时目录，不触真实数据
+    void mcp_domain_cli_face_dispatch_roundtrip()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        goodybox::Paths::setDataRootOverride(tmp.path());
+
+        // 活动夹具：monitor/<今天>/timeline.jsonl 两行（ts 一旧一新），since
+        // 窗口过滤后只应剩新行（activityRowTimeMs 的 ts 语义）
+        const QDate today = QDate::currentDate();
+        const QString dayDir = goodybox::Paths::monitorDir() + QStringLiteral("/")
+                               + today.toString(QStringLiteral("yyyy-MM-dd"));
+        QDir().mkpath(dayDir);
+        const qint64 oldMs = QDateTime(today, QTime(6, 0)).toMSecsSinceEpoch();
+        const qint64 newMs = QDateTime(today, QTime(8, 5)).toMSecsSinceEpoch();
+        {
+            QFile f(dayDir + QStringLiteral("/timeline.jsonl"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            f.write(QStringLiteral("{\"ts\":%1}\n{\"ts\":%2}\n").arg(oldMs).arg(newMs).toUtf8());
+        }
+        const QString since = today.toString(QStringLiteral("yyyy-MM-dd"))
+                              + QStringLiteral(" 08:00");
+        goodybox::McpToolResult r;
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_activity_daily"),
+                QJsonObject{{"since", since}}, &r));
+        QCOMPARE(r.isError, false);
+        const QJsonArray timeline = r.payload.value(QStringLiteral("streams"))
+                                        .toObject()
+                                        .value(QStringLiteral("timeline"))
+                                        .toObject()
+                                        .value(QStringLiteral("lines"))
+                                        .toArray();
+        QCOMPARE(timeline.size(), 1);
+
+        // digest 四件经分发读写往返：日报落 dsh/daily/<date>.md、月报落
+        // dsh/monthly/<yyyy-MM>.md（桌面日历摘要链路约定路径）
+        const QString date = today.toString(QStringLiteral("yyyy-MM-dd"));
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_digest_write_daily"),
+                QJsonObject{{"date", date},
+                            {"markdown", QStringLiteral("# 日报\nCLI 分发回补")}}, &r));
+        QCOMPARE(r.isError, false);
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_digest_read_daily"),
+                QJsonObject{{"date", date}}, &r));
+        QCOMPARE(r.isError, false);
+        QCOMPARE(r.payload.value("exists").toBool(), true);
+        QCOMPARE(r.payload.value("markdown").toString().contains(QStringLiteral("CLI 分发回补")), true);
+
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_digest_write_monthly"),
+                QJsonObject{{"year", today.year()}, {"month", today.month()},
+                            {"markdown", QStringLiteral("# 月报")}}, &r));
+        QCOMPARE(r.isError, false);
+        QVERIFY(goodybox::runDomainTool(QString(), QString(),
+                QStringLiteral("goodybox_digest_read_monthly"),
+                QJsonObject{{"year", today.year()}, {"month", today.month()}}, &r));
+        QCOMPARE(r.isError, false);
+        QCOMPARE(r.payload.value("markdown").toString().contains(QStringLiteral("月报")), true);
+
+        goodybox::Paths::setDataRootOverride(QString());
+    }
+
     // ---- T-120 域拆分（T-138 起九模块 stdio exe 退役，模块目录保留供
     // 内部工具设置页分组）：模块目录 / 分模块工具面 / 旧名别名 ----
     void mcp_module_split_catalog()
@@ -3000,6 +3065,24 @@ private slots:
             unionNames.unite(perModule);
         }
         QCOMPARE(unionNames, allNames);
+
+        // T-150 回补回归：5 件数据工具必须暴露在 CLI 域面（T-138 曾漏登记——
+        // 描述符滞留 MCP 死面、CLI 分发缺失，定时归纳任务全数「未知工具」
+        // 空转烧满回合上限报 LoopError；capture_screenshot/ocr_image 需 GUI
+        // 进程，合法滞留核心面，不在此列）
+        const QStringList cliFaceRequired = {
+            QStringLiteral("goodybox_activity_daily"),
+            QStringLiteral("goodybox_digest_write_daily"),
+            QStringLiteral("goodybox_digest_read_daily"),
+            QStringLiteral("goodybox_digest_write_monthly"),
+            QStringLiteral("goodybox_digest_read_monthly"),
+        };
+        QSet<QString> domainNames;
+        for (const QJsonValue &v : allDomain)
+            domainNames.insert(v.toObject().value(QStringLiteral("name")).toString());
+        for (const QString &n : cliFaceRequired)
+            QVERIFY2(domainNames.contains(n),
+                     qUtf8Printable(QStringLiteral("CLI 域面缺 %1").arg(n)));
 
         // 改名与别名（5 件）：新名在全集、旧名不在；mcpNormalizeToolName 一一归一
         const QStringList renamed = {

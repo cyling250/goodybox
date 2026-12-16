@@ -44,8 +44,8 @@ QJsonArray mcpToolDescriptors();
 // T-120 拆分：核心工具按模块过滤（id 空 = 全量）。模块归属见 coreToolModule
 QJsonArray mcpToolDescriptors(const QString &moduleId);
 // 核心工具的模块归属（T-120 拆分；非核心工具返回 nullptr）：
-//   activity_daily → activity；write/read_daily|monthly_digest → digest；
 //   capture_screenshot / capture_ocr_image → capture
+//   （activity/digest 五件 T-150 起归 CLI 域面，经 domainToolRegistry 前缀派生）
 const char *coreToolModule(const QString &name);
 
 // ---- 工具实现 ----

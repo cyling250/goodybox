@@ -221,7 +221,7 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         };
 
         QVector<DomainToolEntry> reg;
-        reg.reserve(24); // 18（T-082 域工具）+ 5（T-088 代办域）+ 1（T-093 全盘秒搜）
+        reg.reserve(29); // 24（T-138 CLI 面）+ 5（T-150 回补：activity_daily + digest 读写四件）
 
         // ---- 日历域 ----
         QJsonObject tasksGetProps;
@@ -754,6 +754,38 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 return true;
             }));
 
+        // activity_daily（T-150 回补）：runActivityDaily 实现一直在 McpTools，
+        // T-138 CLI 化时描述符滞留 MCP 死面、CLI 分发漏登记——CLI 面从此缺位，
+        // 三件套定时归纳全数「未知工具」空转烧满回合上限报 LoopError（P-134）。
+        // 存储定位走 Paths::monitorDir 单一出口（dataRoot 形参不参与存储定位，
+        // touchDirty 同口径）
+        QJsonObject actDailyProps;
+        actDailyProps.insert(QStringLiteral("date"),
+                             strProp(QStringLiteral("日期 YYYY-MM-DD，默认今天")));
+        actDailyProps.insert(
+            QStringLiteral("since"),
+            strProp(QStringLiteral("可选：只取该时刻之后的记录（YYYY-MM-DD HH:mm），"
+                                   "返回其中最近的 max_lines 条。写日报请传 since 只取增量")));
+        actDailyProps.insert(
+            QStringLiteral("stream"),
+            strProp(QStringLiteral("timeline/keys/textlog/ocrtext/clipboard/all，默认 all")));
+        actDailyProps.insert(QStringLiteral("max_lines"),
+                             intProp(QStringLiteral("每流最多行数，默认 60，上限 200")));
+        reg.append(makeTool(
+            QStringLiteral("goodybox_activity_daily"),
+            QStringLiteral("读取本机活动监控日志（只存本机）：timeline（窗口时间线，含活跃秒数/键入/"
+                           "点击）、keys（键入文本历史流）、textlog（文本镜像，拼音→汉字 replace 全程）、"
+                           "ocrtext（中文上屏识别）、clipboard（剪贴板记录）。"
+                           "回答「今天干了什么」或写日报时用本工具取数。"
+                           "stream 传 all 一次取全部（默认）。写日报请传 since 只取增量，"
+                           "不要重复读全天数据。"),
+            objectSchema(actDailyProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                Q_UNUSED(dataRoot);
+                *out = runActivityDaily(Paths::monitorDir(), args);
+                return true;
+            }));
+
         // ---- 收纳盒域 ----
         reg.append(makeTool(
             QStringLiteral("goodybox_box_catalog_get"),
@@ -1183,6 +1215,62 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 return true;
             }));
 
+        // digest 读写四件（T-150 回补，与 activity_daily 同因 P-134）：run* 实现
+        // 与旧名归一（McpModules::mcpNormalizeToolName）都在，仅 CLI 分发缺位。
+        // 存储定位走 Paths::digestDir 单一出口（= 桌面读侧 dataRoot()/dsh 同源）
+        QJsonObject writeDailyProps;
+        writeDailyProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        writeDailyProps.insert(QStringLiteral("markdown"),
+                               strProp(QStringLiteral("日报正文（Markdown）")));
+        reg.append(makeTool(
+            QStringLiteral("goodybox_digest_write_daily"),
+            QStringLiteral("写入指定日期的「本日工作记录」（Markdown）。这是 GoodyBox "
+                           "桌面日历摘要链路的约定路径：写完后日历面板对应日期格会出现摘要链接。"
+                           "日报任务成文后必须经本工具落盘。"),
+            objectSchema(writeDailyProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                Q_UNUSED(dataRoot);
+                *out = runWriteDailyDigest(Paths::digestDir(), args);
+                return true;
+            }));
+        QJsonObject readDailyProps;
+        readDailyProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
+        reg.append(makeTool(
+            QStringLiteral("goodybox_digest_read_daily"),
+            QStringLiteral("读取指定日期的「本日工作记录」内容（月报汇总时逐日取数用）。"),
+            objectSchema(readDailyProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                Q_UNUSED(dataRoot);
+                *out = runReadDailyDigest(Paths::digestDir(), args);
+                return true;
+            }));
+        QJsonObject writeMonthlyProps;
+        writeMonthlyProps.insert(QStringLiteral("year"), intProp(QStringLiteral("四位年份，默认当前年")));
+        writeMonthlyProps.insert(QStringLiteral("month"), intProp(QStringLiteral("1-12，默认当前月")));
+        writeMonthlyProps.insert(QStringLiteral("markdown"), strProp(QStringLiteral("月报正文（Markdown）")));
+        reg.append(makeTool(
+            QStringLiteral("goodybox_digest_write_monthly"),
+            QStringLiteral("写入指定月份的工作月报（Markdown，滚动更新当月）。"
+                           "月报链接展示在桌面日历左上角。"),
+            objectSchema(writeMonthlyProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                Q_UNUSED(dataRoot);
+                *out = runWriteMonthlyDigest(Paths::digestDir(), args);
+                return true;
+            }));
+        QJsonObject readMonthlyProps;
+        readMonthlyProps.insert(QStringLiteral("year"), intProp(QStringLiteral("四位年份，默认当前年")));
+        readMonthlyProps.insert(QStringLiteral("month"), intProp(QStringLiteral("1-12，默认当前月")));
+        reg.append(makeTool(
+            QStringLiteral("goodybox_digest_read_monthly"),
+            QStringLiteral("读取指定月份的工作月报内容。"),
+            objectSchema(readMonthlyProps),
+            [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
+                Q_UNUSED(dataRoot);
+                *out = runReadMonthlyDigest(Paths::digestDir(), args);
+                return true;
+            }));
+
         // T-120 拆分：模块归属按名前缀整表派生（新增工具只管按既有前缀纪律
         // 命名，归属自动正确；跨域新前缀须在 moduleOf 补一行）
         const auto moduleOf = [](const QString &n) -> const char * {
@@ -1190,8 +1278,8 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 return "calendar";
             if (n.startsWith(QLatin1String("goodybox_todo_")))
                 return "todo";
-            if (n.startsWith(QLatin1String("goodybox_activity_settings")))
-                return "activity";
+            if (n.startsWith(QLatin1String("goodybox_activity_")))
+                return "activity"; // settings_get/set + activity_daily（T-150 回补）
             if (n.startsWith(QLatin1String("goodybox_box_")))
                 return "box";
             if (n.startsWith(QLatin1String("goodybox_translate")))
