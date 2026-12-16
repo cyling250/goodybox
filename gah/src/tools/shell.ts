@@ -71,11 +71,21 @@ export function createShellTool(rootDir: string): Tool {
 
     const isWin = process.platform === "win32";
     const shellOverride = process.env.GAH_SHELL;
+    // Windows：cmd /d /s /c "<command>" + windowsVerbatimArguments（P-135）。
+    // 不能直接 spawn(cmd, ["/c", command])：libuv 会把含空格的 command 参数
+    // 整体再包一层引号、并把内部引号转义成 \"——cmd 不认 \"，把
+    // \"F:/.../goodybox-cli.exe\" 当命令名报「不是内部或外部命令」（定时三件套
+    // 与所有以引号路径开头的命令全数失败）。/s 令 cmd 只剥最外层引号，内部
+    // 引号原样执行（AI 按提示词写的 \" JSON 转义照常生效）
     const command = shellOverride
-      ? { file: shellOverride, args: ["-c", args.command] }
+      ? { file: shellOverride, args: ["-c", args.command], verbatim: false }
       : isWin
-        ? { file: process.env.ComSpec ?? "cmd.exe", args: ["/c", args.command] }
-        : { file: "/bin/sh", args: ["-c", args.command] };
+        ? {
+            file: process.env.ComSpec ?? "cmd.exe",
+            args: ["/d", "/s", "/c", `"${args.command}"`],
+            verbatim: true,
+          }
+        : { file: "/bin/sh", args: ["-c", args.command], verbatim: false };
 
     return new Promise<string>((resolve) => {
       const child = spawn(command.file, command.args, {
@@ -84,6 +94,7 @@ export function createShellTool(rootDir: string): Tool {
         // stdin 的命令会干等到超时——ignore（Windows 下空设备）立即 EOF
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        windowsVerbatimArguments: command.verbatim,
       });
       const chunks: Buffer[] = [];
       let size = 0;

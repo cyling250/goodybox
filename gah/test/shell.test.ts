@@ -186,6 +186,22 @@ describe("shell 工具", () => {
     expect(await tool.execute("not json")).toContain("不是合法 JSON");
     expect(await tool.execute(JSON.stringify({ command: "   " }))).toContain("缺少");
   });
+
+  // P-135 回归：命令以带引号路径开头（路径含空格）时必须能执行——此前
+  // spawn(cmd, ["/c", command]) 被 libuv 把内部引号转成 \"，cmd 报「不是
+  // 内部或外部命令」（定时三件套全数失败的真实根因）
+  it.skipIf(!isWin)("win32 引号路径开头 + 引号参数（含空格路径）可执行", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "gah shell "));
+    const bat = path.join(root, "echo arg.cmd");
+    await writeFile(bat, "@echo off\r\necho CHILD-GOT:%1\r\n", "utf8");
+    const tool = createShellTool(root);
+    const out = await tool.execute(
+      JSON.stringify({ command: `"${bat}" "arg with space"` }),
+    );
+    expect(out).toContain("退出码 0");
+    expect(out).toContain("CHILD-GOT:");
+    expect(out).toContain("arg with space");
+  });
 });
 
 // ---- R5-T04（运行 #5 批 D）追加：spawn error 防御分支——shell 解释器路径
