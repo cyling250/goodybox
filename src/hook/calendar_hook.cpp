@@ -86,6 +86,9 @@ static HDC g_bgDC = NULL;      // 双缓冲：壁纸+日历先合成在这里，
 static HBITMAP g_bgBmp = NULL;
 static HGDIOBJ g_bgOld = NULL;
 static int g_bgW = 0, g_bgH = 0;
+// 记录上一次 UPDATE 失效过的槽矩形（文件作用域：CleanupExplorer 时清零，防跨会话残留）
+static RECT g_prevSlots[GOODYBOX_DESKTOP_SHM_SLOTS] = {};
+static BOOL g_prevSlotsValid[GOODYBOX_DESKTOP_SHM_SLOTS] = {};
 
 static LRESULT CALLBACK MsgWndProc(HWND, UINT, WPARAM, LPARAM);
 static LRESULT CALLBACK DefViewProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
@@ -253,11 +256,13 @@ static bool EnsureDib(HDC dc)
     if (g_memDC[0] && g_bmpW == w && g_bmpH == h) return true;
     ReleaseDib();
     BITMAPINFO bi = MakeArgbTopDownInfo(w, h);
-    const SIZE_T frameSize = SIZE_T(w) * h * 4;
+    const uint64_t frameSize = uint64_t(w) * uint64_t(h) * 4ULL;
+    const uint64_t maxOffset = uint64_t(GOODYBOX_DESKTOP_SHM_OFFSET) + frameSize;
+    if (maxOffset > 0xFFFFFFFFULL) return false; // 防 CreateDIBSection DWORD 偏移截断
     for (int i = 0; i < 2; ++i) {
         void* bits = NULL;
         HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, g_map,
-                                       GOODYBOX_DESKTOP_SHM_OFFSET + frameSize * SIZE_T(i));
+                                       DWORD(GOODYBOX_DESKTOP_SHM_OFFSET + frameSize * uint64_t(i)));
         if (!dib) { Log(L"CreateDIBSection[%d] failed %lu", i, GetLastError()); ReleaseDib(); return false; }
         HDC mem = CreateCompatibleDC(dc);
         if (!mem) { DeleteObject(dib); ReleaseDib(); return false; }
@@ -526,6 +531,8 @@ static void CleanupExplorer()
     if (g_hostProc) { CloseHandle(g_hostProc); g_hostProc = NULL; } // T-081
     g_hostWndSeen = NULL;
     g_inited = false;
+    ZeroMemory(g_prevSlots, sizeof(g_prevSlots));
+    ZeroMemory(g_prevSlotsValid, sizeof(g_prevSlotsValid));
     if (def && IsWindow(def)) {
         InvalidateRect(def, NULL, TRUE);
         UpdateWindow(def);
@@ -621,8 +628,6 @@ static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             // 像素已清空，但若只失效新矩形，explorer 不重绘旧位置——屏幕上
             // 残留上一次混合的旧画面（花屏残影）。故每槽记上次失效矩形，
             // 本次失效 = 当前 ∪ 上次（变了才多失效一次），残影无处可留
-            static RECT s_prev[GOODYBOX_DESKTOP_SHM_SLOTS] = {};
-            static BOOL s_prevValid[GOODYBOX_DESKTOP_SHM_SLOTS] = {};
             RECT rc[GOODYBOX_DESKTOP_SHM_SLOTS * 2];
             int nRect = 0;
             if (g_hdr && g_hdr->ready) {
@@ -632,9 +637,9 @@ static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     const BOOL curValid = (r > l && b > t) ? TRUE : FALSE;
                     const RECT cur = { l, t, r, b };
                     const BOOL prevChanged =
-                        s_prevValid[s] != curValid
-                        || !s_prevValid[s]
-                        || memcmp(&s_prev[s], &cur, sizeof(RECT)) != 0;
+                        g_prevSlotsValid[s] != curValid
+                        || !g_prevSlotsValid[s]
+                        || memcmp(&g_prevSlots[s], &cur, sizeof(RECT)) != 0;
                     if (curValid) {
                         rc[nRect].left = l - 24;
                         rc[nRect].top = t - 24;
@@ -642,16 +647,16 @@ static LRESULT CALLBACK MsgWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         rc[nRect].bottom = b + 24;
                         ++nRect;
                     }
-                    if (s_prevValid[s] && (!curValid || prevChanged)) {
+                    if (g_prevSlotsValid[s] && (!curValid || prevChanged)) {
                         // 旧位置已不在位图上（移动/缩放/隐藏）——一并失效清残影
-                        rc[nRect].left = s_prev[s].left - 24;
-                        rc[nRect].top = s_prev[s].top - 24;
-                        rc[nRect].right = s_prev[s].right + 24;
-                        rc[nRect].bottom = s_prev[s].bottom + 24;
+                        rc[nRect].left = g_prevSlots[s].left - 24;
+                        rc[nRect].top = g_prevSlots[s].top - 24;
+                        rc[nRect].right = g_prevSlots[s].right + 24;
+                        rc[nRect].bottom = g_prevSlots[s].bottom + 24;
                         ++nRect;
                     }
-                    s_prev[s] = cur;
-                    s_prevValid[s] = curValid;
+                    g_prevSlots[s] = cur;
+                    g_prevSlotsValid[s] = curValid;
                 }
             }
             // 一条矩形都没算出（全部空槽/未就绪）→ NULL 全失效兜底，保证首帧必定上屏

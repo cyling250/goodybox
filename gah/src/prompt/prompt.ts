@@ -7,6 +7,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { SkillSummary } from "../skills/loader.ts";
+import { buildWorkspaceL0PromptSection } from "../memory/workspace.ts";
 
 const AGENTS_CAP_BYTES = 32 * 1024;
 const MEMORY_LINES = 200; // 官方预算：MEMORY.md 前 200 行自动注入（always-on 计划 §3.4）
@@ -91,6 +92,16 @@ export async function buildSystemPrompt(ctx: PromptContext): Promise<string> {
     parts.push(`# 记忆索引（MEMORY.md 前 ${MEMORY_LINES} 行，每轮刷新注入）\n\n${lines}`);
   } catch {
     // 无记忆文件 = 冷启动
+  }
+
+  // L0 渐进式个人工作区导览（仅真实文件系统路径触发，单测 mock readFile 零干扰）
+  if (!ctx.readFile) {
+    try {
+      const wsL0 = buildWorkspaceL0PromptSection(ctx.home);
+      if (wsL0) parts.push(wsL0);
+    } catch {
+      // 工作区导览失败不影响正常对话
+    }
   }
 
   return parts.join("\n\n");

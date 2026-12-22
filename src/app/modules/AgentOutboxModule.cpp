@@ -10,6 +10,7 @@
 
 #include "../AppServices.h"
 #include "core/agentharness/AgentHarness.h"
+#include "core/alwayson/AlwaysOnPolicy.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
 
@@ -90,6 +91,12 @@ void AgentOutboxModule::processOutbox()
     cfg.dailyLimit = Settings::instance().agentDailyNotifyLimit();
     const int hour = QTime::currentTime().hour();
 
+    // 全屏专注免打扰（Always-On）：开会/全屏看剧/游戏/勿扰模式下暂缓弹出，
+    // 文件仍保留在 outbox/，等退出全屏后由 60s 重查自动补发，绝不丢消息
+    const auto aoFlags = alwayson::loadAlwaysOnFlags(Paths::gahHome());
+    if (aoFlags.focusDnd && alwayson::isSystemBusyForFocusDnd())
+        return;
+
     const QString outboxDir = Paths::gahHome() + QStringLiteral("/outbox");
     const QString sentDir = outboxDir + QStringLiteral("/sent");
     const QStringList files = QDir(outboxDir)
@@ -106,8 +113,16 @@ void AgentOutboxModule::processOutbox()
         f.close();
         // 一事一文件：文件名=标题（agent 侧约定），正文截断进气泡
         const QString title = name;
-        m_services->notify(QStringLiteral("GAH 管家 · %1").arg(title),
-                           body.left(kNotifyBodyCap));
+        const QString snippet = body.left(kNotifyBodyCap);
+        m_services->notify(QStringLiteral("GAH 管家 · %1").arg(title), snippet);
+        // 锁屏离桌通知加密转发至手机（Always-On + E2EE Relay）
+        if (aoFlags.lockNotifyForward
+            && m_services->isScreenLocked && m_services->isScreenLocked()
+            && m_services->relayPushDesktopNotice) {
+            m_services->relayPushDesktopNotice(
+                QStringLiteral("电脑管家汇报 · %1").arg(title),
+                body.left(2000));
+        }
         // 「确认送达才算发出」：托盘气泡已发即移 sent/ 台账
         const QString stamped =
             QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-")) + name;

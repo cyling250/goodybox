@@ -40,6 +40,7 @@ export function createProviderAdmin(deps: ProviderAdminDeps): {
     apiKey: provider.getConfig().apiKey,
     apiKeyEnv: config.provider.apiKeyEnv,
     model: provider.getConfig().model,
+    backgroundModel: config.provider.backgroundModel ?? "",
     thinking: provider.getThinking(),
     contextTokens: config.provider.contextTokens,
     presets: Object.values(PROVIDER_PRESETS).map((p) => ({
@@ -62,6 +63,10 @@ export function createProviderAdmin(deps: ProviderAdminDeps): {
     const thinking = typeof patch.thinking === "string" && ["off", "low", "medium", "high"].includes(patch.thinking)
       ? (patch.thinking as "off" | "low" | "medium" | "high")
       : provider.getThinking();
+    const backgroundModel =
+      typeof patch.backgroundModel === "string"
+        ? patch.backgroundModel.trim()
+        : (config.provider.backgroundModel ?? "");
     const apiKeyEnv = id === "custom" ? config.provider.apiKeyEnv : PROVIDER_PRESETS[id].apiKeyEnv;
     // 热应用（进程内重建，下一轮生效，免侧车重启）
     provider.updateConfig({ baseURL, apiKey: patch.apiKey, model, presetId: id });
@@ -69,6 +74,7 @@ export function createProviderAdmin(deps: ProviderAdminDeps): {
     config.provider.id = id;
     config.provider.baseURL = baseURL;
     config.provider.model = model;
+    config.provider.backgroundModel = backgroundModel || undefined;
     config.provider.apiKey = patch.apiKey;
     config.provider.apiKeyEnv = apiKeyEnv;
     config.provider.contextTokens = contextTokens;
@@ -86,10 +92,14 @@ export function createProviderAdmin(deps: ProviderAdminDeps): {
     const apiKey = typeof patch.apiKey === "string" ? patch.apiKey : cur.apiKey;
     const model = typeof patch.model === "string" && patch.model.trim() ? patch.model.trim() : cur.model;
     const id = typeof patch.id === "string" && (PROVIDER_PRESETS[patch.id] || patch.id === "custom") ? patch.id : cur.presetId || config.provider.id;
+    const thinking =
+      typeof patch.thinking === "string" && ["off", "low", "medium", "high"].includes(patch.thinking)
+        ? (patch.thinking as "off" | "low" | "medium" | "high")
+        : provider.getThinking();
     if (!/^https?:\/\/.+/.test(baseURL)) return { ok: false, error: "Base URL 非法" };
     if (!apiKey.trim()) return { ok: false, error: "API Key 为空" };
     if (!model) return { ok: false, error: "模型名为空" };
-    const tester = new OpenAiCompatProvider({ baseURL, apiKey, model, presetId: id, maxRetries: 0 });
+    const tester = new OpenAiCompatProvider({ baseURL, apiKey, model, presetId: id, thinking, maxRetries: 0 });
     try {
       const out = await tester.turn(
         [{ role: "user", content: "连接测试：只回复两个字「正常」" }],

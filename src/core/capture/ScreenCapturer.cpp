@@ -44,7 +44,10 @@ bool ScreenCapturer::captureVirtualDesktop(QImage *out, QRect *physDesktopOut)
         const HGDIOBJ old = SelectObject(memDc, bmp);
         if (BitBlt(memDc, 0, 0, phys.width(), phys.height(), screenDc,
                    phys.left(), phys.top(), SRCCOPY | CAPTUREBLT)) {
-            QImage img(phys.width(), phys.height(), QImage::Format_ARGB32);
+            // GDI BitBlt 写入 32bpp BI_RGB DIB 时高字节（alpha）未定义/常为 0x00；
+            // 用 Format_RGB32 保持同款 32bpp BGRA 内存布局同时强制视为不透明（0xFF），
+            // 避免保存 PNG 或叠加绘制时出现透明黑洞
+            QImage img(phys.width(), phys.height(), QImage::Format_RGB32);
             memcpy(img.bits(), bits,
                    size_t(phys.width()) * size_t(phys.height()) * 4);
             *out = img;
@@ -120,6 +123,8 @@ QPoint ScreenCapturer::toPhysical(const QPoint &logicalGlobal)
     }
     if (!s)
         s = QGuiApplication::primaryScreen();
+    if (!s)
+        return logicalGlobal; // 无活跃显示器瞬间（如 RDP 断连/换屏切换）防空指针崩溃
     const qreal dpr = s->devicePixelRatio();
     const QRect lg = s->geometry();
     // 与 screenPhysicalRect 一致：屏幕物理原点 + 屏幕内逻辑偏移×dpr

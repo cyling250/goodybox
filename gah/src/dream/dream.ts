@@ -153,9 +153,17 @@ export function listSnapshots(home: string): string[] {
 export function snapshotMemory(home: string, nowMs: number): string | null {
   const memoryDir = path.join(home, "memory");
   if (!existsSync(memoryDir)) return null;
-  const stamp = snapshotStamp(nowMs);
-  const dest = path.join(home, "dream", "snapshots", stamp);
-  mkdirSync(path.dirname(dest), { recursive: true });
+  const baseStamp = snapshotStamp(nowMs);
+  const root = path.join(home, "dream", "snapshots");
+  mkdirSync(root, { recursive: true });
+  let stamp = baseStamp;
+  let seq = 2;
+  // 同秒连拍防覆盖：既有快照不可变，冲突时顺延编号保留完整历史
+  while (existsSync(path.join(root, stamp))) {
+    stamp = `${baseStamp}-${String(seq).padStart(2, "0")}`;
+    seq++;
+  }
+  const dest = path.join(root, stamp);
   cpSync(memoryDir, dest, { recursive: true });
   const all = listSnapshots(home);
   for (const old of all.slice(0, Math.max(0, all.length - DREAM_SNAPSHOT_KEEP))) {

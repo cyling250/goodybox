@@ -79,9 +79,10 @@ void PinModule::pinFromClipboard()
 
     // 多张贴图并存：每次 F3 创建新实例，互不影响；关闭时（WA_DeleteOnClose）自动销毁
     auto *pin = new PinWindow();
-    // 右键「识别文字 / 翻译」：context = pin，窗口销毁自动断连
+    // 右键「识别文字 / 翻译 / 交给管家」：context = pin，窗口销毁自动断连
     connect(pin, &PinWindow::ocrRequested, this, &PinModule::onPinOcrRequested);
     connect(pin, &PinWindow::translateRequested, this, &PinModule::onPinTranslateRequested);
+    connect(pin, &PinWindow::butlerRequested, this, &PinModule::onPinButlerRequested);
     pin->pin(img, pos, sourceDpr);
 }
 
@@ -90,14 +91,21 @@ void PinModule::pinFromClipboard()
 // 贴图右键「识别文字」入口：纯 OCR
 void PinModule::onPinOcrRequested(const QPixmap &img)
 {
-    m_ocrThenTranslate = false;
+    m_ocrAction = OcrAction::CopyOnly;
     startPinOcr(img);
 }
 
-// 「翻译」入口：OCR 后按记忆目标语言续翻（m_ocrThenTranslate 链路开关）
+// 「翻译」入口：OCR 后按记忆目标语言续翻
 void PinModule::onPinTranslateRequested(const QPixmap &img)
 {
-    m_ocrThenTranslate = true;
+    m_ocrAction = OcrAction::Translate;
+    startPinOcr(img);
+}
+
+// 「交给管家」入口：离线 OCR 抽字后直投 GAH（识别时间自动建待办，或归档为笔记进 00_Inbox）
+void PinModule::onPinButlerRequested(const QPixmap &img)
+{
+    m_ocrAction = OcrAction::SendToButler;
     startPinOcr(img);
 }
 
@@ -141,12 +149,30 @@ void PinModule::onPinOcrFinished(bool ok, const QVector<OcrBox> &boxes, const QS
         return;
     }
 
-    // 仅识别：文本进剪贴板；翻译：以记忆目标语言续翻，译文进剪贴板
-    if (!m_ocrThenTranslate) {
+    // 仅识别：文本进剪贴板；交给管家：直投 GAH 建待办/存笔记；翻译：续翻进剪贴板
+    if (m_ocrAction == OcrAction::CopyOnly) {
         QGuiApplication::clipboard()->setText(text);
         OwnWriteGuard::noteSelfWrite(); // T-047-CLIP：自写排除
         if (m_services->notify)
             m_services->notify(QStringLiteral("贴图 OCR"), QStringLiteral("文字已复制到剪贴板"));
+        return;
+    }
+    if (m_ocrAction == OcrAction::SendToButler) {
+        if (m_services && m_services->submitAgentEvent) {
+            const QString prompt =
+                QStringLiteral("我刚截了一张图，离线 OCR 提取的文字如下：\n\n```\n%1\n```\n\n"
+                               "请帮我智能处理：\n"
+                               "1. 如果内容包含会议、日程、截止时间或待办事项，直接用 goodybox-cli todo_add 帮我写入桌面日历待办（标题≤10字，细节写进 desc）；\n"
+                               "2. 同时把这段截图文字整理成清晰笔记存进 workspace/00_Inbox/ 方便日后全盘搜索；\n"
+                               "3. 用 2~3 句话把处理结果写入 outbox/ 弹窗告诉我。")
+                    .arg(text.left(4000));
+            m_services->submitAgentEvent(QStringLiteral("manual"), prompt);
+            if (m_services->notify)
+                m_services->notify(QStringLiteral("已交给 GAH 管家"),
+                                   QStringLiteral("已识别 %1 字，正在后台建待办并归档笔记…").arg(text.size()));
+        } else if (m_services && m_services->notify) {
+            m_services->notify(QStringLiteral("交给管家失败"), QStringLiteral("GAH 管家未就绪"));
+        }
         return;
     }
     // Translator 单请求在途（busy 即早退、无回包）：忙时直接发起会被静默丢弃，

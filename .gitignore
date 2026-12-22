@@ -32,3 +32,11 @@ temp_scripts/
 *.suo
 *.VC.db
 .zcode/
+
+# ===== 本地私有证书与凭据（不入库） =====
+src/resources/certs/*.crt
+src/resources/certs/*.pem
+*.key
+*.p12
+.env
+.env.*

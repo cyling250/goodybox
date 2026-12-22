@@ -32,6 +32,7 @@ struct SyncItem
     bool done = false;
     QString time;           // 空 = 全天
     int remindMinutes = -1; // -1 跟随默认 / 0 不提醒 / 1..720
+    QString cipher;         // E2EE v1 密文信封（"gb1:<base64>"；非空时服务端盲存）
     bool deleted = false;   // 删除墓碑
     qint64 updatedAt = 0;   // 毫秒 epoch（LWW 依据）
 

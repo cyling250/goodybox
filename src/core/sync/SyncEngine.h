@@ -85,4 +85,36 @@ inline int nextReconcileBackoffMs(int tries)
     return 5 * 60'000; // ≥3 次失败封顶 5 分钟
 }
 
+// ---- 长轮询失败退避（唤醒通道：5s→10s→20s→40s→60s 封顶）----
+// tries = 本次失败前已连续失败次数（0 = 首次失败）；仅在成功回包或重新启用时归零。
+inline int nextLongPollBackoffMs(int tries)
+{
+    if (tries <= 0)
+        return 5'000;
+    if (tries == 1)
+        return 10'000;
+    if (tries == 2)
+        return 20'000;
+    if (tries == 3)
+        return 40'000;
+    return 60'000; // ≥4 次失败封顶 60 秒
+}
+
+// ---- 推送后游标安全推进判定 ----
+// 仅当本批全量 applied=true 且服务端返回游标恰好等于 cursorBefore + batchSize 时，
+// 才能确定 (cursorBefore, serverCursor] 区间内没有其他设备的并发写入，安全快进游标
+// 以消除回声拉取；否则禁止推进游标（应触发补拉收敛并发变更或冲突条目）。
+inline bool canAdvanceCursorAfterPush(qint64 cursorBefore, int batchSize,
+                                      const QVector<bool> &applied,
+                                      qint64 serverCursor)
+{
+    if (batchSize <= 0 || applied.size() != batchSize)
+        return false;
+    for (bool ok : applied) {
+        if (!ok)
+            return false;
+    }
+    return serverCursor == cursorBefore + batchSize;
+}
+
 } // namespace goodybox

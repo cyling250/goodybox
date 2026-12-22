@@ -26,6 +26,41 @@ import { McpHub, type McpServerSpec } from "./mcp/client.ts";
 import { ObsLog, scheduleKind } from "./obs/obs.ts";
 import { ensureAgentsSeed } from "./prompt/agents-seed.ts";
 import { ensureMemorySeed, memoryLineCount } from "./memory/seed.ts";
+import {
+  archiveMemoryNote,
+  clipToWorkspace,
+  ensurePersonalWorkspace,
+  importDroppedFileToWorkspace,
+  inspectPersonalBacklog,
+  listMemorySnapshots,
+  listWorkspaceFiles,
+  moveWorkspaceNote,
+  pinMemoryRule,
+  readMemoryNote,
+  readWorkspaceNote,
+  rollbackMemorySnapshot,
+  saveMemoryNote,
+  saveWorkspaceNote,
+  searchPersonalKnowledge,
+} from "./memory/workspace.ts";
+import {
+  ensureAlwaysOnConfig,
+  handleAlwaysOnEvent,
+  readAlwaysOnConfig,
+  readAlwaysOnState,
+  updateAlwaysOnConfig,
+  type AlwaysOnConfig,
+  type AlwaysOnEventType,
+} from "./alwayson/alwayson.ts";
+import { HookRegistry } from "./hooks/hooks.ts";
+import {
+  detectWhisperEngine,
+  listMeetingRecordings,
+  readRecorderState,
+  sendRecorderCommand,
+  transcribeMeetingWavOffline,
+  triggerMeetingSummary,
+} from "./meeting/meeting.ts";
 import { writeOutboxFailure, writeOutboxNotice, writeOutboxReply } from "./outbox/reply.ts";
 import { QuestionStore } from "./questions/questions.ts";
 import { createAskUserTool, createScheduleWakeTool } from "./tools/agent.ts";
@@ -98,6 +133,8 @@ async function main(): Promise<void> {
   const memorySeeded = ensureMemorySeed(home);
   if (memorySeeded)
     console.log("gah memory: 已播种 memory/MEMORY.md 种子（已有记忆永不触碰）");
+  ensurePersonalWorkspace(home);
+  ensureAlwaysOnConfig(home);
   if (ensureAgentsSeed(home))
     console.log("gah agents: 已预置 AGENTS.md（六域清单/双禁令/记忆纪律，用户改写为准）");
 
@@ -203,6 +240,8 @@ async function main(): Promise<void> {
   // GAH_HOME/web-state.json，重启保持；提示词装配与模型工具面读取时过滤
   const webStatePath = path.join(home, "web-state.json");
   const webState = createWebStateStore(webStatePath);
+  const hooks = new HookRegistry(home);
+  await hooks.reload();
 
   const loop = new AgentLoop(provider, tools, {
     maxTurns: config.maxTurns,
@@ -211,6 +250,7 @@ async function main(): Promise<void> {
     // MCP 页逐项开关（T-115）：禁用工具不进模型工具面，模型点名调用以
     // 文本回告（可自纠改道）；每次 run 现读状态文件——开关即刻生效
     toolEnabled: (name) => !webState.read().disabledTools.includes(name),
+    beforeTool: (ctx) => hooks.runBeforeTool(ctx),
     onEvent: (e) => {
       feed.publish(e.type, e.runId, e.data);
       captureRunEvent(e.runId, e.tsMs, e.type, e.data); // 收件条目工作流（/run-events）
@@ -479,7 +519,8 @@ async function main(): Promise<void> {
       // 提示词每轮装配；权威时钟随任务正文走（批 1-3：system 字节级稳定，
       // 时钟挪 user 尾部——P-108 权威时钟保留、前缀缓存不再整段作废）
       const systemPrompt = await buildSystemPrompt({ home, skills: contextAdmin.enabledSkills() });
-      const outcome = await loop.run(base, withClock(item.text, new Date()), item.id, undefined, systemPrompt);
+      const bgModel = stateless ? config.provider.backgroundModel?.trim() || undefined : undefined;
+      const outcome = await loop.run(base, withClock(item.text, new Date()), item.id, undefined, systemPrompt, bgModel);
       for (const m of outcome.newMessages) await log.appendMessage(m);
       await log.appendMeta({
         event: "run-finished",
@@ -689,6 +730,13 @@ async function main(): Promise<void> {
           completionTokens: outcome.usage.completionTokens,
           tsMs: Date.now(),
         };
+        void hooks.runAfterRun({
+          runId,
+          source: "chat",
+          userText: text,
+          reply: outcome.reply,
+          turns: outcome.turns,
+        });
         return { reply: outcome.reply, runId };
       } catch (err) {
         // 失败收口（对称 wake 链字段口径）：runs 行落 failed ＋ chat.jsonl 落
@@ -739,6 +787,94 @@ async function main(): Promise<void> {
       contextList: () => contextAdmin.contextList(),
       contextDelete: (kind, key) => contextAdmin.contextDelete(kind, key),
       contextInject: (text) => contextAdmin.contextInject(text),
+      memoryRead: (name) => readMemoryNote(home, name),
+      memorySave: (name, content) => saveMemoryNote(home, name, content),
+      memoryPin: (rule) => pinMemoryRule(home, rule),
+      memoryArchive: (name) => archiveMemoryNote(home, name),
+      memorySnapshots: () => ({ snapshots: listMemorySnapshots(home) }),
+      memoryRollback: (stamp) => rollbackMemorySnapshot(home, stamp),
+      workspaceList: () => listWorkspaceFiles(home),
+      workspaceRead: (folder, name) => readWorkspaceNote(home, folder, name),
+      workspaceSave: (folder, name, content) => saveWorkspaceNote(home, folder, name, content),
+      workspaceMove: (fromFolder, name, toFolder) => moveWorkspaceNote(home, fromFolder, name, toFolder),
+      knowledgeSearch: (q) => ({ hits: searchPersonalKnowledge(home, q) }),
+      alwaysOnGet: () => {
+        const ws = listWorkspaceFiles(home);
+        const inboxFolder = ws.folders.find((f) => f.id === "00_Inbox");
+        return {
+          config: readAlwaysOnConfig(home),
+          state: readAlwaysOnState(home),
+          stats: {
+            inboxCount: inboxFolder?.count ?? 0,
+            totalNotes: ws.files.length,
+            snapshotCount: listMemorySnapshots(home).length,
+          },
+        };
+      },
+      alwaysOnSet: (patch) => ({
+        ok: true,
+        config: updateAlwaysOnConfig(home, patch as Partial<AlwaysOnConfig>),
+      }),
+      alwaysOnEvent: async (ev) => {
+        const res = await handleAlwaysOnEvent(
+          home,
+          {
+            type: ev.type as AlwaysOnEventType,
+            title: typeof ev.title === "string" ? ev.title : undefined,
+            detail: typeof ev.detail === "string" ? ev.detail : undefined,
+            force: ev.force === true,
+          },
+          {
+            enqueueWake: async (source, text, dedupKey) => {
+              const out = await inbox.enqueue(source, text, undefined, dedupKey);
+              void drainQueue();
+              return out;
+            },
+            dreamRun: () => {
+              if (dreamBusy) return { ok: false, error: "整理任务正在进行中" };
+              dreamStart("manual");
+              return { ok: true };
+            },
+            backlogChars: () => dreamBacklogChars(home, readDreamState(home).cursorTsMs),
+            inspectBacklog: () => inspectPersonalBacklog(home),
+          },
+        );
+        return res;
+      },
+      chatHistory: () => ({ messages: chatSession.chatHistoryForUi() }),
+      chatBranches: () => chatSession.listBranches(),
+      chatBranch: (keepUserTurns, label) => chatSession.branchAtUserTurn(keepUserTurns, label),
+      chatCheckout: (branchId) => chatSession.checkoutBranch(branchId),
+      hooksList: async () => {
+        await hooks.reload();
+        return { dir: path.join(home, "hooks"), hooks: hooks.list(), presets: hooks.listPresets() };
+      },
+      hookPresetToggle: async (presetId, enabled) => {
+        const res = await hooks.togglePreset(presetId, enabled);
+        return { ...res, presets: hooks.listPresets(), hooks: hooks.list() };
+      },
+      customRunNow: async (id) => {
+        const task = userTasks.get(id);
+        if (!task) return { ok: false, error: "任务不存在" };
+        const enq = await inbox.enqueue("schedule", task.prompt);
+        void drainQueue();
+        return { ok: true, id: enq.id, name: task.name };
+      },
+      workspaceClip: (input) => clipToWorkspace(home, input),
+      workspaceImport: (input) => importDroppedFileToWorkspace(home, input),
+      meetingStatus: () => ({
+        recorder: readRecorderState(home),
+        whisper: detectWhisperEngine(home),
+        recordings: listMeetingRecordings(home),
+      }),
+      meetingRecord: (action) => sendRecorderCommand(home, action),
+      meetingTranscribe: (fileName) => transcribeMeetingWavOffline(home, fileName),
+      meetingSummarize: (title, transcript) =>
+        triggerMeetingSummary(title, transcript, async (source, text) => {
+          const enq = await inbox.enqueue(source, text);
+          void drainQueue();
+          return enq;
+        }),
       skillsList: () => contextAdmin.skillsList(),
       skillsRefresh: async () => contextAdmin.refreshSkills(),
       skillContent: (name) => contextAdmin.skillContent(name),

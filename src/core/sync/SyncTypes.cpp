@@ -18,6 +18,8 @@ QJsonObject SyncItem::toJson() const
     o.insert(QStringLiteral("done"), done);
     o.insert(QStringLiteral("time"), time);
     o.insert(QStringLiteral("remindMinutes"), remindMinutes);
+    if (!cipher.isEmpty())
+        o.insert(QStringLiteral("cipher"), cipher);
     o.insert(QStringLiteral("deleted"), deleted);
     o.insert(QStringLiteral("updated_at"), double(updatedAt));
     return o;
@@ -35,6 +37,7 @@ SyncItem SyncItem::fromJson(const QJsonObject &o)
     it.done = o.value(QStringLiteral("done")).toBool(false);
     it.time = o.value(QStringLiteral("time")).toString();
     it.remindMinutes = o.value(QStringLiteral("remindMinutes")).toInt(-1);
+    it.cipher = o.value(QStringLiteral("cipher")).toString();
     it.deleted = o.value(QStringLiteral("deleted")).toBool(false);
     it.updatedAt = qint64(o.value(QStringLiteral("updated_at")).toDouble(0));
     return it;

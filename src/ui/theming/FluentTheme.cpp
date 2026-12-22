@@ -196,11 +196,14 @@ FluentTokens fluentTheme(bool dark)
 
 QString fluentInputQss(const FluentTokens &t)
 {
-    // radiusControl=4、padding 5px 10px（≈控件高 32px，Win11 密度）
+    // Fluent 2 现代控件圆角（6px）与悬停边框反馈，保持高密度清晰度
     return QStringLiteral(
         "QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QComboBox {"
-        "  background: %1; border: 1px solid %2; border-radius: 4px;"
-        "  padding: 4px 10px; color: %3; selection-background-color: %4; }"
+        "  background: %1; border: 1px solid %2; border-radius: 6px;"
+        "  padding: 5px 10px; color: %3; selection-background-color: %4; }"
+        "QLineEdit:hover, QPlainTextEdit:hover, QTextEdit:hover,"
+        "QSpinBox:hover, QComboBox:hover {"
+        "  border-color: %10; }"
         "QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus,"
         "QSpinBox:focus, QComboBox:focus {"
         "  border-color: %4; background: %5; }"
@@ -212,10 +215,10 @@ QString fluentInputQss(const FluentTokens &t)
         "QSpinBox::up-button, QSpinBox::down-button { width: 0; height: 0; }"
         "QComboBox::drop-down { border: none; width: 24px; }"
         "QComboBox QAbstractItemView { background: %7; color: %3;"
-        "  border: 1px solid %8; border-radius: 4px;"
+        "  border: 1px solid %8; border-radius: 8px; padding: 3px;"
         "  selection-background-color: %9; }")
         .arg(t.ctrlBg, t.ctrlBorder, t.textPrimary, t.accent, t.bgSubtle,
-             t.textDisabled, t.bgCard, t.cardStroke, t.ctrlHover);
+             t.textDisabled, t.bgCard, t.cardStroke, t.ctrlHover, t.textTertiary);
 }
 
 QString fluentTextEditSheet(const QColor &text, const QColor &bg,
@@ -243,9 +246,9 @@ QString fluentTextEditSheet(const QColor &text, const QColor &bg,
 QString fluentButtonQss(const FluentTokens &t)
 {
     return QStringLiteral(
-        "QPushButton { background: %1; border: 1px solid %2; border-radius: 4px;"
-        "  padding: 5px 14px; color: %3; }"
-        "QPushButton:hover { background: %4; }"
+        "QPushButton { background: %1; border: 1px solid %2; border-radius: 6px;"
+        "  padding: 6px 15px; color: %3; }"
+        "QPushButton:hover { background: %4; border-color: %13; }"
         "QPushButton:pressed { background: %5; }"
         "QPushButton:disabled { color: %6; background: %7; border-color: %8; }"
         "QPushButton#accentBtn { background: %9; color: %10; border-color: %9;"
@@ -256,18 +259,18 @@ QString fluentButtonQss(const FluentTokens &t)
         "  color: %6; font-weight: 600; }")
         .arg(t.ctrlBg, t.ctrlBorder, t.textPrimary, t.ctrlHover, t.ctrlPressed,
              t.textDisabled, t.bgSubtle, t.cardStroke, t.accent, t.onAccent,
-             t.accentHover, t.accentPressed);
+             t.accentHover, t.accentPressed, t.textTertiary);
 }
 
 QString fluentScrollBarQss(const FluentTokens &t)
 {
     return QStringLiteral(
-        "QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }"
-        "QScrollBar::handle:vertical { background: %1; border-radius: 3px;"
+        "QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }"
+        "QScrollBar::handle:vertical { background: %1; border-radius: 4px;"
         "  min-height: 32px; }"
         "QScrollBar::handle:vertical:hover { background: %2; }"
-        "QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }"
-        "QScrollBar::handle:horizontal { background: %1; border-radius: 3px;"
+        "QScrollBar:horizontal { background: transparent; height: 8px; margin: 2px; }"
+        "QScrollBar::handle:horizontal { background: %1; border-radius: 4px;"
         "  min-width: 32px; }"
         "QScrollBar::handle:horizontal:hover { background: %2; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
@@ -283,12 +286,12 @@ QString fluentMenuQss(const FluentTokens &t)
 {
     return QStringLiteral(
         "QMenu { background: %1; color: %2; border: 1px solid %3;"
-        "  border-radius: 8px; padding: 5px; }"
-        "QMenu::item { background: transparent; padding: 6px 26px 6px 12px;"
-        "  border-radius: 4px; }"
+        "  border-radius: 10px; padding: 6px; }"
+        "QMenu::item { background: transparent; padding: 7px 28px 7px 14px;"
+        "  border-radius: 6px; }"
         "QMenu::item:selected { background: %4; color: %5; }"
         "QMenu::item:disabled { color: %6; }"
-        "QMenu::separator { height: 1px; background: %7; margin: 4px 8px; }"
+        "QMenu::separator { height: 1px; background: %7; margin: 5px 8px; }"
         "QMenu::icon { padding-left: 6px; }")
         .arg(t.bgCard, t.textPrimary, t.cardStroke, t.ctrlHover, t.accent,
              t.textDisabled, t.divider);
@@ -321,10 +324,19 @@ void applyFluentWindowChrome(QWidget *window, bool dark)
     const HWND hwnd = reinterpret_cast<HWND>(window->winId());
     if (!hwnd)
         return;
-    // 深浅色标题栏（属性 20，Win10 1809+；旧系统返回错误码，静默忽略）
+    // 深浅色标题栏（属性 20，Win10 20H1+；失败时回退属性 19 兼容 Win10 1809–1909）
     const BOOL darkVal = dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkVal,
-                          sizeof(darkVal));
+    if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                     &darkVal, sizeof(darkVal)))) {
+        constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+        DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1,
+                              &darkVal, sizeof(darkVal));
+    }
+    // Win11 窗口标准圆角（属性 33 = DWMWCP_ROUND = 2；Win10 静默忽略）
+    constexpr DWORD kDwmwaWindowCornerPreference = 33;
+    const int cornerPref = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &cornerPref,
+                          sizeof(cornerPref));
     // Mica backdrop（属性 38 = DWMSBT_MAINWINDOW，Win11 22H2+；旧系统/失败
     // 静默回退：窗口底色取 bgBase 官方回退固色即可）
     const int backdrop = 2;

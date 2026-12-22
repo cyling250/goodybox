@@ -30,14 +30,24 @@ DesktopSurfaceHost::DesktopSurfaceHost(QWidget *parent)
     // 画布覆盖整个虚拟桌面（并集物理像素）：面板槽矩形即虚拟桌面坐标，面板
     // 跨屏/归属切换只改槽矩形，画布无需重建（T-063 多屏移植）
     m_screen = deskscreens::virtualDesktopPhysical();
-    connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this,
-            [this](QScreen *) { refreshDpr(); });
-    for (QScreen *s : QGuiApplication::screens()) {
+    const auto wireScreen = [this](QScreen *s) {
+        if (!s)
+            return;
         connect(s, &QScreen::geometryChanged, this, [this] { refreshDpr(); });
         // 缩放比变化（150%↔100%）不改几何——logicalDpi 变化专用信号才可靠
         connect(s, &QScreen::logicalDotsPerInchChanged, this,
                 [this] { refreshDpr(); });
-    }
+    };
+    connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this,
+            [this](QScreen *) { refreshDpr(); });
+    // 热插拔新增外接屏时动态挂接信号，免去最多 10s 的轮询等待延迟
+    connect(qGuiApp, &QGuiApplication::screenAdded, this,
+            [this, wireScreen](QScreen *s) {
+                wireScreen(s);
+                refreshDpr();
+            });
+    for (QScreen *s : QGuiApplication::screens())
+        wireScreen(s);
     // 信号兜底轮询（T-077b 实测补充）：primary 屏缩放切换（接拔屏触发）时
     // Qt6 的 logicalDotsPerInchChanged/devicePixelRatioChanged 都可能不发——
     // 10s 低频轮询校验 dpr（读 devicePixelRatio 零开销，变化才发 dprChanged）

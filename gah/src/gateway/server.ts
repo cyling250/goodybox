@@ -172,6 +172,36 @@ export interface GatewayHandlers {
   contextDelete(kind: string, key: string): { deleted: boolean };
   /** 上下文注入（追加 user 消息到工作会话，不触发 run） */
   contextInject(text: string): { injected: boolean };
+  /** 个人防退化记忆治理与 4 文件夹工作区（可选钩子，兼容既有单测 stub） */
+  memoryRead?(name: string): Record<string, unknown>;
+  memorySave?(name: string, content: string): Record<string, unknown>;
+  memoryPin?(rule: string): Record<string, unknown>;
+  memoryArchive?(name: string): Record<string, unknown>;
+  memorySnapshots?(): { snapshots: string[] };
+  memoryRollback?(stamp: string): Record<string, unknown>;
+  workspaceList?(): Record<string, unknown>;
+  workspaceRead?(folder: string, name: string): Record<string, unknown>;
+  workspaceSave?(folder: string, name: string, content: string): Record<string, unknown>;
+  workspaceMove?(fromFolder: string, name: string, toFolder: string): Record<string, unknown>;
+  knowledgeSearch?(q: string): { hits: unknown[] };
+  /** Windows Always-On 个人智能守护（开关配置、近期动态与本地事件接入） */
+  alwaysOnGet?(): Record<string, unknown>;
+  alwaysOnSet?(patch: Record<string, unknown>): Record<string, unknown>;
+  alwaysOnEvent?(ev: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Pi 风格分支会话树与轻量 Hooks 查询 */
+  chatHistory?(): Record<string, unknown>;
+  chatBranches?(): Record<string, unknown>;
+  chatBranch?(keepUserTurns: number, label?: string): Promise<Record<string, unknown>>;
+  chatCheckout?(branchId: string): Promise<Record<string, unknown>>;
+  hooksList?(): Promise<Record<string, unknown>>;
+  hookPresetToggle?(presetId: string, enabled: boolean): Promise<Record<string, unknown>>;
+  customRunNow?(id: string): Promise<Record<string, unknown>>;
+  workspaceClip?(input: { title?: string; url?: string; content?: string; folder?: string }): Promise<Record<string, unknown>>;
+  workspaceImport?(input: { fileName: string; content: string; folder?: string }): Record<string, unknown>;
+  meetingStatus?(): Record<string, unknown>;
+  meetingRecord?(action: "start" | "stop"): Record<string, unknown>;
+  meetingTranscribe?(fileName: string): Promise<Record<string, unknown>>;
+  meetingSummarize?(title: string, transcript: string): Promise<Record<string, unknown>>;
   /** 技能清单（T-115：含逐项启用状态与技能根目录） */
   skillsList(): Record<string, unknown>;
   /** 技能刷新（重扫 skills/ 目录） */
@@ -441,6 +471,101 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
         json(res, 200, handlers.contextInject(text));
       },
     },
+    // ---- 个人透明记忆治理 & 防乱 4 文件夹工作区 ----
+    {
+      method: "GET", path: "/memory/read", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        if (!handlers.memoryRead) { json(res, 501, { error: "not enabled" }); return; }
+        json(res, 200, handlers.memoryRead(url.searchParams.get("name") ?? ""));
+      },
+    },
+    {
+      method: "POST", path: "/memory/save", auth: true, bodyLimit: 192 * 1024,
+      handler: ({ res, body }) => {
+        if (!handlers.memorySave) { json(res, 501, { error: "not enabled" }); return; }
+        const { name, content } = body as { name?: string; content?: string };
+        if (typeof name !== "string" || typeof content !== "string") {
+          json(res, 400, { error: "name/content required" }); return;
+        }
+        json(res, 200, handlers.memorySave(name, content));
+      },
+    },
+    {
+      method: "POST", path: "/memory/pin", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        if (!handlers.memoryPin) { json(res, 501, { error: "not enabled" }); return; }
+        const { rule } = body as { rule?: string };
+        if (typeof rule !== "string") { json(res, 400, { error: "rule required" }); return; }
+        json(res, 200, handlers.memoryPin(rule));
+      },
+    },
+    {
+      method: "POST", path: "/memory/archive", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        if (!handlers.memoryArchive) { json(res, 501, { error: "not enabled" }); return; }
+        const { name } = body as { name?: string };
+        if (typeof name !== "string") { json(res, 400, { error: "name required" }); return; }
+        json(res, 200, handlers.memoryArchive(name));
+      },
+    },
+    {
+      method: "GET", path: "/memory/snapshots", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        json(res, 200, handlers.memorySnapshots ? handlers.memorySnapshots() : { snapshots: [] });
+      },
+    },
+    {
+      method: "POST", path: "/memory/rollback", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        if (!handlers.memoryRollback) { json(res, 501, { error: "not enabled" }); return; }
+        const { stamp } = body as { stamp?: string };
+        if (typeof stamp !== "string") { json(res, 400, { error: "stamp required" }); return; }
+        json(res, 200, handlers.memoryRollback(stamp));
+      },
+    },
+    {
+      method: "GET", path: "/workspace", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        if (!handlers.workspaceList) { json(res, 501, { error: "not enabled" }); return; }
+        json(res, 200, handlers.workspaceList());
+      },
+    },
+    {
+      method: "GET", path: "/workspace/read", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        if (!handlers.workspaceRead) { json(res, 501, { error: "not enabled" }); return; }
+        json(res, 200, handlers.workspaceRead(url.searchParams.get("folder") ?? "", url.searchParams.get("name") ?? ""));
+      },
+    },
+    {
+      method: "POST", path: "/workspace/save", auth: true, bodyLimit: 192 * 1024,
+      handler: ({ res, body }) => {
+        if (!handlers.workspaceSave) { json(res, 501, { error: "not enabled" }); return; }
+        const { folder, name, content } = body as { folder?: string; name?: string; content?: string };
+        if (typeof folder !== "string" || typeof name !== "string" || typeof content !== "string") {
+          json(res, 400, { error: "folder/name/content required" }); return;
+        }
+        json(res, 200, handlers.workspaceSave(folder, name, content));
+      },
+    },
+    {
+      method: "POST", path: "/workspace/move", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        if (!handlers.workspaceMove) { json(res, 501, { error: "not enabled" }); return; }
+        const { fromFolder, name, toFolder } = body as { fromFolder?: string; name?: string; toFolder?: string };
+        if (typeof fromFolder !== "string" || typeof name !== "string" || typeof toFolder !== "string") {
+          json(res, 400, { error: "fromFolder/name/toFolder required" }); return;
+        }
+        json(res, 200, handlers.workspaceMove(fromFolder, name, toFolder));
+      },
+    },
+    {
+      method: "GET", path: "/knowledge/search", auth: true, bodyLimit: null,
+      handler: ({ res, url }) => {
+        if (!handlers.knowledgeSearch) { json(res, 501, { error: "not enabled" }); return; }
+        json(res, 200, handlers.knowledgeSearch(url.searchParams.get("q") ?? ""));
+      },
+    },
     {
       method: "GET", path: "/skills", auth: true, bodyLimit: null,
       handler: async ({ res }) => {
@@ -652,6 +777,161 @@ export function buildRoutes(deps: RouteDeps): GatewayRoute[] {
       method: "GET", path: "/schedule", auth: true, bodyLimit: null,
       handler: ({ res }) => {
         json(res, 200, handlers.scheduleGet());
+      },
+    },
+    {
+      method: "GET", path: "/alwayson", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        if (!handlers.alwaysOnGet) { json(res, 501, { error: "not implemented" }); return; }
+        json(res, 200, handlers.alwaysOnGet());
+      },
+    },
+    {
+      method: "POST", path: "/alwayson", auth: true, bodyLimit: 16 * 1024,
+      handler: ({ res, body }) => {
+        if (!handlers.alwaysOnSet) { json(res, 501, { error: "not implemented" }); return; }
+        const patch = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+        json(res, 200, handlers.alwaysOnSet(patch));
+      },
+    },
+    {
+      method: "POST", path: "/alwayson/event", auth: true, bodyLimit: 32 * 1024,
+      handler: async ({ res, body }) => {
+        if (!handlers.alwaysOnEvent) { json(res, 501, { error: "not implemented" }); return; }
+        const ev = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+        const valid = new Set([
+          "morning_brief",
+          "lock_dream",
+          "focus_review",
+          "weekly_review",
+          "file_landed",
+          "clipboard_saved",
+          "dnd_deferred",
+        ]);
+        if (typeof ev.type !== "string" || !valid.has(ev.type)) {
+          json(res, 400, { error: "invalid alwayson event type" });
+          return;
+        }
+        json(res, 200, await handlers.alwaysOnEvent(ev));
+      },
+    },
+    {
+      method: "GET", path: "/chat/history", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        if (!handlers.chatHistory) { json(res, 501, { error: "not implemented" }); return; }
+        json(res, 200, handlers.chatHistory());
+      },
+    },
+    {
+      method: "POST", path: "/schedule/custom/run", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        if (!handlers.customRunNow) { json(res, 501, { error: "not implemented" }); return; }
+        const { id } = (body && typeof body === "object" ? body : {}) as { id?: string };
+        if (!id) { json(res, 400, { error: "id required" }); return; }
+        json(res, 200, await handlers.customRunNow(id));
+      },
+    },
+    {
+      method: "POST", path: "/workspace/clip", auth: true, bodyLimit: 256 * 1024,
+      handler: async ({ res, body }) => {
+        if (!handlers.workspaceClip) { json(res, 501, { error: "not implemented" }); return; }
+        const b = (body && typeof body === "object" ? body : {}) as {
+          title?: string; url?: string; content?: string; folder?: string;
+        };
+        json(res, 200, await handlers.workspaceClip(b));
+      },
+    },
+    {
+      method: "POST", path: "/workspace/import", auth: true, bodyLimit: 512 * 1024,
+      handler: ({ res, body }) => {
+        if (!handlers.workspaceImport) { json(res, 501, { error: "not implemented" }); return; }
+        const b = (body && typeof body === "object" ? body : {}) as {
+          fileName?: string; content?: string; folder?: string;
+        };
+        json(res, 200, handlers.workspaceImport({
+          fileName: String(b.fileName ?? ""),
+          content: String(b.content ?? ""),
+          folder: typeof b.folder === "string" ? b.folder : undefined,
+        }));
+      },
+    },
+    {
+      method: "GET", path: "/meeting/status", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        if (!handlers.meetingStatus) { json(res, 501, { error: "not implemented" }); return; }
+        json(res, 200, handlers.meetingStatus());
+      },
+    },
+    {
+      method: "POST", path: "/meeting/record", auth: true, bodyLimit: 4096,
+      handler: ({ res, body }) => {
+        if (!handlers.meetingRecord) { json(res, 501, { error: "not implemented" }); return; }
+        const action = (body as { action?: string })?.action;
+        if (action !== "start" && action !== "stop") {
+          json(res, 400, { error: "action must be start or stop" });
+          return;
+        }
+        json(res, 200, handlers.meetingRecord(action));
+      },
+    },
+    {
+      method: "POST", path: "/meeting/transcribe", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        if (!handlers.meetingTranscribe) { json(res, 501, { error: "not implemented" }); return; }
+        const fileName = String((body as { fileName?: string })?.fileName ?? "");
+        json(res, 200, await handlers.meetingTranscribe(fileName));
+      },
+    },
+    {
+      method: "POST", path: "/meeting/summarize", auth: true, bodyLimit: 512 * 1024,
+      handler: async ({ res, body }) => {
+        if (!handlers.meetingSummarize) { json(res, 501, { error: "not implemented" }); return; }
+        const b = (body && typeof body === "object" ? body : {}) as { title?: string; transcript?: string };
+        json(res, 200, await handlers.meetingSummarize(String(b.title ?? ""), String(b.transcript ?? "")));
+      },
+    },
+    {
+      method: "POST", path: "/hooks/preset", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        if (!handlers.hookPresetToggle) { json(res, 501, { error: "not implemented" }); return; }
+        const b = (body && typeof body === "object" ? body : {}) as { id?: string; enabled?: boolean };
+        if (!b.id || typeof b.enabled !== "boolean") {
+          json(res, 400, { error: "id and boolean enabled required" });
+          return;
+        }
+        json(res, 200, await handlers.hookPresetToggle(b.id, b.enabled));
+      },
+    },
+    {
+      method: "GET", path: "/chat/branches", auth: true, bodyLimit: null,
+      handler: ({ res }) => {
+        if (!handlers.chatBranches) { json(res, 501, { error: "not implemented" }); return; }
+        json(res, 200, handlers.chatBranches());
+      },
+    },
+    {
+      method: "POST", path: "/chat/branch", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        if (!handlers.chatBranch) { json(res, 501, { error: "not implemented" }); return; }
+        const b = (body && typeof body === "object" ? body : {}) as { keepUserTurns?: number; label?: string };
+        const keep = typeof b.keepUserTurns === "number" && Number.isFinite(b.keepUserTurns) ? b.keepUserTurns : 0;
+        json(res, 200, await handlers.chatBranch(keep, typeof b.label === "string" ? b.label : undefined));
+      },
+    },
+    {
+      method: "POST", path: "/chat/checkout", auth: true, bodyLimit: 4096,
+      handler: async ({ res, body }) => {
+        if (!handlers.chatCheckout) { json(res, 501, { error: "not implemented" }); return; }
+        const b = (body && typeof body === "object" ? body : {}) as { branchId?: string };
+        if (!b.branchId) { json(res, 400, { error: "branchId required" }); return; }
+        json(res, 200, await handlers.chatCheckout(b.branchId));
+      },
+    },
+    {
+      method: "GET", path: "/hooks", auth: true, bodyLimit: null,
+      handler: async ({ res }) => {
+        if (!handlers.hooksList) { json(res, 501, { error: "not implemented" }); return; }
+        json(res, 200, await handlers.hooksList());
       },
     },
     {

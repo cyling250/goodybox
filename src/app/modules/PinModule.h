@@ -38,6 +38,7 @@ private slots:
     void pinFromClipboard();
     void onPinOcrRequested(const QPixmap &img);
     void onPinTranslateRequested(const QPixmap &img);
+    void onPinButlerRequested(const QPixmap &img);
     void onPinOcrFinished(bool ok, const QVector<OcrBox> &boxes, const QString &error);
     void onTranslateFinished(bool ok, const QString &result, const QString &error);
 
@@ -46,7 +47,8 @@ private:
 
     AppServices *m_services = nullptr;
     Translator *m_translator = nullptr;   // 贴图翻译（本模块独享消费者）
-    bool m_ocrThenTranslate = false;      // 当前贴图 OCR 请求是否续翻
+    enum class OcrAction { CopyOnly, Translate, SendToButler };
+    OcrAction m_ocrAction = OcrAction::CopyOnly;
 };
 
 } // namespace goodybox

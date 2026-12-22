@@ -206,4 +206,92 @@ void SyncClient::wait(const QString &serverUrl, const QString &token, qint64 cur
             });
 }
 
+void SyncClient::relayWait(const QString &serverUrl, const QString &token, qint64 sinceMs,
+                           RelayWaitCallback done)
+{
+    const QUrl url(serverUrl + QStringLiteral("/api/v1/relay/wait?since=%1&role=desktop").arg(sinceMs));
+    request(QStringLiteral("GET"), url.toString(), QByteArray(), token,
+            kLongPollTimeoutMs,
+            [done](const QString &err, const QJsonObject &resp) {
+                done(err,
+                     qint64(resp.value(QStringLiteral("latestUpdatedAt")).toDouble(0)),
+                     resp.value(QStringLiteral("pendingCount")).toInt(0));
+            });
+}
+
+void SyncClient::relayPending(const QString &serverUrl, const QString &token,
+                              RelayJobsCallback done)
+{
+    request(QStringLiteral("GET"), serverUrl + QStringLiteral("/api/v1/relay/pending?limit=5"),
+            QByteArray(), token, kTransferTimeoutMs,
+            [done](const QString &err, const QJsonObject &resp) {
+                QVector<RelayJob> jobs;
+                const QJsonArray arr = resp.value(QStringLiteral("jobs")).toArray();
+                jobs.reserve(arr.size());
+                for (const auto &v : arr) {
+                    if (!v.isObject())
+                        continue;
+                    const QJsonObject o = v.toObject();
+                    RelayJob j;
+                    j.id = o.value(QStringLiteral("id")).toString();
+                    j.status = o.value(QStringLiteral("status")).toString();
+                    j.encrypted = o.value(QStringLiteral("encrypted")).toBool(false);
+                    j.commandPayload = o.value(QStringLiteral("commandPayload")).toString();
+                    j.updatedAt = qint64(o.value(QStringLiteral("updatedAt")).toDouble(0));
+                    if (!j.id.isEmpty())
+                        jobs.append(j);
+                }
+                done(err, jobs,
+                     qint64(resp.value(QStringLiteral("latestUpdatedAt")).toDouble(0)));
+            });
+}
+
+void SyncClient::relayClaim(const QString &serverUrl, const QString &token,
+                            const QString &jobId, RelayJobCallback done)
+{
+    request(QStringLiteral("POST"),
+            serverUrl + QStringLiteral("/api/v1/relay/jobs/%1/claim").arg(jobId),
+            QByteArrayLiteral("{}"), token, kTransferTimeoutMs,
+            [done](const QString &err, const QJsonObject &resp) {
+                RelayJob j;
+                j.id = resp.value(QStringLiteral("id")).toString();
+                j.status = resp.value(QStringLiteral("status")).toString();
+                j.encrypted = resp.value(QStringLiteral("encrypted")).toBool(false);
+                j.commandPayload = resp.value(QStringLiteral("commandPayload")).toString();
+                j.updatedAt = qint64(resp.value(QStringLiteral("updatedAt")).toDouble(0));
+                done(err, j);
+            });
+}
+
+void SyncClient::relaySubmitResult(const QString &serverUrl, const QString &token,
+                                   const QString &jobId, const QString &status,
+                                   const QString &payload, bool encrypted,
+                                   const QString &errorMsg, OkCallback done)
+{
+    QJsonObject body;
+    body.insert(QStringLiteral("status"), status);
+    body.insert(QStringLiteral("payload"), payload);
+    body.insert(QStringLiteral("encrypted"), encrypted);
+    body.insert(QStringLiteral("error"), errorMsg);
+    request(QStringLiteral("POST"),
+            serverUrl + QStringLiteral("/api/v1/relay/jobs/%1/result").arg(jobId),
+            QJsonDocument(body).toJson(QJsonDocument::Compact), token, kTransferTimeoutMs,
+            [done](const QString &err, const QJsonObject &) { done(err); });
+}
+
+void SyncClient::relayPushNotice(const QString &serverUrl, const QString &token,
+                                 const QString &noticeId, const QString &titlePayload,
+                                 const QString &bodyPayload, bool encrypted, OkCallback done)
+{
+    QJsonObject body;
+    body.insert(QStringLiteral("id"), noticeId);
+    body.insert(QStringLiteral("titlePayload"), titlePayload);
+    body.insert(QStringLiteral("bodyPayload"), bodyPayload);
+    body.insert(QStringLiteral("encrypted"), encrypted);
+    request(QStringLiteral("POST"),
+            serverUrl + QStringLiteral("/api/v1/relay/notice"),
+            QJsonDocument(body).toJson(QJsonDocument::Compact), token, kTransferTimeoutMs,
+            [done](const QString &err, const QJsonObject &) { done(err); });
+}
+
 } // namespace goodybox

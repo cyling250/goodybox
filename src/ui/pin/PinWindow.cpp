@@ -272,12 +272,14 @@ void PinWindow::mouseDoubleClickEvent(QMouseEvent *event)
 void PinWindow::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu menu(this);
-    // OCR/翻译：贴图内容直接识别（结果经 PinModule 走托盘气泡 + 剪贴板）
+    // OCR/翻译/交给管家：贴图内容直接识别（结果经 PinModule 走托盘气泡 + 剪贴板 / GAH）
     QAction *ocrAct = menu.addAction(QStringLiteral("识别文字"));
     QAction *translateAct = menu.addAction(QStringLiteral("翻译"));
+    QAction *butlerAct = menu.addAction(QStringLiteral("交给管家（建待办 / 存笔记）"));
     if (m_pixmap.isNull()) { // 无内容（理论不可达）时禁用
         ocrAct->setEnabled(false);
         translateAct->setEnabled(false);
+        butlerAct->setEnabled(false);
     }
     menu.addSeparator();
     QAction *clearAct = menu.addAction("清除");   // 仅清除屏幕上的该截图
@@ -292,6 +294,10 @@ void PinWindow::contextMenuEvent(QContextMenuEvent *event)
     }
     if (chosen == translateAct) {
         emit translateRequested(m_pixmap);
+        return;
+    }
+    if (chosen == butlerAct) {
+        emit butlerRequested(m_pixmap);
         return;
     }
     if (chosen == destroyAct && !m_savedPath.isEmpty()) {

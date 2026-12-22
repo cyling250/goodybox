@@ -8,6 +8,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import path from "node:path";
+import { checkShellCommandSafety } from "../approval/commandGuard.ts";
 import type { Tool } from "../loop/loop.ts";
 import type { ToolSpec } from "../provider/types.ts";
 
@@ -64,6 +65,8 @@ export function createShellTool(rootDir: string): Tool {
       return "错误：入参不是合法 JSON";
     }
     if (!args.command || !args.command.trim()) return "错误：缺少 command";
+    const guard = checkShellCommandSafety(args.command);
+    if (!guard.allowed) return guard.reason;
     const timeoutMs = Math.min(
       Math.max(Number(args.timeoutMs) || DEFAULT_TIMEOUT_MS, 1000),
       MAX_TIMEOUT_MS,
