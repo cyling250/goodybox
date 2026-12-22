@@ -59,5 +59,6 @@ export interface ChatProvider {
     tools: ToolSpec[],
     onDelta?: (text: string) => void,
     signal?: AbortSignal,
+    modelOverride?: string,
   ): Promise<TurnResult>;
 }

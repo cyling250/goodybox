@@ -113,20 +113,33 @@ export class OpenAiCompatProvider implements ChatProvider {
   }
 
   /**
-   * 思考参数逐商映射（T-116）：glm=thinking.type enabled/disabled（API 现只收
-   * 两态，高/中/低的粒度逐商校准后再接——quirks 逐商覆盖既有口径）；
-   * deepseek=模型切 deepseek-reasoner；openai 系=reasoning_effort。
-   * 端点不认这些字段时 400/422 → 自动剥离重发一次（翻译线同款先例）。
+   * 思考参数逐商映射（T-116 + 第三方中转站兼容加固）：
+   * - glm：thinking.type = enabled / disabled；
+   * - deepseek：仅当模型为官方别名 deepseek-chat 时切 deepseek-reasoner，
+   *   绝不劫持用户显式填写的自定义模型名（如 deepseek-v4.1-flash-fast），
+   *   自定义模型名走标准 reasoning_effort 并在端点不认时自动剥离降级；
+   * - openai / custom：reasoning_effort。
    */
-  private applyThinking(body: Record<string, unknown>): boolean {
+  private applyThinking(body: Record<string, unknown>, effectiveModel: string): boolean {
     if (this.thinking === "off") {
       if (this.presetId === "glm") body.thinking = { type: "disabled" };
       return "thinking" in body;
     }
-    if (this.presetId === "glm") body.thinking = { type: "enabled" };
-    else if (this.presetId === "deepseek") body.model = "deepseek-reasoner";
-    else body.reasoning_effort = this.thinking;
+    if (this.presetId === "glm") {
+      body.thinking = { type: "enabled" };
+    } else if (this.presetId === "deepseek" && effectiveModel === "deepseek-chat") {
+      body.model = "deepseek-reasoner";
+    } else {
+      body.reasoning_effort = this.thinking;
+    }
     return true;
+  }
+
+  private static isCompatDegradableError(status: number, errText: string): boolean {
+    if (status === 400 || status === 404 || status === 422) return true;
+    return /model_not_found|no available channel|unknown.*(field|param)|unrecognized|unsupported.*(thinking|reasoning|param|model)|stream_options/i.test(
+      errText,
+    );
   }
 
   /**
@@ -172,6 +185,7 @@ export class OpenAiCompatProvider implements ChatProvider {
     tools: ToolSpec[],
     onDelta?: (text: string) => void,
     signal?: AbortSignal,
+    modelOverride?: string,
   ): Promise<TurnResult> {
     let lastErr: ProviderError | null = null;
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
@@ -182,7 +196,7 @@ export class OpenAiCompatProvider implements ChatProvider {
         await this.backoffSleep(RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)], signal);
       }
       try {
-        return await this.turnOnce(messages, tools, onDelta, signal);
+        return await this.turnOnce(messages, tools, onDelta, signal, modelOverride);
       } catch (err) {
         if (err instanceof ProviderError) {
           lastErr = err;
@@ -200,9 +214,11 @@ export class OpenAiCompatProvider implements ChatProvider {
     tools: ToolSpec[],
     onDelta: ((text: string) => void) | undefined,
     signal: AbortSignal | undefined,
+    modelOverride?: string,
   ): Promise<TurnResult> {
+    const effectiveModel = modelOverride?.trim() || this.model;
     const body: Record<string, unknown> = {
-      model: this.model,
+      model: effectiveModel,
       messages,
       stream: true,
       stream_options: { include_usage: true },
@@ -214,7 +230,7 @@ export class OpenAiCompatProvider implements ChatProvider {
       }));
       body.tool_choice = "auto";
     }
-    const thinkingApplied = this.applyThinking(body);
+    const thinkingApplied = this.applyThinking(body, effectiveModel);
 
     let resp: Response;
     try {
@@ -233,12 +249,18 @@ export class OpenAiCompatProvider implements ChatProvider {
     }
     if (!resp.ok || !resp.body) {
       const text = await resp.text().catch(() => "");
-      // 思考参数不被端点认可（400/422）→ 剥离后立即重发一次（一次性，
-      // 不入重试环；翻译线同款降级先例）
-      if (thinkingApplied && (resp.status === 400 || resp.status === 422)) {
+      // 思考参数 / 模型映射 / stream_options 不被端点或中转站认可
+      // （400/404/422 或 503 model_not_found 等）→ 剥离扩展字段、恢复原始模型名重发一次
+      const canDegrade =
+        (thinkingApplied || /stream_options/i.test(text)) &&
+        OpenAiCompatProvider.isCompatDegradableError(resp.status, text);
+      if (canDegrade) {
         delete body.thinking;
-        if (this.presetId === "deepseek") body.model = this.model;
         delete body.reasoning_effort;
+        body.model = effectiveModel;
+        if (/stream_options/i.test(text) || resp.status === 400 || resp.status === 422) {
+          delete body.stream_options;
+        }
         resp = await this.fetchImpl(`${this.baseURL}/chat/completions`, {
           method: "POST",
           headers: {
@@ -264,6 +286,48 @@ export class OpenAiCompatProvider implements ChatProvider {
           retryable,
         );
       }
+    }
+
+    // 兼容部分中转站忽略 stream=true 直接返回 application/json 的场景
+    const ct = (resp.headers.get("content-type") ?? "").toLowerCase();
+    if (ct.includes("application/json") && !ct.includes("text/event-stream")) {
+      const rawJson = (await resp.json()) as {
+        choices?: Array<{
+          message?: { content?: string | null; tool_calls?: ToolCall[] };
+          finish_reason?: FinishReason | null;
+        }>;
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          prompt_cache_hit_tokens?: number;
+          prompt_cache_miss_tokens?: number;
+        } | null;
+      };
+      const ch = rawJson.choices?.[0];
+      const textContent = ch?.message?.content ?? "";
+      if (textContent) onDelta?.(textContent);
+      const tcs = Array.isArray(ch?.message?.tool_calls) ? ch.message.tool_calls : [];
+      const u = rawJson.usage
+        ? {
+            promptTokens: rawJson.usage.prompt_tokens ?? 0,
+            completionTokens: rawJson.usage.completion_tokens ?? 0,
+            ...(rawJson.usage.prompt_cache_hit_tokens !== undefined
+              ? { cacheHitTokens: rawJson.usage.prompt_cache_hit_tokens }
+              : {}),
+            ...(rawJson.usage.prompt_cache_miss_tokens !== undefined
+              ? { cacheMissTokens: rawJson.usage.prompt_cache_miss_tokens }
+              : {}),
+          }
+        : null;
+      return {
+        message: {
+          role: "assistant",
+          content: textContent || null,
+          ...(tcs.length > 0 ? { tool_calls: tcs } : {}),
+        },
+        finishReason: ch?.finish_reason ?? (tcs.length > 0 ? "tool_calls" : "stop"),
+        usage: u,
+      };
     }
 
     // ---- SSE 逐行解析：content 增量直通 onDelta；tool_calls 按 index 累积 ----

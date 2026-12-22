@@ -641,4 +641,15 @@ void Settings::setSyncCaCertPath(const QString &path)
     syncChecked();
 }
 
+QString Settings::syncE2eeKeyDpapi() const
+{
+    return m_s.value("sync/e2eeKeyDpapi", QString()).toString();
+}
+
+void Settings::setSyncE2eeKeyDpapi(const QString &blob)
+{
+    m_s.setValue("sync/e2eeKeyDpapi", blob);
+    syncChecked();
+}
+
 } // namespace goodybox

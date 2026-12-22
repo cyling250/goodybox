@@ -186,6 +186,9 @@ public:
     // 自建 CA 证书路径（TLS 钉扎；空 = 默认 Paths::syncDir()/ca.crt）
     QString syncCaCertPath() const;
     void setSyncCaCertPath(const QString &path);
+    // 端到端加密（E2EE）主密钥的 Win32 DPAPI 封装串（明文口令永不落盘）
+    QString syncE2eeKeyDpapi() const;
+    void setSyncE2eeKeyDpapi(const QString &blob);
 
     // ---- 批量静默写（T-071）----
     // 区间内所有 setter 不落盘，endBatch 时整 INI 一次性 sync（设置页一次

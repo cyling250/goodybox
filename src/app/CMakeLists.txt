@@ -127,6 +127,22 @@ add_library(goodybox_module_agentoutbox STATIC
 target_link_libraries(goodybox_module_agentoutbox PUBLIC
     goodybox_app_infra
 )
+if(WIN32)
+    target_link_libraries(goodybox_module_agentoutbox PRIVATE shell32)
+endif()
+
+# ---- 功能模块：Windows Always-On 智能守护（锁屏/唤醒/新文件/剪贴板隐私过滤） ----
+add_library(goodybox_module_alwayson STATIC
+    modules/AlwaysOnModule.cpp
+    modules/AlwaysOnModule.h
+)
+target_link_libraries(goodybox_module_alwayson PUBLIC
+    goodybox_app_infra
+    Qt6::Network
+)
+if(WIN32)
+    target_link_libraries(goodybox_module_alwayson PRIVATE wtsapi32 shell32 user32)
+endif()
 
 # ---- 功能模块：待办云同步（T-130：SyncModule 对账引擎 + SyncClient HTTP） ----
 add_library(goodybox_module_sync STATIC
@@ -152,6 +168,7 @@ target_link_libraries(goodybox_modules INTERFACE
     goodybox_module_gah
     goodybox_module_agentinbox
     goodybox_module_agentoutbox
+    goodybox_module_alwayson
     goodybox_module_search
     goodybox_module_sync
 )

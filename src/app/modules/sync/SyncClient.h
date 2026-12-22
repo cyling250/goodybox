@@ -60,6 +60,31 @@ public:
     void wait(const QString &serverUrl, const QString &token, qint64 cursor,
               WaitCallback done);
 
+    // 手机远程派活中继（RelayJob 结构体）
+    struct RelayJob
+    {
+        QString id;
+        QString status;
+        bool encrypted = false;
+        QString commandPayload;
+        qint64 updatedAt = 0;
+    };
+    using RelayWaitCallback = std::function<void(const QString &err, qint64 latestUpdatedAt, int pendingCount)>;
+    using RelayJobsCallback = std::function<void(const QString &err, const QVector<RelayJob> &jobs, qint64 latestUpdatedAt)>;
+    using RelayJobCallback = std::function<void(const QString &err, const RelayJob &job)>;
+
+    void relayWait(const QString &serverUrl, const QString &token, qint64 sinceMs,
+                   RelayWaitCallback done);
+    void relayPending(const QString &serverUrl, const QString &token, RelayJobsCallback done);
+    void relayClaim(const QString &serverUrl, const QString &token, const QString &jobId,
+                    RelayJobCallback done);
+    void relaySubmitResult(const QString &serverUrl, const QString &token, const QString &jobId,
+                           const QString &status, const QString &payload, bool encrypted,
+                           const QString &errorMsg, OkCallback done);
+    void relayPushNotice(const QString &serverUrl, const QString &token, const QString &noticeId,
+                         const QString &titlePayload, const QString &bodyPayload, bool encrypted,
+                         OkCallback done);
+
 private:
     // 通用请求：JSON 收口解析、错误串提取（[HTTP <status>] 前缀）、回调主线程触发；
     // body 为空 = GET 语义；timeoutMs 供长轮询放宽

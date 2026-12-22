@@ -11,6 +11,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Svg)
 add_library(goodybox_core STATIC
     agentharness/AgentHarness.cpp
     agentharness/AgentHarness.h
+    audio/WasapiRecorder.cpp
+    audio/WasapiRecorder.h
     annotation/AnnotationCanvas.cpp
     annotation/AnnotationCanvas.h
     annotation/AnnotationItem.h
@@ -91,6 +93,8 @@ add_library(goodybox_core STATIC
     search/UsnJournal.h
     settings/Settings.cpp
     settings/Settings.h
+    sync/E2eeCrypto.cpp
+    sync/E2eeCrypto.h
     sync/SyncTypes.cpp
     sync/SyncTypes.h
     sync/SyncState.cpp
@@ -125,7 +129,7 @@ target_link_libraries(goodybox_core PUBLIC
 # UIA 取文（ole32：CoInitializeEx/CoCreateInstance；oleaut32：BSTR）、
 # 收纳盒图标提取（shell32：SHGetFileInfo/SHGetImageList；gdi32：GetIconInfo/GetDIBits）
 if(WIN32)
-    target_link_libraries(goodybox_core PRIVATE user32 dwmapi shell32 gdi32 ole32 oleaut32)
+    target_link_libraries(goodybox_core PRIVATE user32 dwmapi shell32 gdi32 ole32 oleaut32 bcrypt crypt32)
 endif()
 
 # ---- 二维码识别（可选）：zxing-cpp 静态编入（源码由 scripts/install_zxing.py

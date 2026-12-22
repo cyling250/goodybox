@@ -29,6 +29,7 @@ public:
     explicit UpdateDownloader(QObject *parent = nullptr);
 
     static bool canAutoInstall(); // exe 同目录有 Inno 卸载器 = 安装器形态
+    static bool canAutoApplyUrl(const QString &installerUrl); // 支持 Inno .exe 或可写目录下的便携 .zip 热更新
 
     // 网络错误 → 用户文案映射（finished 处理器抽纯，单测直测）：NoError →
     // 空串（无失败）；其余错误码统一「下载失败：<errorString>」
@@ -37,6 +38,7 @@ public:
     // 安装包完整性判定（finished 处理器抽纯，单测直测）：<5MB 视为残包拒装，
     // 临时文件整包删除、下次下载全量重来（本下载器无断点续传，残包不可续）
     static bool isIncompleteInstaller(qint64 installerBytes);
+    static bool isIncompletePackage(qint64 bytes, bool isZip);
 
     void downloadAndInstall(const QString &installerUrl);
 

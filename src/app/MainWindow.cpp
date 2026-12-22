@@ -26,6 +26,7 @@
 #include "modules/ActivityMonitorModule.h"
 #include "modules/AgentInboxModule.h"
 #include "modules/AgentOutboxModule.h"
+#include "modules/AlwaysOnModule.h"
 #include "modules/BoxModule.h"
 #include "modules/CalendarModule.h"
 #include "modules/CaptureModule.h"
@@ -147,6 +148,7 @@ MainWindow::MainWindow(QObject *parent)
     m_registry.add(std::make_unique<GahModule>()); // T-108 GAH 智能体宿主（拉起/保活自研侧车）
     m_registry.add(std::make_unique<AgentInboxModule>()); // T-108 M2 收件表（手动卡/排空/死信）
     m_registry.add(std::make_unique<AgentOutboxModule>()); // T-108 M2 发件箱（outbox watcher/节流）
+    m_registry.add(std::make_unique<AlwaysOnModule>()); // Windows 原生 Always-On 守护（锁屏/晨报/新文件/剪贴板）
     m_registry.add(std::make_unique<CalendarModule>());
     m_registry.add(std::make_unique<BoxModule>());
     m_registry.add(std::make_unique<SearchModule>()); // T-093 全盘文件秒搜
@@ -262,10 +264,8 @@ void MainWindow::doUpdateCheck(bool interactive)
                 // 启动静默模式：用户跳过过的版本不再提示（手动检查不受限）
                 if (!interactive && version == Settings::instance().updateIgnoredVersion())
                     return;
-                // T-077 自动更新门控：安装器直链 + 安装器形态 → 可静默装；
-                // 开发树（无 unins000.exe）保持跳转下载页（防覆盖源码树产物）
-                const bool autoInstall = !installerUrl.isEmpty()
-                                         && UpdateDownloader::canAutoInstall();
+                // T-077 自动更新门控：支持 Inno 安装形态 .exe 或自托管可写目录 .zip 热更新
+                const bool autoInstall = UpdateDownloader::canAutoApplyUrl(installerUrl);
                 QMessageBox box(nullptr);
                 box.setWindowTitle(QStringLiteral("发现新版本"));
                 box.setText(QStringLiteral("GoodyBox %1 已发布（当前版本 v%2）。\n\n%3")

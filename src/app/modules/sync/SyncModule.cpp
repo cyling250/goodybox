@@ -4,6 +4,7 @@
 #include "core/calendar/CalendarSettings.h"
 #include "core/paths/Paths.h"
 #include "core/settings/Settings.h"
+#include "core/sync/E2eeCrypto.h"
 #include "core/sync/SyncEngine.h"
 #include "SyncClient.h" // 同目录（modules/sync/）
 
@@ -14,9 +15,17 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSslCertificate>
 #include <QSysInfo>
 #include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+#include <QUuid>
 
 namespace goodybox {
 
@@ -27,8 +36,8 @@ constexpr int kWatchDebounceMs = 300;
 constexpr int kPushDebounceMs = 3000;
 constexpr int kStartupDelayMs = 8000;               // 启动首拉（红线 6 避让）
 constexpr int kPullPageSize = 200;
-constexpr int kWaitBackoffMaxMs = 60 * 1000;        // 唤醒通道退避封顶（≠对账通道
-                                                    // 冷却 nextReconcileBackoffMs）
+constexpr int kPushBatchSize = 100;                 // 分批推送上限（服务端硬限 500，与移动端对齐）
+constexpr int kMaxConflictFollowups = 2;            // 单次变更链冲突补拉上限（防异常响应死循环）
 
 // 401 判据：SyncClient 错误串统一带 "[HTTP <status>]" 前缀（见 serverError），
 // 服务端 JSON error 会顶掉状态码文案，裸字符串比对必然漏判
@@ -59,20 +68,14 @@ void SyncModule::init(AppServices &services)
     m_services = &services;
     m_hub = new QObject(); // 无 parent：shutdown 统一 delete（模块非 QObject）
     m_client = new SyncClient(m_hub);
+    m_gahNam = new QNetworkAccessManager(m_hub);
     m_state = SyncState::load();
     m_lastFileHash = fileFingerprint();
+    reloadE2eeKey();
 
     // 钉扎 CA（协议 §6）：设置页指定路径优先，缺省 dataRoot/sync/ca.crt；
-    // 文件缺失不阻断（https 对自签服务端必然握手失败，状态行报错引导）
-    QString caPath = Settings::instance().syncCaCertPath();
-    if (caPath.isEmpty())
-        caPath = Paths::syncDir() + QStringLiteral("/ca.crt");
-    const QList<QSslCertificate> cas = QSslCertificate::fromPath(caPath, QSsl::Pem);
-    if (!cas.isEmpty())
-        m_client->setCaCertificates(cas);
-    else
-        qWarning("SyncModule: CA 证书未找到（%s），https 同步不可用",
-                 qPrintable(caPath));
+    // 抽为热重载方法，设置页修改 CA 路径保存后即时生效，无需重启
+    reloadCaCertificates(true);
 
     // 目录监听：tasks.json 所在目录（QFileSystemWatcher 自带线程，主线程只
     // 收信号；fileChanged 模式在 QSaveFile 原子替换后会失联，故监听目录）
@@ -127,6 +130,10 @@ void SyncModule::init(AppServices &services)
     QObject::connect(m_reconcileBackoff, &QTimer::timeout, m_hub,
             [this] { scheduleReconcile(); });
 
+    m_relayBackoff = new QTimer(m_hub);
+    m_relayBackoff->setSingleShot(true);
+    QObject::connect(m_relayBackoff, &QTimer::timeout, m_hub, [this] { kickRelayPoll(); });
+
     // 设置变更广播：开关/地址变更即时启停（m_hub 作上下文，亡则自动断）
     QObject::connect(&services, &AppServices::settingsChanged, m_hub,
             [this] { applyEnabledState(false); });
@@ -134,6 +141,9 @@ void SyncModule::init(AppServices &services)
     // ---- 能力槽发布（设置页三弹窗与状态行消费）----
     services.syncNow = [this] { reconcile(); };
     services.syncStatusLine = [this] { return statusLine(); };
+    services.relayPushDesktopNotice = [this](const QString &title, const QString &body) {
+        pushDesktopNoticeToMobile(title, body);
+    };
     services.syncLogin = [this](const QString &user, const QString &pass,
                                 const std::function<void(const QString &)> &done) {
         const QString url = serverUrl();
@@ -207,6 +217,32 @@ void SyncModule::init(AppServices &services)
         }
         m_client->logout(url, token, finish);
     };
+    services.syncE2eeEnabled = [this] {
+        return m_e2eeKey.size() == e2ee::kKeyBytes;
+    };
+    services.syncSetE2eePassphrase = [this](const QString &passphrase) -> bool {
+        Settings &s = Settings::instance();
+        const QString trimmed = passphrase.trimmed();
+        if (trimmed.isEmpty()) {
+            m_e2eeKey.clear();
+            s.setSyncE2eeKeyDpapi(QString());
+            return true;
+        }
+        const QByteArray key = e2ee::deriveMasterKey(s.syncUsername(), trimmed);
+        if (key.size() != e2ee::kKeyBytes)
+            return false;
+        const QString dpapi = e2ee::protectKeyDpapi(key);
+        if (dpapi.isEmpty())
+            return false;
+        m_e2eeKey = key;
+        s.setSyncE2eeKeyDpapi(dpapi);
+        // 启用/更换加密口令后，重置本地镜像并触发全量加密同步
+        m_state.clear();
+        m_state.save();
+        if (active())
+            reconcile();
+        return true;
+    };
 
     applyEnabledState(true);
 }
@@ -220,11 +256,15 @@ void SyncModule::shutdown()
         m_services->syncRegister = nullptr;
         m_services->syncChangePassword = nullptr;
         m_services->syncLogout = nullptr;
+        m_services->syncSetE2eePassphrase = nullptr;
+        m_services->syncE2eeEnabled = nullptr;
+        m_services->relayPushDesktopNotice = nullptr;
         m_services = nullptr;
     }
     delete m_hub; // 级联销毁 client/timers/watcher；挂 hub 的连接自动断
     m_hub = nullptr;
     m_client = nullptr;
+    m_gahNam = nullptr;
     m_watcher = nullptr;
     m_reconcileTimer = nullptr;
     m_probeTimer = nullptr;
@@ -232,27 +272,70 @@ void SyncModule::shutdown()
     m_pushDebounce = nullptr;
     m_waitBackoff = nullptr;
     m_reconcileBackoff = nullptr;
+    m_relayBackoff = nullptr;
+    m_e2eeKey.clear();
+}
+
+void SyncModule::reloadCaCertificates(bool force)
+{
+    if (!m_client)
+        return;
+    QString caPath = Settings::instance().syncCaCertPath().trimmed();
+    if (caPath.isEmpty()) {
+        caPath = Paths::syncDir() + QStringLiteral("/ca.crt");
+        if (!QFileInfo::exists(caPath)) {
+            QFile res(QStringLiteral(":/certs/goodybox_ca.crt"));
+            if (res.open(QIODevice::ReadOnly)) {
+                QDir().mkpath(Paths::syncDir());
+                QFile out(caPath);
+                if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    out.write(res.readAll());
+                    out.close();
+                }
+            }
+        }
+    }
+    if (!force && caPath == m_loadedCaPath)
+        return;
+    m_loadedCaPath = caPath;
+    const QList<QSslCertificate> cas = QSslCertificate::fromPath(caPath, QSsl::Pem);
+    m_client->setCaCertificates(cas);
+    if (cas.isEmpty()) {
+        const QString url = serverUrl();
+        if (url.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
+            qWarning("SyncModule: CA 证书未找到（%s），https 同步不可用",
+                     qPrintable(caPath));
+        }
+    }
 }
 
 // 开关语义（需求书回归红线：关 = 行为与无此功能一致）——定时器/监听全停，
 // 在飞一轮对账让它自然结束（finishCycle 后不再排下一轮/不再挂长轮询）
 void SyncModule::applyEnabledState(bool startupKick)
 {
+    reloadCaCertificates(false);
+    reloadE2eeKey();
     if (active()) {
         const bool wasActive = m_reconcileTimer && m_reconcileTimer->isActive();
         if (!wasActive && m_reconcileTimer)
             m_reconcileTimer->start();
         if (!wasActive && m_probeTimer)
             m_probeTimer->start(); // 30 分钟探针随兜底对账同拍启停（§2.4）
-        if (!wasActive)
+        if (!wasActive) {
             resetReconcileBackoff(); // 关→开/重登：对账退避归零（不跨开关周期）
+            m_waitTries = 0;         // 长轮询退避同步归零
+            m_relayTries = 0;
+        }
         if (startupKick && !m_startupPulled) {
             m_startupPulled = true; // 启动首拉只排一次（关→开不算启动）
-            QTimer::singleShot(kStartupDelayMs, m_hub, [this] { reconcile(); });
+            QTimer::singleShot(kStartupDelayMs, m_hub, [this] {
+                reconcile();
+                kickRelayPoll();
+            });
         } else if (!startupKick && !wasActive) {
-            // 非启动路径由关转开（登录成功/开关打开）：立即对账一轮，
-            // 不等 5 分钟拍
+            // 非启动路径由关转开（登录成功/开关打开）：立即对账一轮并挂远程派活长轮询
             scheduleReconcile();
+            kickRelayPoll();
         }
     } else {
         if (m_reconcileTimer)
@@ -265,6 +348,8 @@ void SyncModule::applyEnabledState(bool startupKick)
             m_waitBackoff->stop();
         if (m_reconcileBackoff)
             m_reconcileBackoff->stop();
+        if (m_relayBackoff)
+            m_relayBackoff->stop();
     }
 }
 
@@ -316,6 +401,8 @@ void SyncModule::handleAuthSuccess(const QString &user, const QString &err,
         m_lastError.clear();
         m_authLostPrompted = false; // 重登/注册成功：401 弹窗护栏复位（下次失效可再弹）
         resetReconcileBackoff();    // 登录/注册成功：对账退避归零
+        m_waitTries = 0;
+        m_conflictFollowups = 0;
     } else {
         m_lastError = err;
     }
@@ -384,8 +471,17 @@ void SyncModule::startPull()
                            finishCycle(false);
                            return;
                        }
-                       // ② 远端应用判据（镜像 LWW + 无基线条目服务端权威）逐页累积
-                       m_remoteAccum += applyRemoteChanges(m_state, changes);
+                       // ② E2EE 解密（历史明文自动透传；密文由本机 32B 主密钥解封）
+                       QVector<SyncItem> decoded;
+                       decoded.reserve(changes.size());
+                       for (const SyncItem &it : changes) {
+                           bool ok = true;
+                           decoded.append(e2ee::decryptSyncItem(it, m_e2eeKey, &ok));
+                           if (!ok)
+                               m_lastError = QStringLiteral("存在端到端加密条目无法解密，请核对同步加密口令");
+                       }
+                       // 远端应用判据（镜像 LWW + 无基线条目服务端权威）逐页累积
+                       m_remoteAccum += applyRemoteChanges(m_state, decoded);
                        m_state.cursor = cursor;
                        if (!changes.isEmpty()) {
                            startPull(); // 还有下一页
@@ -412,6 +508,7 @@ void SyncModule::startPull()
                        qDebug("SyncModule: 推送批=%d（快照=%d 游标=%lld）",
                               int(batch.size()), int(snapshot.size()), m_state.cursor);
                        if (batch.isEmpty()) {
+                           m_conflictFollowups = 0;
                            // T-147 防竞态：批空=快照与镜像一致。若文件指纹仍漂离
                            // 基线，说明有外部写入未被内存库吸收（dirty 重载与
                            // 文件最终落盘的竞态，实测 CLI 直写曾滞留 5 分钟）——
@@ -424,28 +521,63 @@ void SyncModule::startPull()
                            finishCycle(true);
                            return;
                        }
-                       const QString token2 = Settings::instance().syncToken();
-                       m_client->push(serverUrl(), token2, batch,
-                                      [this, batch](const QString &perr,
-                                                    const QVector<bool> &applied,
-                                                    qint64 pcursor) {
-                                          if (!m_services)
-                                              return;
-                                          if (isAuthError(perr)) {
-                                              handleAuthLost();
-                                              finishCycle(false);
-                                              return;
-                                          }
-                                          if (!perr.isEmpty()) {
-                                              m_lastError = perr;
-                                              finishCycle(false);
-                                              return;
-                                          }
-                                          commitPushResults(m_state, batch, applied);
-                                          if (pcursor > m_state.cursor)
-                                              m_state.cursor = pcursor;
-                                          finishCycle(true);
-                                      });
+                       pushChunks(batch, 0, false);
+                   });
+}
+
+void SyncModule::pushChunks(const QVector<SyncItem> &allItems, int offset,
+                            bool hadGapOrConflict)
+{
+    if (!m_services || !m_client)
+        return;
+    if (offset >= allItems.size()) {
+        if (hadGapOrConflict && m_conflictFollowups < kMaxConflictFollowups) {
+            ++m_conflictFollowups;
+            m_kickAgain = true; // 有并发变更/冲突被拒：立即补拉收敛，不跳过中间游标
+        } else {
+            m_conflictFollowups = 0;
+        }
+        finishCycle(true);
+        return;
+    }
+    const int count = qMin(kPushBatchSize, int(allItems.size()) - offset);
+    const QVector<SyncItem> chunk = allItems.mid(offset, count);
+    // 出站加密：若本机已设 E2EE 密钥，则仅上传密文信封（服务端盲存），镜像仍保留明文供 LWW 比对
+    QVector<SyncItem> wireChunk;
+    wireChunk.reserve(chunk.size());
+    for (const SyncItem &it : chunk) {
+        wireChunk.append(m_e2eeKey.size() == e2ee::kKeyBytes
+                             ? e2ee::encryptSyncItem(it, m_e2eeKey)
+                             : it);
+    }
+    const qint64 cursorBefore = m_state.cursor;
+    const QString token = Settings::instance().syncToken();
+    m_client->push(serverUrl(), token, wireChunk,
+                   [this, allItems, offset, count, chunk, cursorBefore, hadGapOrConflict](
+                       const QString &perr, const QVector<bool> &applied, qint64 pcursor) {
+                       if (!m_services)
+                           return;
+                       if (isAuthError(perr)) {
+                           handleAuthLost();
+                           finishCycle(false);
+                           return;
+                       }
+                       if (!perr.isEmpty()) {
+                           m_lastError = perr;
+                           finishCycle(false);
+                           return;
+                       }
+                       commitPushResults(m_state, chunk, applied);
+                       bool gapOrConflict = hadGapOrConflict;
+                       if (canAdvanceCursorAfterPush(cursorBefore, chunk.size(), applied,
+                                                     pcursor)) {
+                           m_state.cursor = pcursor;
+                       } else {
+                           // 存在 applied=false 冲突或拉推间有其他设备提交的新 rev：
+                           // 绝不快进游标，留待补拉拉回远端版本收敛
+                           gapOrConflict = true;
+                       }
+                       pushChunks(allItems, offset + count, gapOrConflict);
                    });
 }
 
@@ -483,6 +615,204 @@ void SyncModule::finishCycle(bool ok)
         return; // 补跑轮收尾后再挂长轮询
     }
     kickLongPoll(); // 正常收尾：带最新游标挂单，A 机变更秒级唤醒
+    kickRelayPoll(); // 同步保活手机远程派活长轮询
+}
+
+void SyncModule::reloadE2eeKey()
+{
+    const QString blob = Settings::instance().syncE2eeKeyDpapi();
+    m_e2eeKey = blob.isEmpty() ? QByteArray() : e2ee::unprotectKeyDpapi(blob);
+}
+
+void SyncModule::kickRelayPoll()
+{
+    if (!m_services || !m_hub || !m_client || !active() || m_relayWaitInFlight || m_relayJobRunning)
+        return;
+    m_relayWaitInFlight = true;
+    m_client->relayWait(
+        serverUrl(), Settings::instance().syncToken(), m_relaySinceMs,
+        [this](const QString &err, qint64 latestUpdatedAt, int pendingCount) {
+            m_relayWaitInFlight = false;
+            if (!m_services || !m_hub || !active())
+                return;
+            if (isAuthError(err)) {
+                handleAuthLost();
+                return;
+            }
+            if (!err.isEmpty()) {
+                if (m_relayBackoff) {
+                    m_relayBackoff->start(nextLongPollBackoffMs(m_relayTries));
+                    ++m_relayTries;
+                }
+                return;
+            }
+            m_relayTries = 0;
+            if (latestUpdatedAt > m_relaySinceMs)
+                m_relaySinceMs = latestUpdatedAt;
+            if (pendingCount > 0) {
+                fetchAndRunNextRelayJob();
+            } else {
+                kickRelayPoll();
+            }
+        });
+}
+
+void SyncModule::fetchAndRunNextRelayJob()
+{
+    if (!m_services || !m_hub || !m_client || !active() || m_relayJobRunning)
+        return;
+    m_relayJobRunning = true;
+    m_client->relayPending(
+        serverUrl(), Settings::instance().syncToken(),
+        [this](const QString &err, const QVector<SyncClient::RelayJob> &jobs, qint64 latest) {
+            if (!m_services || !m_hub || !active()) {
+                m_relayJobRunning = false;
+                return;
+            }
+            if (latest > m_relaySinceMs)
+                m_relaySinceMs = latest;
+            if (!err.isEmpty() || jobs.isEmpty()) {
+                m_relayJobRunning = false;
+                kickRelayPoll();
+                return;
+            }
+            const SyncClient::RelayJob target = jobs.first();
+            m_client->relayClaim(
+                serverUrl(), Settings::instance().syncToken(), target.id,
+                [this, target](const QString &claimErr, const SyncClient::RelayJob &claimed) {
+                    if (!m_services || !m_hub || !active()) {
+                        m_relayJobRunning = false;
+                        return;
+                    }
+                    if (!claimErr.isEmpty()) {
+                        // 409 已被其他在线桌面抢占 → 继续看下一条
+                        m_relayJobRunning = false;
+                        kickRelayPoll();
+                        return;
+                    }
+                    const SyncClient::RelayJob job = claimed.id.isEmpty() ? target : claimed;
+                    QString cmd = job.commandPayload;
+                    const bool wantEncryptReply = job.encrypted || m_e2eeKey.size() == e2ee::kKeyBytes;
+                    if (job.encrypted || e2ee::isEncryptedEnvelope(cmd)) {
+                        const QByteArray aad = QByteArrayLiteral("relay-req:") + job.id.toUtf8();
+                        const auto plain = e2ee::decryptEnvelope(m_e2eeKey, cmd, aad);
+                        if (!plain.has_value()) {
+                            m_client->relaySubmitResult(
+                                serverUrl(), Settings::instance().syncToken(), job.id,
+                                QStringLiteral("failed"), QString(), false,
+                                QStringLiteral("桌面端未配置同步加密口令或口令不匹配，无法解密手机指令"),
+                                [this](const QString &) {
+                                    m_relayJobRunning = false;
+                                    kickRelayPoll();
+                                });
+                            return;
+                        }
+                        cmd = QString::fromUtf8(*plain);
+                    }
+                    executeRemoteJobViaGah(job.id, cmd, wantEncryptReply);
+                });
+        });
+}
+
+void SyncModule::executeRemoteJobViaGah(const QString &jobId, const QString &command,
+                                        bool replyEncrypted)
+{
+    const QString gwUrlStr =
+        (m_services && m_services->gahGatewayUrl) ? m_services->gahGatewayUrl() : QString();
+    const QUrl gwUrl(gwUrlStr);
+    const QString gahToken = QUrlQuery(gwUrl).queryItemValue(QStringLiteral("token"));
+    if (!gwUrl.isValid() || gwUrl.host().isEmpty() || gwUrl.port() <= 0 || gahToken.isEmpty()
+        || !m_gahNam) {
+        m_client->relaySubmitResult(
+            serverUrl(), Settings::instance().syncToken(), jobId,
+            QStringLiteral("failed"), QString(), false,
+            QStringLiteral("桌面 GAH 管家未启动或网关未就绪"),
+            [this](const QString &) {
+                m_relayJobRunning = false;
+                kickRelayPoll();
+            });
+        return;
+    }
+
+    QUrl chatUrl;
+    chatUrl.setScheme(gwUrl.scheme().isEmpty() ? QStringLiteral("http") : gwUrl.scheme());
+    chatUrl.setHost(gwUrl.host());
+    chatUrl.setPort(gwUrl.port());
+    chatUrl.setPath(QStringLiteral("/chat"));
+
+    QNetworkRequest req(chatUrl);
+    req.setTransferTimeout(180000); // 允许完整多轮工具调用（最长 3 分钟）
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader(QByteArrayLiteral("Authorization"),
+                     QByteArrayLiteral("Bearer ") + gahToken.toUtf8());
+
+    QJsonObject payload;
+    payload.insert(QStringLiteral("text"),
+                   QStringLiteral("[来自手机远程指令] ") + command);
+    QNetworkReply *reply =
+        m_gahNam->post(req, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+
+    QObject::connect(reply, &QNetworkReply::finished, m_hub,
+                     [this, reply, jobId, replyEncrypted] {
+                         reply->deleteLater();
+                         if (!m_services || !m_hub || !m_client) {
+                             m_relayJobRunning = false;
+                             return;
+                         }
+                         const QByteArray raw = reply->readAll();
+                         QString textOut;
+                         QString errOut;
+                         if (reply->error() != QNetworkReply::NoError) {
+                             errOut = QStringLiteral("GAH 网关调用失败：") + reply->errorString();
+                         } else {
+                             // 解析 SSE data:{...}\n\n 流，聚合 delta 文本
+                             const QList<QByteArray> frames = raw.split('\n');
+                             for (const QByteArray &line : frames) {
+                                 if (!line.startsWith("data:"))
+                                     continue;
+                                 const QJsonDocument d =
+                                     QJsonDocument::fromJson(line.mid(5).trimmed());
+                                 if (!d.isObject())
+                                     continue;
+                                 const QJsonObject o = d.object();
+                                 const QString type = o.value(QStringLiteral("type")).toString();
+                                 if (type == QLatin1String("delta"))
+                                     textOut += o.value(QStringLiteral("text")).toString();
+                                 else if (type == QLatin1String("error"))
+                                     errOut = o.value(QStringLiteral("error")).toString();
+                             }
+                         }
+                         const bool ok = errOut.isEmpty();
+                         QString finalPayload = textOut.trimmed();
+                         if (ok && finalPayload.isEmpty())
+                             finalPayload = QStringLiteral("（桌面管家已执行完成，无文本输出）");
+                         bool sentEncrypted = false;
+                         if (ok && replyEncrypted && m_e2eeKey.size() == e2ee::kKeyBytes) {
+                             const QByteArray aad =
+                                 QByteArrayLiteral("relay-res:") + jobId.toUtf8();
+                             const QString enc =
+                                 e2ee::encryptEnvelope(m_e2eeKey, finalPayload.toUtf8(), aad);
+                             if (!enc.isEmpty()) {
+                                 finalPayload = enc;
+                                 sentEncrypted = true;
+                             }
+                         }
+                         if (m_services && m_services->notify) {
+                             m_services->notify(
+                                 QStringLiteral("手机远程管家"),
+                                 ok ? QStringLiteral("已完成来自手机的远程指令并加密回传")
+                                    : QStringLiteral("远程指令执行失败：") + errOut);
+                         }
+                         m_client->relaySubmitResult(
+                             serverUrl(), Settings::instance().syncToken(), jobId,
+                             ok ? QStringLiteral("done") : QStringLiteral("failed"),
+                             finalPayload, sentEncrypted, errOut,
+                             [this](const QString &) {
+                                 m_relayJobRunning = false;
+                                 // 立即检查是否还有下一条待执行指令
+                                 kickRelayPoll();
+                             });
+                     });
 }
 
 // 长轮询（T-132）：单飞挂 /sync/wait；被唤醒且游标推进 → 立即对账；无变更
@@ -492,7 +822,6 @@ void SyncModule::kickLongPoll()
     if (!m_services || !m_hub || !active() || m_waitInFlight || m_busy)
         return;
     m_waitInFlight = true;
-    m_waitBackoffMs = 5000; // 成功路径归零退避
     m_client->wait(serverUrl(), Settings::instance().syncToken(), m_state.cursor,
                    [this](const QString &err, qint64 cursor) {
                        m_waitInFlight = false;
@@ -508,18 +837,56 @@ void SyncModule::kickLongPoll()
                        if (!err.isEmpty()) {
                            m_lastError = err;
                            if (m_waitBackoff) {
-                               m_waitBackoff->start(m_waitBackoffMs);
-                               m_waitBackoffMs = qMin(m_waitBackoffMs * 2,
-                                                      kWaitBackoffMaxMs);
+                               m_waitBackoff->start(nextLongPollBackoffMs(m_waitTries));
+                               ++m_waitTries;
                            }
                            return;
                        }
+                       m_waitTries = 0; // 仅在长轮询成功回包后归零退避计数
                        if (cursor > m_state.cursor) {
                            reconcile(); // 服务端有变更：立即对账（幂等 pull）
                        } else {
                            kickLongPoll(); // 无变更：原地重挂
                        }
                    });
+}
+
+void SyncModule::pushDesktopNoticeToMobile(const QString &title, const QString &body)
+{
+    if (!active() || !m_client)
+        return;
+    const QString url = serverUrl();
+    const QString token = Settings::instance().syncToken();
+    if (url.isEmpty() || token.isEmpty())
+        return;
+    const QString rawUuid = QUuid::createUuid().toString(QUuid::Id128).left(16);
+    const QString noticeId = QStringLiteral("desk-") + rawUuid;
+    const QString cleanTitle = title.trimmed().left(200);
+    const QString cleanBody = body.trimmed().left(4000);
+    if (cleanTitle.isEmpty())
+        return;
+
+    bool encrypted = false;
+    QString wireTitle = cleanTitle;
+    QString wireBody = cleanBody;
+    if (m_e2eeKey.size() == e2ee::kKeyBytes) {
+        const QString encT = e2ee::encryptEnvelope(
+            m_e2eeKey, cleanTitle.toUtf8(),
+            QByteArrayLiteral("relay-req:") + noticeId.toUtf8());
+        const QString encB = e2ee::encryptEnvelope(
+            m_e2eeKey, cleanBody.toUtf8(),
+            QByteArrayLiteral("relay-res:") + noticeId.toUtf8());
+        if (!encT.isEmpty() && !encB.isEmpty()) {
+            wireTitle = encT;
+            wireBody = encB;
+            encrypted = true;
+        }
+    }
+    m_client->relayPushNotice(url, token, noticeId, wireTitle, wireBody, encrypted,
+                              [](const QString &err) {
+                                  if (!err.isEmpty())
+                                      qWarning("SyncModule: 离桌通知推手机失败：%s", qPrintable(err));
+                              });
 }
 
 void SyncModule::handleAuthLost()
@@ -558,12 +925,16 @@ QString SyncModule::statusLine() const
         return m_lastError.isEmpty()
                    ? QStringLiteral("未登录（下方输入账号登录）")
                    : QStringLiteral("未登录 · %1").arg(m_lastError);
-    const QString base = QStringLiteral("上次同步 %1 · 游标 %2 · 待推 %3")
+    const QString e2eeTag = m_e2eeKey.size() == e2ee::kKeyBytes
+                                ? QStringLiteral(" · E2EE 已开启")
+                                : QString();
+    const QString base = QStringLiteral("上次同步 %1 · 游标 %2 · 待推 %3%4")
                              .arg(m_lastSyncOk.isValid()
                                       ? m_lastSyncOk.toString(QStringLiteral("HH:mm"))
                                       : QStringLiteral("未完成"))
                              .arg(m_state.cursor)
-                             .arg(m_state.pending.size());
+                             .arg(m_state.pending.size())
+                             .arg(e2eeTag);
     return m_lastError.isEmpty() ? base : QStringLiteral("%1 · %2").arg(base, m_lastError);
 }
 

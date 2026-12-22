@@ -837,7 +837,7 @@ describe("gateway 批5：路由注册表与 safeName 加固", () => {
     const routes = buildRoutes(
       { feed: {}, inbox: {}, tasks: {}, questions: {}, handlers: {} } as Parameters<typeof buildRoutes>[0],
     );
-    expect(routes).toHaveLength(49); // 批 3 +/usage/daily；批 4 +dream 三端点；goodybox-cli 切换 -/mcp/module；网页改造批 +/ui/theme；内置域 CLI 门禁 +/cli/tools·/cli/toggle
+    expect(routes).toHaveLength(76); // 批 3 +/usage/daily；批 4 +dream 三端点；goodybox-cli 切换 -/mcp/module；网页改造批 +/ui/theme；内置域 CLI 门禁 +/cli/tools·/cli/toggle；个人知识库与记忆治理 +11 端点；Always-On 守护 +3 端点；分支会话树与 Hooks +4 端点；历史回放/试跑/剪藏/安全规则预设 +4 端点；拖放导入与离线会议纪要 +5 端点
     const keys = routes.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length); // 无重复 method+path
     // 每个 POST 条目显式登记 bodyLimit：number=读体上限；null=显式无体标注

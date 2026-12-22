@@ -147,6 +147,11 @@ export function createMcpAdmin(deps: McpAdminDeps): {
     let dir: string | null = null;
     if (kind === "skills") dir = deps.skillsRoot;
     else if (kind === "home") dir = deps.home;
+    else if (kind === "workspace") dir = path.join(deps.home, "workspace");
+    else if (kind === "memory") dir = path.join(deps.home, "memory");
+    else if (kind === "hooks") dir = path.join(deps.home, "hooks");
+    else if (kind === "meetings") dir = path.join(deps.home, "meetings");
+    else if (kind === "whisper") dir = path.join(deps.home, "whisper");
     else if (kind === "mcp-user") {
       const server = name ? config.mcp.servers?.[name] : undefined;
       if (!server) return { ok: false };

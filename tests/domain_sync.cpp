@@ -4,7 +4,9 @@
 // ============================================================
 #include "test_common.h"
 
+#include "core/alwayson/AlwaysOnPolicy.h"
 #include "core/paths/Paths.h"
+#include "core/sync/E2eeCrypto.h"
 #include "core/sync/SyncEngine.h" // T-130 待办云同步域逻辑（SyncTypes/SyncState 随之）
 #include "core/calendar/CalendarTaskStore.h"
 #include "app/ExternalSyncWatcher.h" // D3：防抖探测/对账分发抽纯决策直测
@@ -401,6 +403,32 @@ private slots:
         QCOMPARE(nextReconcileBackoffMs(-4), 30'000); // 负数：钳制，有定义行为
     }
 
+    // 长轮询退避阶梯：5s→10s→20s→40s→60s 封顶；负数入参钳制为首次档
+    void sync_longpoll_backoff_progression()
+    {
+        QCOMPARE(nextLongPollBackoffMs(0), 5'000);
+        QCOMPARE(nextLongPollBackoffMs(1), 10'000);
+        QCOMPARE(nextLongPollBackoffMs(2), 20'000);
+        QCOMPARE(nextLongPollBackoffMs(3), 40'000);
+        QCOMPARE(nextLongPollBackoffMs(4), 60'000);
+        QCOMPARE(nextLongPollBackoffMs(12), 60'000);
+        QCOMPARE(nextLongPollBackoffMs(-1), 5'000);
+    }
+
+    // 推送后游标安全推进判定：全量 applied 且游标连续才允许快进；冲突或并发空洞禁止快进
+    void sync_push_cursor_advance_guard()
+    {
+        // 全量应用且无并发插入（10 -> 12 对应 2 条）：安全快进
+        QVERIFY(canAdvanceCursorAfterPush(10, 2, {true, true}, 12));
+        // 含 applied=false 冲突：禁止快进（需补拉收敛）
+        QVERIFY(!canAdvanceCursorAfterPush(10, 2, {true, false}, 12));
+        // 拉推之间有其他设备提交了并发 rev（10 -> 13 对应本批仅 2 条）：禁止快进
+        QVERIFY(!canAdvanceCursorAfterPush(10, 2, {true, true}, 13));
+        // 异常响应（长度不匹配或空批）：禁止快进
+        QVERIFY(!canAdvanceCursorAfterPush(10, 2, {true}, 12));
+        QVERIFY(!canAdvanceCursorAfterPush(10, 0, {}, 10));
+    }
+
     // ============================================================
     // ---- D3 测试保护网：ExternalSyncWatcher 抽纯决策（T-147 跨端延迟
     //      桌面侧根因组件；只测纯决策，不起 watcher、不碰真实 dirty 目录） ----
@@ -431,6 +459,93 @@ private slots:
         // 相似名/空名不误触发
         QCOMPARE(externalSyncDirtyKind(QStringLiteral("settings.dirty.bak")), DirtySignal::None);
         QCOMPARE(externalSyncDirtyKind(QString()), DirtySignal::None);
+    }
+
+    // E2EE 端到端加密核心原语：PBKDF2 派生稳定性 + AES-256-GCM 往返 + AAD/篡改拒止 + DPAPI + SyncItem 盲存往返
+    void e2ee_crypto_roundtrip_and_tamper()
+    {
+        const QByteArray k1 = e2ee::deriveMasterKey(QStringLiteral("demo_user"), QStringLiteral("MySecret#2026"));
+        const QByteArray k2 = e2ee::deriveMasterKey(QStringLiteral("  DEMO_USER "), QStringLiteral("MySecret#2026"));
+        const QByteArray kOther = e2ee::deriveMasterKey(QStringLiteral("demo_user"), QStringLiteral("OtherPass#2026"));
+        QCOMPARE(k1.size(), e2ee::kKeyBytes);
+        QCOMPARE(k1, k2);
+        QVERIFY(k1 != kOther);
+
+        // AES-256-GCM 密文信封往返 + 随机 IV 不重复 + 错 AAD/错密钥/篡改必拒
+        const QByteArray aad = QByteArrayLiteral("relay-req:job-1");
+        const QByteArray plain = QByteArrayLiteral("帮我查一下今天的工作摘要");
+        const QString env1 = e2ee::encryptEnvelope(k1, plain, aad);
+        const QString env2 = e2ee::encryptEnvelope(k1, plain, aad);
+        QVERIFY(e2ee::isEncryptedEnvelope(env1));
+        QVERIFY(env1 != env2); // 每次随机 IV
+        QCOMPARE(e2ee::decryptEnvelope(k1, env1, aad).value(), plain);
+        QVERIFY(!e2ee::decryptEnvelope(kOther, env1, aad).has_value());
+        QVERIFY(!e2ee::decryptEnvelope(k1, env1, QByteArrayLiteral("relay-req:job-2")).has_value());
+        QString tampered = env1;
+        tampered[tampered.size() - 2] = (tampered.at(tampered.size() - 2) == QLatin1Char('A'))
+                                            ? QLatin1Char('B') : QLatin1Char('A');
+        QVERIFY(!e2ee::decryptEnvelope(k1, tampered, aad).has_value());
+
+        // Win32 DPAPI 本机密钥封装/解封
+        const QString dpapi = e2ee::protectKeyDpapi(k1);
+        QVERIFY(!dpapi.isEmpty());
+        QCOMPARE(e2ee::unprotectKeyDpapi(dpapi), k1);
+
+        // SyncItem 盲存加密往返：上传字段明文置空，拉回后完整还原
+        SyncItem item;
+        item.uuid = QStringLiteral("e2ee-todo-99");
+        item.date = QDate(2026, 12, 21);
+        item.title = QStringLiteral("机密评审会");
+        item.desc = QStringLiteral("讨论核心架构");
+        item.text = QStringLiteral("机密评审会");
+        item.done = true;
+        item.time = QStringLiteral("15:30");
+        item.remindMinutes = 15;
+        item.updatedAt = 1797864000000;
+
+        const SyncItem wire = e2ee::encryptSyncItem(item, k1);
+        QVERIFY(wire.title.isEmpty() && wire.desc.isEmpty() && wire.text.isEmpty() && wire.time.isEmpty());
+        QVERIFY(e2ee::isEncryptedEnvelope(wire.cipher));
+        bool ok = false;
+        const SyncItem restored = e2ee::decryptSyncItem(wire, k1, &ok);
+        QVERIFY(ok);
+        QCOMPARE(restored.title, item.title);
+        QCOMPARE(restored.desc, item.desc);
+        QCOMPARE(restored.done, true);
+        QCOMPARE(restored.time, item.time);
+        QCOMPARE(restored.remindMinutes, 15);
+        // 错口令解密失败不崩溃
+        bool okBad = true;
+        (void)e2ee::decryptSyncItem(wire, kOther, &okBad);
+        QVERIFY(!okBad);
+    }
+
+    // Windows Always-On 守护隐私过滤与新文件白名单单测
+    void alwayson_privacy_and_file_filter()
+    {
+        // 文件过滤：临时/未下完/Office 锁文件拦截，个人常见文档放行
+        QVERIFY(!alwayson::shouldWatchFileName(QStringLiteral("report.crdownload")));
+        QVERIFY(!alwayson::shouldWatchFileName(QStringLiteral("~$财务报表.docx")));
+        QVERIFY(!alwayson::shouldWatchFileName(QStringLiteral("desktop.ini")));
+        QVERIFY(!alwayson::shouldWatchFileName(QStringLiteral("installer.exe")));
+        QVERIFY(alwayson::shouldWatchFileName(QStringLiteral("2026-12-22_合同.pdf")));
+        QVERIFY(alwayson::shouldWatchFileName(QStringLiteral("会议纪要.md")));
+
+        // 密码软件黑名单拦截
+        QVERIFY(alwayson::isSensitiveClipboardProcess(QStringLiteral("c:/program files/keepass/keepass.exe")));
+        QVERIFY(alwayson::isSensitiveClipboardProcess(QStringLiteral("c:/users/u/appdata/local/1password/1password.exe")));
+        QVERIFY(!alwayson::isSensitiveClipboardProcess(QStringLiteral("c:/program files/google/chrome/chrome.exe")));
+
+        // 剪贴板敏感凭据防火墙：拦截 API Key、私钥、密码赋值、银行卡号与短碎片
+        QVERIFY(!alwayson::shouldCaptureClipboardText(QStringLiteral("123456")));
+        QVERIFY(!alwayson::shouldCaptureClipboardText(QStringLiteral("sk-1234567890abcdef1234567890abcdef")));
+        QVERIFY(!alwayson::shouldCaptureClipboardText(QStringLiteral("password=MySuperSecretValue123456789")));
+        QVERIFY(!alwayson::shouldCaptureClipboardText(QStringLiteral("6222 0210 0111 2345 678")));
+        QVERIFY(!alwayson::shouldCaptureClipboardText(QStringLiteral("-----BEGIN RSA PRIVATE KEY-----\nMIIE...")));
+        // 放行链接与有价值的长笔记
+        QVERIFY(alwayson::shouldCaptureClipboardText(QStringLiteral("https://example.com/article/ai-memory-notes")));
+        QVERIFY(alwayson::shouldCaptureClipboardText(
+            QStringLiteral("明天上午十点记得和产品团队对齐下个季度的个人知识库需求清单")));
     }
 };
 

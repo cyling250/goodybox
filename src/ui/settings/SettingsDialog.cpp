@@ -25,8 +25,10 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QListWidget>
 #include <QPainter>
 #include <QSignalBlocker>
@@ -1046,6 +1048,64 @@ QWidget *SettingsDialog::buildSyncPage()
     accountCard->setTrailingWidget(accountRow);
     accountGroup->addCard(accountCard);
 
+    // ---- 端到端加密（E2EE，独立口令 PBKDF2 + AES-256-GCM + DPAPI）----
+    auto *e2eeCard = new SettingCard(
+        QStringLiteral("端到端加密（E2EE）"),
+        QStringLiteral("独立加密口令与登录密码分离，云端盲存密文；同样加密手机远程派活指令与回信"),
+        page);
+    auto *e2eeLabel = new QLabel(e2eeCard);
+    e2eeLabel->setObjectName("settingsHint");
+    auto refreshE2ee = [this, e2eeLabel] {
+        const bool on = (m_services && m_services->syncE2eeEnabled)
+                            ? m_services->syncE2eeEnabled()
+                            : !Settings::instance().syncE2eeKeyDpapi().isEmpty();
+        e2eeLabel->setText(on ? QStringLiteral("🔒 已开启（本机 DPAPI 保护）")
+                              : QStringLiteral("未开启（云端明文存储）"));
+    };
+    refreshE2ee();
+    auto *e2eeSetBtn = new QPushButton(QStringLiteral("设置加密口令…"), e2eeCard);
+    auto *e2eeClearBtn = new QPushButton(QStringLiteral("清除"), e2eeCard);
+    connect(e2eeSetBtn, &QPushButton::clicked, e2eeCard, [this, refreshE2ee] {
+        if (!m_services || !m_services->syncSetE2eePassphrase)
+            return;
+        bool ok = false;
+        const QString pass = QInputDialog::getText(
+            this, QStringLiteral("设置同步加密口令（E2EE）"),
+            QStringLiteral("请输入独立加密口令（至少 6 位，手机端需输入相同口令才能解密）："),
+            QLineEdit::Password, QString(), &ok);
+        if (!ok)
+            return;
+        if (pass.trimmed().size() < 6) {
+            QMessageBox::warning(this, QStringLiteral("口令过短"),
+                                 QStringLiteral("同步加密口令至少需要 6 个字符。"));
+            return;
+        }
+        if (!m_services->syncSetE2eePassphrase(pass)) {
+            QMessageBox::warning(this, QStringLiteral("设置失败"),
+                                 QStringLiteral("密钥派生或 DPAPI 封装失败。"));
+            return;
+        }
+        refreshE2ee();
+        QMessageBox::information(
+            this, QStringLiteral("端到端加密已开启"),
+            QStringLiteral("已通过 Windows DPAPI 安全缓存加密密钥，并已触发全量加密同步。"));
+    });
+    connect(e2eeClearBtn, &QPushButton::clicked, e2eeCard, [this, refreshE2ee] {
+        if (!m_services || !m_services->syncSetE2eePassphrase)
+            return;
+        m_services->syncSetE2eePassphrase(QString());
+        refreshE2ee();
+    });
+    auto *e2eeRow = new QWidget(e2eeCard);
+    auto *e2eeLay = new QHBoxLayout(e2eeRow);
+    e2eeLay->setContentsMargins(0, 0, 0, 0);
+    e2eeLay->setSpacing(8);
+    e2eeLay->addWidget(e2eeLabel, 1);
+    e2eeLay->addWidget(e2eeSetBtn);
+    e2eeLay->addWidget(e2eeClearBtn);
+    e2eeCard->setTrailingWidget(e2eeRow);
+    accountGroup->addCard(e2eeCard);
+
     // ---- 状态 ----
     auto *statusGroup = new SettingCardGroup(QStringLiteral("状态"), page);
     lay->addWidget(statusGroup);
@@ -1342,7 +1402,7 @@ void SettingsDialog::applyTheme()
                       "QToolTip { background: %5; color: %3; border: 1px solid %6;"
                       "  padding: 4px 8px; }")
                       .arg(t.bgBase, t.divider, t.textPrimary, t.bgSubtle,
-                           t.bgCard, t.cardStroke, t.bgCardHover, t.textSecondary) +
+                           t.bgCard, t.cardStroke, t.bgCardHover) +
                   QStringLiteral("QWidget#settingCardSeparator { background: %1; }"
                                  "#settingsHint { color: %2; font-size: 12px; }"
                                  "QToolButton { background: %3; border: 1px solid %4;"

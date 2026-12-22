@@ -216,9 +216,9 @@ describe("dream/state.json", () => {
     expect(readDreamState(home)).toEqual({ cursorTsMs: 0, lastRunAtMs: 0 });
     writeDreamState(home, { cursorTsMs: 123, lastRunAtMs: 456 });
     expect(readDreamState(home)).toEqual({ cursorTsMs: 123, lastRunAtMs: 456 });
-    const now = Date.now();
-    expect(sameLocalDay(now, now - 3600_000)).toBe(true);
-    expect(sameLocalDay(now, now - 26 * 3600_000)).toBe(false);
+    const noon = new Date(2026, 11, 22, 12, 0, 0).getTime();
+    expect(sameLocalDay(noon, noon - 3600_000)).toBe(true);
+    expect(sameLocalDay(noon, noon - 26 * 3600_000)).toBe(false);
   });
 });
 

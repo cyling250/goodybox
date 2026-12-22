@@ -42,6 +42,7 @@ signals:
     // 由 PinModule 经共享 OCR 服务与翻译服务处理（结果走托盘气泡 + 剪贴板）
     void ocrRequested(const QPixmap &pixmap);
     void translateRequested(const QPixmap &pixmap);
+    void butlerRequested(const QPixmap &pixmap);
 
 protected:
     void paintEvent(QPaintEvent *event) override;

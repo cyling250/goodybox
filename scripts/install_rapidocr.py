@@ -60,13 +60,26 @@ def proxy_env():
     return env
 
 
+def build_opener():
+    # 优先遵循环境变量 HTTP_PROXY/HTTPS_PROXY 与系统代理设置，不再硬编码私人端口
+    http_p = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")
+    https_p = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if http_p or https_p:
+        proxies = {}
+        if http_p:
+            proxies["http"] = http_p
+        if https_p:
+            proxies["https"] = https_p
+        return urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+    return urllib.request.build_opener()
+
+
 def download(url, dest):
     if os.path.exists(dest):
         print("cached:", dest)
         return
     print("downloading:", url)
-    proxy = urllib.request.ProxyHandler({"http": PROXY, "https": PROXY})
-    opener = urllib.request.build_opener(proxy)
+    opener = build_opener()
     with opener.open(url, timeout=300) as resp, io.open(dest, "wb") as f:
         f.write(resp.read())
     print("saved:", dest, os.path.getsize(dest), "bytes")

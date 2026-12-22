@@ -39,8 +39,17 @@ def main():
     tgz = os.path.join(OUT, f"zxing-cpp-{VERSION}.tar.gz")
     if not os.path.exists(tgz):
         print("downloading:", URL)
-        proxy = urllib.request.ProxyHandler({"http": PROXY, "https": PROXY})
-        opener = urllib.request.build_opener(proxy)
+        http_p = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")
+        https_p = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+        if http_p or https_p:
+            proxies = {}
+            if http_p:
+                proxies["http"] = http_p
+            if https_p:
+                proxies["https"] = https_p
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+        else:
+            opener = urllib.request.build_opener()
         with opener.open(URL, timeout=120) as resp, io.open(tgz, "wb") as f:
             f.write(resp.read())
         print("saved:", tgz, os.path.getsize(tgz), "bytes")

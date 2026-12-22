@@ -19,6 +19,8 @@ export interface ProviderConfig {
   contextTokens: number;
   /** 思考强度（T-116）：off/low/medium/high——逐商映射见 provider.applyThinking */
   thinking?: ThinkingLevel;
+  /** 可选后台省钱模型（定时任务/做梦/自动晨报优先使用；留空则与主模型一致） */
+  backgroundModel?: string;
 }
 
 /** 用户自定义 MCP server（T-120：多 server 管理，网页增删改查） */

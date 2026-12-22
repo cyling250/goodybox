@@ -230,11 +230,26 @@ describe("思考强度矩阵（applyThinking 逐商映射）", () => {
     expect(body.thinking).toEqual({ type: "disabled" });
   });
 
-  it("deepseek thinking 开 → 模型切 deepseek-reasoner 口径（无 thinking/reasoning_effort 字段）", async () => {
-    const body = await firstBody("deepseek", "medium");
-    expect(body.model).toBe("deepseek-reasoner");
-    expect("thinking" in body).toBe(false);
-    expect("reasoning_effort" in body).toBe(false);
+  it("deepseek 官方 deepseek-chat + thinking 开 → 模型切 deepseek-reasoner；自定义模型名绝不被劫持", async () => {
+    const server1 = await start([{ sse: stopFrames("好") }]);
+    await makeProvider(server1, { presetId: "deepseek", model: "deepseek-chat", thinking: "medium" }).turn(
+      [{ role: "user", content: "x" }],
+      [],
+    );
+    const body1 = JSON.parse(server1.seen[0].body) as Record<string, unknown>;
+    expect(body1.model).toBe("deepseek-reasoner");
+    expect("thinking" in body1).toBe(false);
+    expect("reasoning_effort" in body1).toBe(false);
+
+    // 第三方中转站/自定义模型名：保持原模型名不劫持，改传标准 reasoning_effort
+    const server2 = await start([{ sse: stopFrames("好") }]);
+    await makeProvider(server2, { presetId: "deepseek", model: "deepseek-v4.1-flash-fast", thinking: "medium" }).turn(
+      [{ role: "user", content: "x" }],
+      [],
+    );
+    const body2 = JSON.parse(server2.seen[0].body) as Record<string, unknown>;
+    expect(body2.model).toBe("deepseek-v4.1-flash-fast");
+    expect(body2.reasoning_effort).toBe("medium");
   });
 
   it("deepseek thinking 关 → 模型保持原值、不附加任何思考字段", async () => {
@@ -376,12 +391,12 @@ describe("400/422 思考参数剥离降级重试", () => {
     expect("thinking" in (JSON.parse(server.seen[1].body) as Record<string, unknown>)).toBe(false);
   });
 
-  it("deepseek 首响 422 → 第二次请求模型回退原值且无思考字段", async () => {
+  it("deepseek 首响 422 或中转站 503 model_not_found → 自动剥离思考参数并回退原模型名成功", async () => {
     const server = await start([
       { status: 422, body: "unprocessable entity" },
       { sse: stopFrames("ok") },
     ]);
-    const result = await makeProvider(server, { presetId: "deepseek", thinking: "low" }).turn(
+    const result = await makeProvider(server, { presetId: "deepseek", model: "deepseek-chat", thinking: "low" }).turn(
       [{ role: "user", content: "x" }],
       [],
     );
@@ -390,8 +405,22 @@ describe("400/422 思考参数剥离降级重试", () => {
     const first = JSON.parse(server.seen[0].body) as Record<string, unknown>;
     const second = JSON.parse(server.seen[1].body) as Record<string, unknown>;
     expect(first.model).toBe("deepseek-reasoner");
-    expect(second.model).toBe("test-model"); // 模型切回原口径
+    expect(second.model).toBe("deepseek-chat"); // 模型切回原口径
     expect("thinking" in second).toBe(false);
     expect("reasoning_effort" in second).toBe(false);
+
+    // 中转站返回 503 + model_not_found：同样自动剥离降级重试成功
+    const relayServer = await start([
+      { status: 503, body: '{"error":{"code":"model_not_found","message":"No available channel for model deepseek-reasoner"}}' },
+      { sse: stopFrames("relay-ok") },
+    ]);
+    const relayRes = await makeProvider(relayServer, {
+      presetId: "deepseek",
+      model: "deepseek-chat",
+      thinking: "medium",
+    }).turn([{ role: "user", content: "你好" }], []);
+    expect(relayRes.message.content).toBe("relay-ok");
+    expect(relayServer.seen).toHaveLength(2);
+    expect(JSON.parse(relayServer.seen[1].body).model).toBe("deepseek-chat");
   });
 });

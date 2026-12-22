@@ -99,6 +99,10 @@ public:
     // 事件入收件表（持久 inbox.json，60s 排空拍投 GAH 网关；3 次退避进死信）
     std::function<void(const QString &source, const QString &text)> submitAgentEvent;
 
+    // ---- 贡献点：Always-On 离桌锁屏态与手机加密推送（AlwaysOnModule / SyncModule 发布） ----
+    std::function<bool()> isScreenLocked;
+    std::function<void(const QString &title, const QString &body)> relayPushDesktopNotice;
+
     // ---- 托盘死信角标（组合根发布；AgentInboxModule 置数，T-108 M2/D3） ----
     // n>0: 托盘图标合成角标+tooltip；n=0: 还原底图
     std::function<void(int)> agentSetDeadLetterBadge;
@@ -134,6 +138,9 @@ public:
                        const std::function<void(const QString &)> &)> syncChangePassword;
     // 退出登录（SyncModule 发布；注销 token 并清 ini 凭据）
     std::function<void(const std::function<void(const QString &)> &)> syncLogout;
+    // 端到端加密（E2EE）：设置独立加密口令（空串=清除），派生 32B 密钥经 DPAPI 落盘，并触发全量加密同步
+    std::function<bool(const QString &passphrase)> syncSetE2eePassphrase;
+    std::function<bool()> syncE2eeEnabled;
     // 401 登录失效强制重登弹窗（组合根/UI 层发布，批 A2；SyncModule 消费）：
     // pull/push/wait 任一路感知 401（token 被服务端吊销/改密失效）时由
     // SyncModule::handleAuthLost 触发——模态弹「登录已失效，请重新登录」，

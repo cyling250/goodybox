@@ -15,6 +15,7 @@
 import os
 import subprocess
 import sys
+import urllib.request
 
 QT_VERSION = "6.8.3"
 # aqt 安装命令需要完整架构名 win64_msvc2022_64
@@ -35,8 +36,13 @@ KIT_DIR = os.path.join(TOOLS_QT, QT_VERSION, INSTALL_DIR_NAME)
 
 def proxy_env():
     env = os.environ.copy()
-    env.setdefault("HTTP_PROXY", PROXY)
-    env.setdefault("HTTPS_PROXY", PROXY)
+    # 优先尊重用户环境中的 HTTP_PROXY/HTTPS_PROXY；未设置时读取系统代理配置
+    if not env.get("HTTP_PROXY") and not env.get("HTTPS_PROXY"):
+        sys_proxies = urllib.request.getproxies()
+        if sys_proxies.get("http"):
+            env["HTTP_PROXY"] = sys_proxies["http"]
+        if sys_proxies.get("https"):
+            env["HTTPS_PROXY"] = sys_proxies["https"]
     return env
 
 
@@ -88,10 +94,11 @@ def download():
 
 def main():
     if not running_in_venv():
-        # 以系统/管理解释器启动：先确保 .venv 存在，再切换进去重新执行
+        # 以系统/管理解释器启动：先确保 .venv 存在，再同步子进程执行。
+        # 注意：Windows CRT 的 os.execv 会异步派生并立刻退出父进程，导致终端/CI
+        # 提前返回且子进程被 Job Object 终止，故改用 subprocess.call 同步等待
         create_venv_if_missing()
-        os.execv(VENV_PY, [VENV_PY, os.path.abspath(__file__)])
-        return  # 不会到达这里（execv 已替换进程）
+        sys.exit(subprocess.call([VENV_PY, os.path.abspath(__file__)] + sys.argv[1:]))
     ensure_aqtinstall()
     download()
 

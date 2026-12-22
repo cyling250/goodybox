@@ -81,6 +81,18 @@ PriorityRec *findRec(UINT vk)
     return nullptr;
 }
 
+// 按 vk 查找已吞下 down 的条目（用于配对吞掉 up）：用户松开组合键时常先松修饰键
+// 再松主键，此时 modifiersMatch 已为 false，必须按 vk + held 配对复位，避免 held 残留
+// 导致 2 秒内重复按该热键被误判为自动重复而哑火，同时避免裸 up 漏入前台窗口
+PriorityRec *findHeldRec(UINT vk)
+{
+    for (auto &rec : g_pri) {
+        if (rec.vk == vk && rec.held)
+            return &rec;
+    }
+    return nullptr;
+}
+
 LRESULT CALLBACK priorityKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 {
     // T-068 取证打点：机理同 GlobalMouseHook（见 MainThreadProbe 头注释）
@@ -93,35 +105,34 @@ LRESULT CALLBACK priorityKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         const UINT msg = static_cast<UINT>(wParam);
         const bool down = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
         const bool up = (msg == WM_KEYUP || msg == WM_SYSKEYUP);
-        if (down || up) {
+        if (down) {
             const auto *info = reinterpret_cast<const KBDLLHOOKSTRUCT *>(lParam);
             if (PriorityRec *rec = findRec(info->vkCode)) {
-                if (modifiersMatch(rec->modifiers)) {
-                    if (down) {
-                        // 重复识别：held 且距上次吞键 <2s 判为按住不放的自动重复
-                        //（正常重复间隔毫秒级；2s 宽限兼顾"钩子漏掉 up 后的陈旧
-                        // held"——此时视为新按触发，避免热键从此哑死）。
-                        // 判定抽纯为 hotkeyPriorityAutoRepeat（无符号回绕语义一致）
-                        const bool repeat = hotkeyPriorityAutoRepeat(
-                            rec->held, quint32(rec->lastDown), quint32(info->time));
-                        rec->lastDown = info->time;
-                        if (!repeat) {
-                            rec->held = true;
-                            // 零耗时纪律：只入队，触发在主线程事件循环；
-                            // 字符串签名须与 activated 形参表一致（失配=事件静默丢失）
-                            QMetaObject::invokeMethod(g_owner, "activated",
-                                                      Qt::QueuedConnection,
-                                                      Q_ARG(int, rec->id));
-                        }
-                        // 吞键：重复键同样吞、只是不再触发（对齐 MOD_NOREPEAT 语义）
-                        return 1;
-                    }
-                    if (rec->held) {
-                        // 只配对吞掉自己吞过 down 的 up；别处漏出的裸 up 放行
-                        rec->held = false;
-                        return 1;
-                    }
+                // 重复识别：held 且距上次吞键 <2s 判为按住不放的自动重复
+                //（正常重复间隔毫秒级；2s 宽限兼顾"钩子漏掉 up 后的陈旧
+                // held"——此时视为新按触发，避免热键从此哑死）。
+                // 判定抽纯为 hotkeyPriorityAutoRepeat（无符号回绕语义一致）
+                const bool repeat = hotkeyPriorityAutoRepeat(
+                    rec->held, quint32(rec->lastDown), quint32(info->time));
+                rec->lastDown = info->time;
+                if (!repeat) {
+                    rec->held = true;
+                    // 零耗时纪律：只入队，触发在主线程事件循环；
+                    // 字符串签名须与 activated 形参表一致（失配=事件静默丢失）
+                    QMetaObject::invokeMethod(g_owner, "activated",
+                                              Qt::QueuedConnection,
+                                              Q_ARG(int, rec->id));
                 }
+                // 吞键：重复键同样吞、只是不再触发（对齐 MOD_NOREPEAT 语义）
+                return 1;
+            }
+        } else if (up) {
+            const auto *info = reinterpret_cast<const KBDLLHOOKSTRUCT *>(lParam);
+            if (PriorityRec *rec = findHeldRec(info->vkCode)) {
+                // 配对吞掉自己吞过 down 的 up（不要求修饰键仍处于按下态）；
+                // 别处漏出的裸 up 放行
+                rec->held = false;
+                return 1;
             }
         }
     }
