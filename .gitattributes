@@ -1,0 +1,16 @@
+# 行尾与二进制策略（配合 core.autocrlf=true）
+# 文本文件入库统一 LF，检出按 eol 规则；下述显式规则优先于 text=auto。
+* text=auto
+*.png binary
+*.jpg binary
+*.ico binary
+*.gif binary
+*.onnx binary
+*.jar binary
+*.ttf binary
+*.eot binary
+*.woff binary
+*.sh text eol=lf
+*.qml text
+*.cmd text eol=crlf
+*.bat text eol=crlf

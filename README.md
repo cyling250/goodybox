@@ -7,7 +7,7 @@
 ![Qt 6.8](https://img.shields.io/badge/Qt-6.8.3-41CD52)
 ![OCR](https://img.shields.io/badge/OCR-RapidOCR%20onnx-5C3EE8)
 
-GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热键一按，工具就「Pop」地弹出来，AI 管家随叫随到。当前内置**全场景截图、贴图、本地离线 OCR 文字识别与大模型翻译、活动监控、GAH 自研智能体管家（always-on：事件唤醒/七栏目网页/31 件域工具/MCP）、桌面日历与代办提醒、桌面收纳盒、截图历史、全盘文件秒搜**，持续新增小工具。
+GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热键一按，工具就「Pop」地弹出来，AI 管家随叫随到。当前内置**全场景截图、贴图、本地离线 OCR 文字识别与大模型翻译、活动监控、GAH 自研智能体管家（always-on：事件唤醒/七栏目网页/29 件域工具/自定义 MCP）、桌面日历与代办提醒、桌面收纳盒、截图历史、全盘文件秒搜**，持续新增小工具。
 
 **适合谁用**：需要截图 + 文字识别 + 翻译的开发者、学生、办公人员；偏好离线 OCR 和私有 API 部署的用户。
 
@@ -27,12 +27,12 @@ GoodyBox 是一个常驻系统托盘的 Windows 智能管家工具箱——热�
 | **领域与术语表** | 设置中自定义翻译领域与专有名词翻译对，自动注入翻译提示词 | - |
 | **窗口智能识别** | 自动识别鼠标下的窗口/控件级矩形（输入框、按钮、局部面板），辅助精确框选 | 截图时自动 |
 | **活动监控**（可选） | 键入记录 + 窗口活跃时间线 + 中文上屏 OCR 快照，按天存本地 JSONL（`%LOCALAPPDATA%\GoodyBox\GoodyBox\monitor\`），供 GAH 管家生成「本日工作记录」。密码框自动打码（记 ● 占位）；中文输入经本地 OCR 识别上屏文字、截图即用即删；日志按保留期自动清理 | 设置 → 活动监控（默认关闭） |
-| **GAH 智能体管家**（自研 always-on） | GoodyBox 自研 harness（Node/TS 侧车，家目录 `%LOCALAPPDATA%\GoodyBox\gah`）：**七栏目网页**（侧边栏三分区——工作区：对话 / 收件箱 / 自动化任务 / 上下文管理，扩展：技能 / MCP，设置：智能体设置）浏览器访问，设置页「打开」或 `Ctrl+G`；**事件驱动**——手动指令卡（`Ctrl+Alt+G`）派活、收件表 60s 排空、`schedule_wake` 定时唤醒（durable 重启不丢）；**31 件 `goodybox_*` 域工具**越界唯一通道；工作区围栏 + 审批白名单 + 提示词禁令三重边界；**记忆三级承载**（MEMORY.md 索引 / 主题文件 / 归档）+ token 压力制压缩；**定时任务**：内置三条（记录归纳 / 月报探查 / 待办自动管理，GoodyBox 定时器驱动 wake，间隔 CRON 网页可调，待办自动管理设置页可关）+ 用户自定义 CRON 任务；日/月工作摘要按约定路径落盘，供桌面日历展示 | `Ctrl+G` / `Ctrl+Alt+G` / 设置页 |
-| **桌面日历** | 贴壁纸常驻月历（壁纸之上、桌面图标之下，照搬 DesktopCal 3.33 同路线：Win32 注入 DLL 子类化 Explorer + 共享内存位图）；主题底板色 × 透明度（四套配色：墨玉/松烟/云白/暖沙，20%–100%）；农历/节气/节日/ISO 周数/今日高亮；**双击日期**开当日**代办卡片列表**（每条一张圆角卡：左缘 `::` 把手**拖拽换位排序**、标题行带时间/提醒胶囊；点标题 300ms 平滑展开**简介**（只读；点卡片右上 ✏ 回填底部输入区编辑，回车保存）；卡体横滑或点 × **滑走删除**——过 40% 项宽或快甩飞出、高度收零再删；系统开「减少动态」全部直达终态、键盘 ↑↓/空格/Delete 等价操作；输入区两行：标题（≤10 字，可拖入文本/文件）+「全天/定时」+ 只选时分的定时器，第二行简介固定 4 行块；标题/简介回车都确认、Shift+Enter 换行；勾选完成 / 单独改提前量）；**代办三色**：白=等待做、绿=做完了、红=超时了（往日未完成与今日过点未完成标红，往日可补记改）；带时间的代办到期前按提前量**弹置顶 Windows 提醒窗**（标记完成 / 稍后 10 分钟 / 关闭；全局默认提前量可设，单条可单独覆盖）；agent 经 MCP 直读代办（`goodybox_todo_list`）；增删改走提案裁决（`goodybox_todo_add/complete/delete/edit` 生成提案，桌面弹窗逐条裁决后生效；title ≤10 字 / desc 简介任意长度）；功能入口收编进设置页桌面日历页（内容搜索/选择日期/导出导入/调整位置和大小/隐藏清单与内容/启停）；Explorer 重启 2s 内自愈；右键、框选、图标拖动完全不受影响 | 设置 → 桌面日历 |
+| **GAH 智能体管家**（自研 always-on） | GoodyBox 自研 harness（Node/TS 侧车，家目录 `%LOCALAPPDATA%\GoodyBox\gah`）：**七栏目网页**（侧边栏三分区——工作区：对话 / 收件箱 / 自动化任务 / 上下文管理，扩展：技能 / MCP，设置：智能体设置）浏览器访问，设置页「打开」或 `Ctrl+G`；**事件驱动**——手动指令卡（`Ctrl+Alt+G`）派活、收件表 60s 排空、`schedule_wake` 定时唤醒（durable 重启不丢）；**29 件 `goodybox_*` 域工具**（经 `goodybox-cli.exe` shell 直调）越界唯一通道；工作区围栏 + 审批白名单 + 提示词禁令三重边界；**记忆三级承载**（MEMORY.md 索引 / 主题文件 / 归档）+ token 压力制压缩；**定时任务**：内置三条（记录归纳 / 月报探查 / 待办自动管理，GoodyBox 定时器驱动 wake，间隔 CRON 网页可调，待办自动管理设置页可关）+ 用户自定义 CRON 任务；日/月工作摘要按约定路径落盘，供桌面日历展示 | `Ctrl+G` / `Ctrl+Alt+G` / 设置页 |
+| **桌面日历** | 贴壁纸常驻月历（壁纸之上、桌面图标之下，照搬 DesktopCal 3.33 同路线：Win32 注入 DLL 子类化 Explorer + 共享内存位图）；主题底板色 × 透明度（四套配色：墨玉/松烟/云白/暖沙，20%–100%）；农历/节气/节日/ISO 周数/今日高亮；**双击日期**开当日**代办卡片列表**（每条一张圆角卡：左缘 `::` 把手**拖拽换位排序**、标题行带时间/提醒胶囊；点标题 300ms 平滑展开**简介**（只读；点卡片右上 ✏ 回填底部输入区编辑，回车保存）；卡体横滑或点 × **滑走删除**——过 40% 项宽或快甩飞出、高度收零再删；系统开「减少动态」全部直达终态、键盘 ↑↓/空格/Delete 等价操作；输入区两行：标题（≤10 字，可拖入文本/文件）+「全天/定时」+ 只选时分的定时器，第二行简介固定 4 行块；标题/简介回车都确认、Shift+Enter 换行；勾选完成 / 单独改提前量）；**代办三色**：白=等待做、绿=做完了、红=超时了（往日未完成与今日过点未完成标红，往日可补记改）；带时间的代办到期前按提前量**弹置顶 Windows 提醒窗**（标记完成 / 稍后 10 分钟 / 关闭；全局默认提前量可设，单条可单独覆盖）；agent 经 goodybox-cli 直读代办（`goodybox_todo_list`）；增删改走提案裁决（`goodybox_todo_add/complete/delete/edit` 生成提案，桌面弹窗逐条裁决后生效；title ≤10 字 / desc 简介任意长度）；功能入口收编进设置页桌面日历页（内容搜索/选择日期/导出导入/调整位置和大小/隐藏清单与内容/启停）；Explorer 重启 2s 内自愈；右键、框选、图标拖动完全不受影响 | 设置 → 桌面日历 |
 | **桌面收纳盒** | 文件夹门户式桌面面板：一盒绑定一个真实文件夹的桌面视图（贴壁纸层级，与桌面日历同一注入通道），条目实时同步、双击打开文件；格子布局行数随条目自动增高、超容量翻页，盒是视图不搬文件，多盒并存 | 设置 → 通用（管理 / 显隐） |
-| **截图历史** | 贴图张贴时自动存一份到本地截图库（`%LOCALAPPDATA%\GoodyBox\GoodyBox\captures\年-月\`），后台服务逐张本地 OCR 写 `.label.json` 侧车标注（文本 + 时间戳，零 token），供 GAH agent 经 MCP 工具检索解读；保留 30 天，启动时 + 每日自动清理过期 PNG | 自动（后台服务） |
+| **截图历史** | 贴图张贴时自动存一份到本地截图库（`%LOCALAPPDATA%\GoodyBox\GoodyBox\captures\年-月\`），后台服务逐张本地 OCR 写 `.label.json` 侧车标注（文本 + 时间戳，零 token），供 GAH agent 经 goodybox-cli 工具检索解读；保留 30 天，启动时 + 每日自动清理过期 PNG | 自动（后台服务） |
 | **全盘文件秒搜** | Everything 式本地文件名即时搜索：五卷快照秒载（$MFT 直读 + USN 增量实时更新），`path:` / `ext:` / `size:` 过滤语法，多词 AND 与 `*`/`?` 通配符；索引后台建立，重建期间用部分就绪的索引，兼容模式卷照样可搜 | `Ctrl+Q`（设置 → 快捷键 可改键） |
-| **MCP 服务器** | 九个独立模块 server（MCP stdio，`goodybox_mcp_<模块>.exe`），由 GAH 侧车 McpHub 按模块拉起/停收，把桌面能力以 31 件 `goodybox_*` 工具分域暴露给 agent：日历（日程增删查与显示设置读写）、代办（清单增删改查与完成标记）、活动监控（日志读取与监控设置）、收纳盒（目录查询与内容增删）、翻译（术语注入文本翻译）、系统设置（系统信息与应用设置读写）、截图识别（整屏截图 / 离线 OCR / 截图历史检索）、全局搜索（全盘文件秒搜）、摘要（日/月报落盘、读取与检索） | 自动（GAH 按模块拉起） |
+| **内置域接口（goodybox-cli）** | 内置能力以 29 件 `goodybox_*` 域工具按九个模块分域，AI 经 shell 直调 `goodybox-cli.exe` 单体调用（子命令即工具名，可带/不带 `goodybox_` 前缀，`--json` 传参，`goodybox-cli tools` 列出全部 schema）：日历（日程增删查与显示设置读写）、代办（清单增删改查与完成标记）、活动监控（日志读取与监控设置）、收纳盒（目录查询与内容增删）、翻译（术语注入文本翻译）、系统设置（系统信息与应用设置读写）、截图识别（截图历史检索）、全局搜索（全盘文件秒搜）、摘要（日/月报落盘、读取与检索）。原九个 stdio 模块 server（`goodybox_mcp_<模块>.exe`）已随 T-138 路线裁决退役；GAH 侧车 McpHub 仅管理用户自定义 MCP server | shell 直调（`goodybox-cli <tool> --json '...'`） |
 | **自动更新** | 启动时静默自查 GitHub Release 新版本（仅发现新版才提示）；下载 `GoodyBox-Setup-*.exe` 静默安装并自动重启（Inno Setup），开发目录形态只提示跳转下载页 | 启动自动 / 关于对话框手动检查 |
 | **待办云同步**（可选，默认关） | 桌面待办与自建云端双向同步：启动拉取一次、本地变更约 3 秒防抖推送、服务端有变更**长轮询秒级唤醒**对账（另配 5 分钟兜底），离线静默重试；条目级 LWW + 游标增量 + 删除墓碑，首登录以服务端为准收编本地；ai 条目不出桌面。设置 → 同步页：开关/服务器地址/CA 证书留页，登录·注册·修改密码三弹窗 + 已登录账号卡（token 只存本机 ini，密码不落盘）。需自建 [goodybox-sync-server](https://github.com/cyling250/goodybox-sync-server)（Java 版，协议见其 `docs/protocol.md`），服务端未部署时功能静默待命 | 设置 → 同步 |
 | **系统托盘常驻** | 后台运行，托盘菜单（设置 / 关于 / 退出），开机自启可选 | - |
@@ -68,7 +68,7 @@ ctest -C Release --test-dir build --output-on-failure
 ## 目录结构
 
 ```
-├── CMakeLists.txt              # 根构建：配置 + 组装可执行与 MCP 服务器
+├── CMakeLists.txt              # 根构建：配置 + 组装 GoodyBox.exe / goodybox-cli.exe / GoodyBoxCalendarHook.dll
 ├── src/
 │   ├── main.cpp                # 程序入口
 │   ├── app/                    # 应用外壳（组合根）：托盘 + 服务装配 + 功能模块
@@ -101,11 +101,11 @@ ctest -C Release --test-dir build --output-on-failure
 │   │   ├── theming/            #   FluentTheme：全 UI 配色唯一来源（明暗双套 token + QSS）
 │   │   └── translate/          #   划词翻译卡片
 │   ├── hook/                   # 桌面日历 Explorer 注入 DLL（纯 Win32，构建为 GoodyBoxCalendarHook.dll）
-│   ├── mcpserver/              # MCP 能力桥：9 个模块 server exe 共用薄入口 module_main.cpp（GOODYBOX_MCP_MODULE 编译期注入）+ McpModules 模块目录，31 件 goodybox_* 工具按模块分组（日历/代办/活动监控/收纳盒/翻译/系统设置/截图识别/全局搜索/摘要）
+│   ├── mcpserver/              # 内置域接口逻辑源：goodybox-cli.exe 薄入口 cli_main.cpp + McpModules 模块目录 + McpToolsDomain 29 件 goodybox_* 域工具注册表，按模块分组（日历/代办/活动监控/收纳盒/翻译/系统设置/截图识别/全局搜索/摘要；九模块 stdio exe 已随 T-138 退役，GUI 侧核心面另留截图两件）
 │   └── resources/              # 资源（qrc / 图标 / 日历皮肤贴图）
 ├── tests/                      # 域逻辑单元测试（QtTest，ctest 运行）
 ├── gah/                        # GAH 智能体管家侧车（Node/TS，always-on）
-│   ├── src/                    #   provider / loop / gateway / mcp / session / tools / schedule / memory / approval / prompt 等域（mcp/ 内 McpHub 按模块拉起 9 个 MCP server）
+│   ├── src/                    #   provider / loop / gateway / mcp / session / tools / schedule / memory / approval / prompt 等域（mcp/ 内 McpHub 仅管用户自定义 MCP server；内置域接口走 goodybox-cli 直调）
 │   ├── web/                    #   管家网页（单文件 index.html：工作区/扩展/设置三分区侧边栏）
 │   └── test/                   #   vitest 单测
 ├── scripts/                    # 辅助脚本（纳管）：Qt/RapidOCR/zxing/WebView2 套件获取、ico 生成、性能基线
@@ -171,7 +171,7 @@ cmake --build build --config Release
 build/Release/GoodyBox.exe
 ```
 
-> **禁止 `cmake --build` 加 `--parallel`**：GoodyBox 与九个 MCP 模块 server 的构建收尾命令（windeployqt 部署与 D3D 组件剔除）共用同一输出目录，并发会争抢文件。
+> **禁止 `cmake --build` 加 `--parallel`**：GoodyBox 与 goodybox-cli.exe 的构建收尾命令（windeployqt 部署与 D3D 组件剔除）共用同一输出目录，并发会争抢文件。
 > **构建前须先让常驻的 GoodyBox 优雅退出**（托盘菜单「退出」，或 `build/Release/GoodyBox.exe --quit`）：exe 文件锁会导致链接失败，勿用 taskkill 强杀。日常验证可用旁路构建目录（已 gitignore，如 `cmake -S . -B build-check ...`），不干扰生产实例。
 > 环境变量 `QT_ROOT` 或 CMake 参数 `-DQT_ROOT=...` 可覆盖 Qt 套件路径。
 > 若 `tools/rapidocr` 不存在，构建跳过 OCR 引擎拷贝，不阻断构建（运行时 OCR 提示不可用）。
@@ -257,7 +257,7 @@ build/Release/GoodyBox.exe
 
 ## 项目架构
 
-采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `goodybox` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / GAH 宿主 / agent 收件表 / agent 发件箱 / 桌面日历 / 收纳盒 / 全盘秒搜是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / GAH / 手动指令卡 / 全盘秒搜注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。数据目录一律经 `core/paths/Paths` 单一出口取根（主程序与九个 MCP 模块 server 同口径，禁各模块自拼）；GAH 宿主模块（`GahModule`）负责侧车拉起/看门狗/stdout token 捕获/摘要落盘监听；三件套定时任务由 GoodyBox 定时器驱动（判定纯函数在 `core/agentharness`，可单测），prompt 模板唯一归属 `AgentInboxModule` 常量区。
+采用**分层 + 功能模块化**架构：core 与 ui 各为静态库（ui 内按功能分库），app 可执行承载组合根与功能模块，模块间通过 `goodybox` 命名空间解耦。截图 / 贴图 / 划词翻译 / 活动监控 / GAH 宿主 / agent 收件表 / agent 发件箱 / 桌面日历 / 收纳盒 / 全盘秒搜是自包含的功能模块（`src/app/modules/`）：热键与窗口由各模块自管（截图 / 贴图 / 划词翻译 / GAH / 手动指令卡 / 全盘秒搜注册热键），托盘菜单由组合根收口（仅设置 / 关于 / 退出），桌面日历与收纳盒经共享的桌面表面宿主贴壁纸注入；**拔插一个功能 = 组合根删一处 `add()` + CMake 删一个目标**，后续新增小工具即照此模式接入。数据目录一律经 `core/paths/Paths` 单一出口取根（主程序与 goodybox-cli 同口径，禁各模块自拼）；GAH 宿主模块（`GahModule`）负责侧车拉起/看门狗/stdout token 捕获/摘要落盘监听；三件套定时任务由 GoodyBox 定时器驱动（判定纯函数在 `core/agentharness`，可单测），prompt 模板唯一归属 `AgentInboxModule` 常量区。进程拓扑四件：`GoodyBox.exe` 主程序（常驻托盘）+ `goodybox-cli.exe`（域工具 shell 直调，调起即退）+ `GoodyBoxCalendarHook.dll`（桌面日历 Explorer 注入）+ gah 侧车（Node 常驻）。
 
 ```
 app/         应用层（可执行入口）
@@ -288,7 +288,7 @@ ui/          界面层（静态库，依赖 core）
   ├─ shared       桌面表面共享底座（贴壁纸面板宿主/共享画布）
   ├─ theming      FluentTheme：全 UI 配色唯一来源
   └─ translate    划词翻译卡片
-mcpserver/   MCP 能力桥（9 个模块 server exe——日历/代办/活动监控/收纳盒/翻译/系统设置/截图识别/全局搜索/摘要，31 件 goodybox_* 工具分域，GAH McpHub 按模块经 stdio 拉起）
+mcpserver/   内置域接口逻辑源（goodybox-cli.exe 单体——29 件 goodybox_* 域工具按九模块分域，AI 经 shell 直调；原九个 stdio 模块 server 已随 T-138 退役）
 ```
 
 ## 相关仓库
