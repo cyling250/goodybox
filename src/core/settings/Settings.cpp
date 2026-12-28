@@ -468,30 +468,6 @@ void Settings::setMonitorOcrSnapshot(bool on)
 // 呼出热键已固定 Ctrl+G（常量在 DshModule）；悬浮球键（dsh/ballEnabled、
 // dsh/ballPos）已随「删球留热键」裁决退役，ini 遗留键不再读
 
-bool Settings::dshTodoAutoManage() const
-{
-    // 默认开（T-089 用户裁决）：AI 每小时自动维护代办
-    return m_s.value("dsh/todoAutoManage", true).toBool();
-}
-
-void Settings::setDshTodoAutoManage(bool on)
-{
-    m_s.setValue("dsh/todoAutoManage", on);
-    syncChecked();
-}
-
-bool Settings::dshDesktopKeepAlive() const
-{
-    // 默认开（T-089 批注用户拍板"随启动拉起+看门狗"）
-    return m_s.value("dsh/desktopKeepAlive", true).toBool();
-}
-
-void Settings::setDshDesktopKeepAlive(bool on)
-{
-    m_s.setValue("dsh/desktopKeepAlive", on);
-    syncChecked();
-}
-
 bool Settings::gahKeepAlive() const
 {
     // 默认开（T-108：GAH 管家随 GoodyBox 常驻，看门狗自动补拉）

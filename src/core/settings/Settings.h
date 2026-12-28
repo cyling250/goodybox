@@ -131,17 +131,6 @@ public:
     // 官方端点），只存本机 ini 不入仓库。dsh 官方桌面端走自家账号登录
     //（~/.dsh/.credentials.yaml 平台 token）不消费本 Key——旧 [dsh] apiKey
     // 槽已随 T-078 sidecar 注入链退役，全仓无读取方
-    // dsh 常驻窗几何（base64 序列化；空 = 未记忆，取默认尺寸）
-    // 待办自动管理（T-089，默认开）：控制 dsh 每小时「待办自动管理」任务
-    // 的存在性——开=注入 schedule、关=移除（切换经 dshSyncTodoAutoManage
-    // 槽同步 schedule.json；桌面端运行中推迟到下次 GoodyBox 启动补同步）
-    bool dshTodoAutoManage() const;
-    void setDshTodoAutoManage(bool on);
-    // 桌面端保活（T-089 批注追加，默认开）：GoodyBox 启动时后台拉起 dsh
-    // 桌面端 + 60s 看门狗断活补拉——三条托管定时任务的执行宿主是桌面端，
-    // 桌面端不在则任务全部停摆，保活是它们的可靠性前提
-    bool dshDesktopKeepAlive() const;
-    void setDshDesktopKeepAlive(bool on);
     // GAH 管家保活（T-108，默认开）：自研智能体侧车 gah/ 的看门狗总开关
     //（拉起/stdout 捕获/60s 断活补拉）；关=停看门狗并收口侧车。模型与
     // key 不设独立页——统一跟随 translate/ 系配置（翻译=GAH 同源，用户决议）
