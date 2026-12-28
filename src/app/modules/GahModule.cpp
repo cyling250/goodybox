@@ -99,12 +99,17 @@ bool pidCommandLineIsGah(qint64 pid, const QString &gahRoot)
         return false;
     QProcess proc;
     proc.start(QStringLiteral("powershell.exe"),
-               {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+               {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"),
+                QStringLiteral("-NoLogo"), QStringLiteral("-Command"),
                 QStringLiteral("Get-CimInstance Win32_Process "
                                "-Filter 'ProcessId=%1' | Select-Object "
                                "-ExpandProperty CommandLine").arg(pid)});
-    if (!proc.waitForFinished(5000)) {
-        if (proc.state() == QProcess::Running) { // 5s 预算内未回：杀查询进程兜底
+    // 阻塞预算 2s（原 5s）：本函数在 GUI 线程同步执行，5s 会让首拍/看门狗
+    // 一拍内的 UI 冻结上限过高。powershell -NoProfile 查 WMI 实测远低于 2s，
+    // 超预算即判 false 跳过不杀（保守口径不变）。彻底异步化需重构孤儿收口
+    // 决策链（涉及 m_shuttingDown 生命周期与时序），收益不抵风险，暂不做。
+    if (!proc.waitForFinished(2000)) {
+        if (proc.state() == QProcess::Running) { // 预算内未回：杀查询进程兜底
             proc.kill();
             proc.waitForFinished(1000);
         }
@@ -521,8 +526,14 @@ void GahModule::revokeSlots()
 // ---- sidecar 拉起与保活看门狗 ----
 
 // 在跑（自家子进程）则无事；不在则：孤儿（上一代 GoodyBox 崩溃遗留，pidfile
-// 认领）收掉 → 下一拍重建；否则静默拉起（GAH_HOME 注入家目录，凭据经环境
-// 变量注入、不落 GAH 盘——蓝图 §4）。父死子活同 DSH，退出路径才显式收口
+// 认领）收掉 → 下一拍重建；否则静默拉起（GAH_HOME 注入家目录）。
+// 凭据口径（T-120 修订，取代蓝图 §4「凭据不落 GAH 盘」的旧表述）：config.json
+// 的 provider 节自 T-120 起是 API key 的唯一编辑口（网页「智能体设置」可改），
+// 因此 key 以明文存于 %LOCALAPPDATA%\GoodyBox\gah\config.json；该目录默认 ACL
+// 为当前用户 + Administrators，普通用户不可读。运行期仍经 apiKeyEnv 指向的
+// 环境变量注入侧车（见 migrateProviderFromIni），config.json 是持久化来源。
+// 安全前提：不要随手把该文件或其所在目录分享/提交/打包给他人。
+// 父死子活同 DSH，退出路径才显式收口
 // goodybox-cli 技能文档种子（T-138，仅缺才建）：GAH 技能面让 agent 随时
 // 可查 CLI 用法；运行路径经 GOODYBOX_CLI 环境变量（ensureGah 注入），本文
 // 档只教调用形态与语义要点，不硬编码绝对路径。用户可改写技能页内容
