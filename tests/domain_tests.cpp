@@ -2376,6 +2376,54 @@ private slots:
         QVERIFY(visibleItems({ai}).isEmpty());
     }
 
+    void calendarVisibleRowMapping()
+    {
+        // 回归（2026-12-21 过期待办「MEAS跑代码」无法勾选）：面板 m_items 过滤
+        // ai 后行号与 store 全量下标错位——ai 插在前方时按行号直写会改到隐藏
+        // 条目。visibleRowToStoreIndex 换算：跳过 ai、越界 -1
+        auto mk = [](const QString &text, bool ai = false) {
+            CalendarTaskItem t;
+            t.text = text;
+            t.id = text;
+            t.ai = ai;
+            return t;
+        };
+        QVector<CalendarTaskItem> items{mk(QStringLiteral("开题")),
+                                        mk(QStringLiteral("开题答辩"), true),
+                                        mk(QStringLiteral("Meas跑代码"))};
+        QCOMPARE(visibleRowToStoreIndex(items, 0), 0);
+        QCOMPARE(visibleRowToStoreIndex(items, 1), 2); // 可见第 2 行 = 全量下标 2
+        QCOMPARE(visibleRowToStoreIndex(items, 2), -1);
+        QCOMPARE(visibleRowToStoreIndex(items, -1), -1);
+        // 按换算下标勾选可见行 1：改到「Meas跑代码」，ai 条目保持未动
+        const int at = visibleRowToStoreIndex(items, 1);
+        items[at].done = true;
+        QVERIFY(items.at(2).done);
+        QVERIFY(!items.at(1).done);
+
+        // 重排按可见口径：ai 条目相对位置不变，可见条目落位正确
+        QVector<CalendarTaskItem> seq{mk(QStringLiteral("A")),
+                                      mk(QStringLiteral("X"), true),
+                                      mk(QStringLiteral("B")),
+                                      mk(QStringLiteral("Y"), true),
+                                      mk(QStringLiteral("C"))};
+        reorderVisibleRow(seq, 0, 2); // 可见 [A,B,C] → [B,C,A]
+        QCOMPARE(seq.at(0).text, QStringLiteral("X"));
+        QCOMPARE(seq.at(1).text, QStringLiteral("B"));
+        QCOMPARE(seq.at(2).text, QStringLiteral("Y"));
+        QCOMPARE(seq.at(3).text, QStringLiteral("C"));
+        QCOMPARE(seq.at(4).text, QStringLiteral("A"));
+        reorderVisibleRow(seq, 2, 0); // 可见 [B,C,A] → [A,B,C]
+        QStringList visibleOrder;
+        for (const CalendarTaskItem &t : visibleItems(seq))
+            visibleOrder << t.text;
+        QCOMPARE(visibleOrder, QStringList({QStringLiteral("A"), QStringLiteral("B"),
+                                            QStringLiteral("C")}));
+        QCOMPARE(seq.at(0).text, QStringLiteral("X")); // ai 仍卡原位
+        QCOMPARE(seq.at(2).text, QStringLiteral("B"));
+        QCOMPARE(seq.at(3).text, QStringLiteral("Y"));
+    }
+
     void calendarExportImportAi()
     {
         // 批4 导出/导入 ai 口径闭合：导出档=用户文件不含 ai 条目；导入档

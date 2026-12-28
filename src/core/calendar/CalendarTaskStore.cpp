@@ -105,6 +105,45 @@ int locateTodo(const QVector<CalendarTaskItem> &items, const QString &id,
     return -1;
 }
 
+int visibleRowToStoreIndex(const QVector<CalendarTaskItem> &items, int visibleRow)
+{
+    if (visibleRow < 0)
+        return -1;
+    int seen = 0;
+    for (int i = 0; i < items.size(); ++i) {
+        if (!isVisibleItem(items.at(i)))
+            continue; // ai 条目不在可见视图行号序列里
+        if (seen == visibleRow)
+            return i;
+        ++seen;
+    }
+    return -1;
+}
+
+void reorderVisibleRow(QVector<CalendarTaskItem> &items, int fromVisible,
+                       int toVisible)
+{
+    const int from = visibleRowToStoreIndex(items, fromVisible);
+    if (from < 0 || toVisible < 0)
+        return;
+    const CalendarTaskItem moved = items.at(from);
+    items.removeAt(from);
+    // 移除后的全量表里找「第 toVisible 个可见项」的位置插到它前面；不足
+    // toVisible 个可见项（含 toVisible == 可见项数）则追加到表尾
+    int insertAt = items.size();
+    int seen = 0;
+    for (int i = 0; i < items.size(); ++i) {
+        if (!isVisibleItem(items.at(i)))
+            continue;
+        if (seen == toVisible) {
+            insertAt = i;
+            break;
+        }
+        ++seen;
+    }
+    items.insert(insertAt, moved);
+}
+
 bool CalendarTaskStore::isDateKey(const QString &key)
 {
     if (key.size() != 10)

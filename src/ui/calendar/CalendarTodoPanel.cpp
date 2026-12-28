@@ -464,7 +464,10 @@ void CalendarTodoPanel::confirmInput()
         }
         const int row = m_editingRow;
         mutateItems([&s, &desc, &time, row, remind](QVector<CalendarTaskItem> &items) {
-            CalendarTaskItem &it = items[row];
+            const int at = visibleRowToStoreIndex(items, row); // 可见行 → 全量下标（跳过 ai）
+            if (at < 0)
+                return;
+            CalendarTaskItem &it = items[at];
             it.text = s;
             it.title = s;
             it.description = desc; // 空串 = 清除简介
@@ -546,7 +549,9 @@ void CalendarTodoPanel::toggleDone(int row)
     if (row < 0 || row >= m_items.size())
         return;
     mutateItems([row](QVector<CalendarTaskItem> &items) {
-        items[row].done = !items[row].done; // 取消完成不重置 notified（防过期补弹）
+        const int at = visibleRowToStoreIndex(items, row); // 可见行 → 全量下标（跳过 ai）
+        if (at >= 0)
+            items[at].done = !items[at].done; // 取消完成不重置 notified（防过期补弹）
     });
 }
 
@@ -567,7 +572,11 @@ void CalendarTodoPanel::removeRow(int row)
     m_accAnims.clear();
     m_accHeights.clear(); // 落终态：展开键保留 → settled 高度即刻生效
     clearShifts();
-    mutateItems([row](QVector<CalendarTaskItem> &items) { items.removeAt(row); });
+    mutateItems([row](QVector<CalendarTaskItem> &items) {
+        const int at = visibleRowToStoreIndex(items, row); // 可见行 → 全量下标（跳过 ai）
+        if (at >= 0)
+            items.removeAt(at);
+    });
     if (m_cursorRow == row)
         m_cursorRow = -1;
     else if (m_cursorRow > row)
@@ -582,11 +591,9 @@ void CalendarTodoPanel::reorderRows(int from, int to)
     if (from < 0 || from >= m_items.size() || to < 0 || to >= m_items.size() || from == to)
         return;
     mutateItems([&](QVector<CalendarTaskItem> &items) {
-        // to = 移除拖起项后的插入下标（dropIndexFor 口径）；to == size 时
-        // QVector::insert 追加在尾，语义正确
-        const CalendarTaskItem it = items.at(from);
-        items.removeAt(from);
-        items.insert(to, it);
+        // to = 移除拖起项后的插入下标（dropIndexFor 口径）；按可见行换算，
+        // ai 隐藏条目不参与重排（T-122 过滤后行号与全量下标错位）
+        reorderVisibleRow(items, from, to);
     });
     if (m_cursorRow == from)
         m_cursorRow = to;
@@ -598,8 +605,11 @@ void CalendarTodoPanel::setRowRemind(int row, int remindMinutes)
     if (row < 0 || row >= m_items.size())
         return;
     mutateItems([row, remindMinutes](QVector<CalendarTaskItem> &items) {
-        items[row].remindMinutes = remindMinutes;
-        items[row].notified = false; // 提醒参数变了，允许按新参数再提醒
+        const int at = visibleRowToStoreIndex(items, row); // 可见行 → 全量下标（跳过 ai）
+        if (at < 0)
+            return;
+        items[at].remindMinutes = remindMinutes;
+        items[at].notified = false; // 提醒参数变了，允许按新参数再提醒
     });
 }
 

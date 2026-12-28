@@ -49,6 +49,17 @@ QVector<CalendarTaskItem> visibleItems(QVector<CalendarTaskItem> tasks);
 int locateTodo(const QVector<CalendarTaskItem> &items, const QString &id,
                const QString &match);
 
+// 可见行下标 → 全量列表下标：代办面板 m_items 经 visibleItems 过滤后，行号
+// 与 store 原表下标因 ai 隐藏条目错位（ai 插在前方时行号整体前移）。返回
+// 第 visibleRow 个可见条目在全量 items 中的下标；越界返回 -1。面板一切按行
+// 写操作（勾选/编辑/删除/提醒/重排）都须先经它换算，否则会改到错位条目
+int visibleRowToStoreIndex(const QVector<CalendarTaskItem> &items, int visibleRow);
+
+// 按可见行下标重排（fromVisible/toVisible 均为可见视图口径；toVisible = 移除
+// 拖起项后的插入下标）：只调整可见条目相对次序，ai 隐藏条目保持原相对位置
+void reorderVisibleRow(QVector<CalendarTaskItem> &items, int fromVisible,
+                       int toVisible);
+
 // ============================================================
 // 日程存储（照搬 rlqd CalendarClone/AppSettings.cs 的 TaskStore）：
 // { "yyyy-MM-dd": [ {Text, Done, Time} ] }，兼容旧格式
