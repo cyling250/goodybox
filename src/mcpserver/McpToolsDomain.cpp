@@ -1250,8 +1250,8 @@ const QVector<DomainToolEntry> &domainToolRegistry()
             }));
 
         // digest 读写四件（T-150 回补，与 activity_daily 同因 P-134）：run* 实现
-        // 与旧名归一（McpModules::mcpNormalizeToolName）都在，仅 CLI 分发缺位。
-        // 存储定位走 Paths::digestDir 单一出口（= 桌面读侧 dataRoot()/dsh 同源）
+        // 与工具注册都在，仅 CLI 分发缺位（P-136）。存储定位走 Paths::digestDir
+        // 单一出口（= 桌面读侧 dataRoot()/dsh 同源）
         QJsonObject writeDailyProps;
         writeDailyProps.insert(QStringLiteral("date"), strProp(QStringLiteral("日期 YYYY-MM-DD")));
         writeDailyProps.insert(QStringLiteral("markdown"),

@@ -27,12 +27,10 @@ const QVector<McpModuleSpec> &mcpModuleSpecs();
 // 按 id 查模块（未命中返回 nullptr）
 const McpModuleSpec *mcpModuleSpec(const QString &id);
 
-// 工具名旧→新归一（T-120 改名兼容：旧档会话/缓存提示词里的 5 个旧名仍可调）
-//   goodybox_write_daily_digest   → goodybox_digest_write_daily
-//   goodybox_read_daily_digest    → goodybox_digest_read_daily
-//   goodybox_write_monthly_digest → goodybox_digest_write_monthly
-//   goodybox_read_monthly_digest  → goodybox_digest_read_monthly
-//   goodybox_ocr_image            → goodybox_capture_ocr_image
-QString mcpNormalizeToolName(const QString &name);
+// 注：T-120 的「工具名旧→新归一」表（mcpNormalizeToolName）已随 T-138 CLI 化删除。
+// 内置九模块 stdio server 退役后，C++ 侧不再有「按 MCP 旧名查工具」的调用方；
+// 现仅 gah 侧 gah/src/mcp/modules.ts 的同名表仍在用（职责是 web-state 旧键名
+// 迁移与工具开关快照归一，与本仓工具分发无关）。CLI 侧工具名不做归一——
+// 分发按名字精确查表，传旧名即「未知工具」，口径单一更利于排查。
 
 } // namespace goodybox

@@ -44,19 +44,4 @@ const McpModuleSpec *mcpModuleSpec(const QString &id)
     return nullptr;
 }
 
-QString mcpNormalizeToolName(const QString &name)
-{
-    if (name == QLatin1String("goodybox_write_daily_digest"))
-        return QStringLiteral("goodybox_digest_write_daily");
-    if (name == QLatin1String("goodybox_read_daily_digest"))
-        return QStringLiteral("goodybox_digest_read_daily");
-    if (name == QLatin1String("goodybox_write_monthly_digest"))
-        return QStringLiteral("goodybox_digest_write_monthly");
-    if (name == QLatin1String("goodybox_read_monthly_digest"))
-        return QStringLiteral("goodybox_digest_read_monthly");
-    if (name == QLatin1String("goodybox_ocr_image"))
-        return QStringLiteral("goodybox_capture_ocr_image");
-    return name;
-}
-
 } // namespace goodybox

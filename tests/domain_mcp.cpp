@@ -733,7 +733,10 @@ private slots:
             QVERIFY2(domainNames.contains(n),
                      qUtf8Printable(QStringLiteral("CLI 域面缺 %1").arg(n)));
 
-        // 改名与别名（5 件）：新名在全集、旧名不在；mcpNormalizeToolName 一一归一
+        // 改名（5 件）：新名在全集、旧名不再暴露
+        // （T-120 的 mcpNormalizeToolName 归一表已随 T-138 CLI 化删除：内置九模块
+        //  stdio server 退役后 C++ 侧已无按旧名查工具的调用方，CLI 分发按名字精确
+        //  查表，传旧名即「未知工具」。故此处只断言工具面口径，不再验证归一函数）
         const QStringList renamed = {
             QStringLiteral("goodybox_capture_ocr_image"),
             QStringLiteral("goodybox_digest_write_daily"),
@@ -750,14 +753,8 @@ private slots:
             QStringLiteral("goodybox_write_monthly_digest"),
             QStringLiteral("goodybox_read_monthly_digest"),
         };
-        for (const QString &old : legacy) {
+        for (const QString &old : legacy)
             QVERIFY2(!allNames.contains(old), qUtf8Printable(QStringLiteral("旧名 %1 不应再暴露").arg(old)));
-            const QString normalized = goodybox::mcpNormalizeToolName(old);
-            QVERIFY2(allNames.contains(normalized),
-                     qUtf8Printable(QStringLiteral("别名 %1 → %2 落空").arg(old, normalized)));
-        }
-        QCOMPARE(goodybox::mcpNormalizeToolName(QStringLiteral("goodybox_todo_list")),
-                 QStringLiteral("goodybox_todo_list")); // 未改名原样返回
 
         // 抽查两个模块的工具面（capture=4 件含 OCR 改名；calendar=5 件全保留旧名）
         QSet<QString> capture;
