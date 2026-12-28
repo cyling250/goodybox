@@ -88,7 +88,9 @@ bool applyTodoDirect(const QString &dataRoot, TodoProposal p,
                      McpToolResult *out)
 {
     if (p.action == QLatin1String("add"))
-        p.id = CalendarTaskItem::makeId(); // 预生成：payload 回填新条目 id
+        // 调用方预置则沿用（如 calendar_task_add 需把 id 回填进旧出参形态）；
+        // 未预置才现生成——与 applyTodoProposal 的「id 空才派发」同口径
+        p.id = p.id.isEmpty() ? CalendarTaskItem::makeId() : p.id;
     CalendarTaskStore store = CalendarTaskStore::load();
     QString note;
     if (!applyTodoProposal(store, p, &note)) {
@@ -131,23 +133,56 @@ int clampRemindMinutes(int v)
     return qMin(v, int(TodoScheduler::kMaxLeadMinutes));
 }
 
-QJsonObject tasksJsonForRange(const CalendarTaskStore &store, const QDate &from, const QDate &to)
+// 日期范围解析（calendar_tasks_get 与 todo_list 共用）：缺省 from = 今天，
+// 缺省 to = from + defaultSpanDays（两工具历史缺省跨度不同——旧 tasks_get
+// 缺省当天，todo_list 缺省 7 天，故由调用方给跨度，语义各自保持原样）
+bool parseDateRange(const QJsonObject &args, int defaultSpanDays, QDate *from,
+                    QDate *to, QString *error)
 {
-    // 逐日收集（范围通常数日～数月；CalendarTaskStore::all 无序，按日期升序输出）
+    const QDate today = QDate::currentDate();
+    const QString start = args.value(QStringLiteral("date_start")).toString();
+    const QString end = args.value(QStringLiteral("date_end")).toString();
+    *from = start.isEmpty()
+                ? today
+                : QDate::fromString(start, QStringLiteral("yyyy-MM-dd"));
+    *to = end.isEmpty()
+              ? from->addDays(defaultSpanDays)
+              : QDate::fromString(end, QStringLiteral("yyyy-MM-dd"));
+    if (!from->isValid() || !to->isValid() || *to < *from) {
+        *error = QStringLiteral("日期非法或 end 早于 start");
+        return false;
+    }
+    if (from->daysTo(*to) > 400)
+        *to = from->addDays(400); // 单次范围上限（上下文纪律）
+    return true;
+}
+
+// 逐日收集（范围通常数日～数月；CalendarTaskStore::all 无序，按日期升序输出）。
+// 收口：原 calendar_tasks_get 的 tasksJsonForRange 与 todo_list 内联循环是两份
+// 同构实现，现共用本函数；count 回填条目总数（todo_list 出参用，tasks_get 不传）
+QJsonObject collectTodosByDay(const CalendarTaskStore &store, const QDate &from,
+                              const QDate &to, bool includeDone,
+                              int *count = nullptr)
+{
     QJsonObject days;
+    int shown = 0;
     for (QDate d = from; d <= to; d = d.addDays(1)) {
         const QVector<CalendarTaskItem> items = store.get(d);
         if (items.isEmpty())
             continue;
         QJsonArray arr;
-        for (const CalendarTaskItem &it : items)
+        for (const CalendarTaskItem &it : items) {
+            if (!includeDone && it.done)
+                continue;
             arr.append(todoItemJson(it));
-        days.insert(CalendarTaskStore::keyFor(d), arr);
+            ++shown;
+        }
+        if (!arr.isEmpty())
+            days.insert(CalendarTaskStore::keyFor(d), arr);
     }
-    return QJsonObject{{"ok", true},
-                       {"from", from.toString(QStringLiteral("yyyy-MM-dd"))},
-                       {"to", to.toString(QStringLiteral("yyyy-MM-dd"))},
-                       {"days", days}};
+    if (count)
+        *count = shown;
+    return days;
 }
 
 // 日报/月报清单（上下文管理：AI 先查目录，再按需读单篇）
@@ -224,6 +259,12 @@ const QVector<DomainToolEntry> &domainToolRegistry()
         reg.reserve(29); // 24（T-138 CLI 面）+ 5（T-150 回补：activity_daily + digest 读写四件）
 
         // ---- 日历域 ----
+        // 兼容入口说明（批5 收口）：tasks_get / task_add / task_delete 是
+        // T-088 前的旧名，保留名与入参只为不打断既有 CLI 调用方；三者的
+        // 读写**不再各自实现**——读走 collectTodosByDay/parseDateRange、
+        // 改走 applyTodoDirect→applyTodoProposal（与 todo_* 同一条写盘管线）、
+        // 定位走 locateTodo（findTodoIndex 转调）。新增日历能力请只改那三处
+        // 单实现，不要在此另起一份循环或匹配逻辑。
         QJsonObject tasksGetProps;
         tasksGetProps.insert(QStringLiteral("date_start"), strProp(QStringLiteral("起始日期 YYYY-MM-DD，默认今天")));
         tasksGetProps.insert(QStringLiteral("date_end"), strProp(QStringLiteral("结束日期 YYYY-MM-DD，默认同 start")));
@@ -232,18 +273,19 @@ const QVector<DomainToolEntry> &domainToolRegistry()
             QStringLiteral("读取桌面日历日程（按日期范围）。日程也用于回答「昨天有什么计划/接下来要做什么」。"),
             objectSchema(tasksGetProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
-                const QDate today = QDate::currentDate();
-                const QString start = args.value(QStringLiteral("date_start")).toString();
-                const QString end = args.value(QStringLiteral("date_end")).toString();
-                const QDate from = start.isEmpty() ? today : QDate::fromString(start, QStringLiteral("yyyy-MM-dd"));
-                QDate to = end.isEmpty() ? from : QDate::fromString(end, QStringLiteral("yyyy-MM-dd"));
-                if (!from.isValid() || !to.isValid() || to < from) {
-                    *out = McpToolResult{err(QStringLiteral("日期非法或 end 早于 start")), true};
+                QDate from, to;
+                QString why;
+                if (!parseDateRange(args, 0, &from, &to, &why)) {
+                    *out = McpToolResult{err(why), true};
                     return true;
                 }
-                if (from.daysTo(to) > 400)
-                    to = from.addDays(400); // 单次范围上限（上下文纪律）
-                *out = {tasksJsonForRange(CalendarTaskStore::load(), from, to), false};
+                // 出参口径不变（ok/from/to/days）；收集与 todo_list 共用单实现
+                *out = {QJsonObject{{"ok", true},
+                                    {"from", from.toString(QStringLiteral("yyyy-MM-dd"))},
+                                    {"to", to.toString(QStringLiteral("yyyy-MM-dd"))},
+                                    {"days", collectTodosByDay(
+                                                 CalendarTaskStore::load(), from, to, true)}},
+                        false};
                 return true;
             }));
         QJsonObject taskAddProps;
@@ -262,21 +304,27 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     *out = McpToolResult{err(QStringLiteral("date/text 必填且日期格式 YYYY-MM-DD")), true};
                     return true;
                 }
-                CalendarTaskStore store = CalendarTaskStore::load();
-                QVector<CalendarTaskItem> items = store.get(d);
-                CalendarTaskItem item;
-                item.text = text;
-                item.time = args.value(QStringLiteral("time")).toString();
-                if (!isValidHhmm(item.time)) {
+                const QString time = args.value(QStringLiteral("time")).toString();
+                if (!isValidHhmm(time)) {
                     *out = McpToolResult{err(QStringLiteral("time 格式应为 HH:mm")), true};
                     return true;
                 }
-                item.id = CalendarTaskItem::makeId(); // T-088：代办体系定点操作的前提
-                items.append(item);
-                store.set(d, items); // set 内部落盘
-                touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                // 收口：旧写法直接 append + store.set，是 todo_add 之外的第二条
+                // 写盘实现（且不写 title/desc/remind，产物 title 恒空）。改走
+                // applyTodoProposal 直写管线（T-138 单一语义源）——本工具只有
+                // text 一个正文参数，故 title/text 同值写入（T-095 口径）
+                TodoProposal p;
+                p.action = QStringLiteral("add");
+                p.date = d;
+                p.title = text;
+                p.text = text;
+                p.time = time;
+                p.id = CalendarTaskItem::makeId(); // 预置：出参要回填旧口径 id
+                if (!applyTodoDirect(dataRoot, p, out))
+                    return true;
+                // 出参沿用本工具旧口径（ok/id/note）；applied 等新字段不外泄
                 *out = {QJsonObject{{"ok", true},
-                                    {"id", item.id},
+                                    {"id", p.id},
                                     {"note", QStringLiteral("日程已写入桌面日历 %1").arg(d.toString(QStringLiteral("yyyy-MM-dd")))}},
                         false};
                 return true;
@@ -296,23 +344,27 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                     *out = McpToolResult{err(QStringLiteral("date/match 必填")), true};
                     return true;
                 }
-                CalendarTaskStore store = CalendarTaskStore::load();
-                QVector<CalendarTaskItem> items = store.get(d);
-                bool removed = false;
-                QVector<CalendarTaskItem> kept;
-                for (const CalendarTaskItem &it : items) {
-                    if (!removed && it.text.contains(match)) {
-                        removed = true; // 只删第一条匹配
-                        continue;
-                    }
-                    kept.append(it);
-                }
-                if (!removed) {
+                // 收口：定位转调 locateTodo 单一实现（原内联子串循环是第二份
+                // 匹配逻辑，与 todo_delete 口径漂移风险源）；删除同样委托提案
+                // 管线，不再自己改表写盘
+                const QVector<CalendarTaskItem> items =
+                    CalendarTaskStore::load().get(d);
+                const int at = findTodoIndex(items, QString(), match);
+                if (at < 0) {
                     *out = McpToolResult{err(QStringLiteral("该日期没有匹配的日程")), true};
                     return true;
                 }
-                store.set(d, kept);
-                touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
+                TodoProposal p;
+                p.action = QStringLiteral("delete");
+                p.date = d;
+                p.targetId = items.at(at).id;
+                p.targetMatch = match;
+                p.beforeTitle = items.at(at).displayTitle();
+                p.beforeText = items.at(at).text;
+                p.beforeDone = items.at(at).done;
+                if (!applyTodoDirect(dataRoot, p, out))
+                    return true;
+                // 出参沿用本工具旧口径（ok/note）
                 *out = {QJsonObject{{"ok", true}, {"note", QStringLiteral("已删除日程：%1").arg(match)}},
                         false};
                 return true;
@@ -408,17 +460,12 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                            "完成/删除/修改前先取条目 id。"),
             objectSchema(todoListProps),
             [](const QString &dataRoot, const QJsonObject &args, McpToolResult *out) {
-                const QDate today = QDate::currentDate();
-                const QString start = args.value(QStringLiteral("date_start")).toString();
-                const QString end = args.value(QStringLiteral("date_end")).toString();
-                const QDate from = start.isEmpty() ? today : QDate::fromString(start, QStringLiteral("yyyy-MM-dd"));
-                QDate to = end.isEmpty() ? from.addDays(7) : QDate::fromString(end, QStringLiteral("yyyy-MM-dd"));
-                if (!from.isValid() || !to.isValid() || to < from) {
-                    *out = McpToolResult{err(QStringLiteral("日期非法或 end 早于 start")), true};
+                QDate from, to;
+                QString why;
+                if (!parseDateRange(args, 7, &from, &to, &why)) { // 缺省跨度 7 天
+                    *out = McpToolResult{err(why), true};
                     return true;
                 }
-                if (from.daysTo(to) > 400)
-                    to = from.addDays(400); // 单次范围上限（上下文纪律）
                 const bool includeDone = args.contains(QStringLiteral("include_done"))
                                              ? args.value(QStringLiteral("include_done")).toBool()
                                              : true;
@@ -447,22 +494,9 @@ const QVector<DomainToolEntry> &domainToolRegistry()
                 }
                 if (migrated)
                     touchDirty(dataRoot, QStringLiteral("calendar.dirty"));
-                QJsonObject days;
                 int shown = 0;
-                for (QDate d = from; d <= to; d = d.addDays(1)) {
-                    const QVector<CalendarTaskItem> items = store.get(d);
-                    if (items.isEmpty())
-                        continue;
-                    QJsonArray arr;
-                    for (const CalendarTaskItem &it : items) {
-                        if (!includeDone && it.done)
-                            continue;
-                        arr.append(todoItemJson(it));
-                        ++shown;
-                    }
-                    if (!arr.isEmpty())
-                        days.insert(CalendarTaskStore::keyFor(d), arr);
-                }
+                const QJsonObject days =
+                    collectTodosByDay(store, from, to, includeDone, &shown);
                 QJsonObject payload{{"ok", true},
                                     {"from", from.toString(QStringLiteral("yyyy-MM-dd"))},
                                     {"to", to.toString(QStringLiteral("yyyy-MM-dd"))},

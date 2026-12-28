@@ -289,6 +289,7 @@ ui/          界面层（静态库，依赖 core）
   ├─ theming      FluentTheme：全 UI 配色唯一来源
   └─ translate    划词翻译卡片
 mcpserver/   内置域接口逻辑源（goodybox-cli.exe 单体——29 件 goodybox_* 域工具按九模块分域，AI 经 shell 直调；原九个 stdio 模块 server 已随 T-138 退役）
+             日历三件旧名（calendar_task_add/delete/tasks_get）保留兼容入参，但已不收独立实现：读写与 todo_* 共用同一条管线（applyTodoProposal 写盘、locateTodo 定位、collectTodosByDay 收集）
 ```
 
 ## 相关仓库

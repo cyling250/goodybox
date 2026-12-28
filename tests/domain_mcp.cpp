@@ -49,7 +49,7 @@ private slots:
                  QStringLiteral("add"));
         const QString addId =
             r.payload.value(QStringLiteral("id")).toString();
-        QCOMPARE(addId.size(), 8);
+        QCOMPARE(addId.size(), 16); // 批5：id 扩到 16 位 hex（对齐移动端 8 字节）
         {
             // 直写语义：条目即时在档，ai=false（T-138 起 AI 写的=用户可见）
             const CalendarTaskStore store = CalendarTaskStore::load();
@@ -468,6 +468,88 @@ private slots:
                 QJsonObject{{"date", QStringLiteral("2026-13-01")},
                             {"match", QStringLiteral("x")}}, &r));
         QVERIFY(r.isError);
+    }
+
+    // 批5 收口回归：旧日历三件（tasks_get/task_add/task_delete）保留工具名与
+    // 出参口径，但读写已并入 todo_* 同一条管线——add 走 applyTodoProposal
+    // （title 不再恒空）、delete 走 locateTodo 定位、读走 collectTodosByDay
+    void mcp_domain_calendar_compat_entries()
+    {
+        QTemporaryDir dataDir;
+        QVERIFY(dataDir.isValid());
+        CalendarSettings::setDataDirOverride(dataDir.path());
+        McpToolResult r;
+        const QString day = QStringLiteral("2026-12-05");
+
+        // task_add：出参仍是旧口径 {ok,id,note}（不泄露 applied），且 id 与
+        // todo_* 同一生成口径（16 位 hex）
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_task_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("周会")},
+                            {"time", QStringLiteral("09:30")}}, &r));
+        QVERIFY(!r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("ok")).toBool(), true);
+        QVERIFY(!r.payload.contains(QStringLiteral("applied")));
+        const QString addId = r.payload.value(QStringLiteral("id")).toString();
+        QCOMPARE(addId.size(), 16);
+        QVERIFY(!r.payload.value(QStringLiteral("note")).toString().isEmpty());
+        {
+            // 单写盘管线的直接证据：title/text 同值落库（旧实现只写 text，
+            // title 恒空靠 displayTitle 回退）
+            const CalendarTaskStore store = CalendarTaskStore::load();
+            const QVector<CalendarTaskItem> items =
+                store.get(QDate::fromString(day, QStringLiteral("yyyy-MM-dd")));
+            QCOMPARE(items.size(), 1);
+            QCOMPARE(items.at(0).title, QStringLiteral("周会"));
+            QCOMPARE(items.at(0).text, QStringLiteral("周会"));
+            QCOMPARE(items.at(0).time, QStringLiteral("09:30"));
+            QCOMPARE(items.at(0).id, addId);
+        }
+        // 第二条同前缀文本：验证删除仍「只删第一条匹配」
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_task_add"),
+                QJsonObject{{"date", day}, {"text", QStringLiteral("周会续")}}, &r));
+        QVERIFY(!r.isError);
+
+        // tasks_get：出参口径不变（无 count 键），收集结果与 todo_list 逐字段
+        // 全等——两工具共用同一收集实现，不再各自维护一份逐日循环
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_tasks_get"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(!r.payload.contains(QStringLiteral("count")));
+        QCOMPARE(r.payload.value(QStringLiteral("from")).toString(), day);
+        QCOMPARE(r.payload.value(QStringLiteral("to")).toString(), day);
+        const QJsonObject daysFromTasksGet = r.payload.value(QStringLiteral("days")).toObject();
+        QCOMPARE(daysFromTasksGet.value(day).toArray().size(), 2);
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_todo_list"),
+                QJsonObject{{"date_start", day}, {"date_end", day}}, &r));
+        QVERIFY(!r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("days")).toObject(), daysFromTasksGet);
+
+        // task_delete：locateTodo 口径 = text 子串首条；删后只剩「周会续」
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_task_delete"),
+                QJsonObject{{"date", day}, {"match", QStringLiteral("周会")}}, &r));
+        QVERIFY(!r.isError);
+        QVERIFY(r.payload.value(QStringLiteral("note")).toString()
+                    .contains(QStringLiteral("周会")));
+        {
+            const CalendarTaskStore store = CalendarTaskStore::load();
+            const QVector<CalendarTaskItem> items =
+                store.get(QDate::fromString(day, QStringLiteral("yyyy-MM-dd")));
+            QCOMPARE(items.size(), 1);
+            QCOMPARE(items.at(0).text, QStringLiteral("周会续"));
+        }
+        // 无匹配 → 旧错误文案（不静默成功）
+        QVERIFY(goodybox::runDomainTool(QString(), dataDir.path(),
+                QStringLiteral("goodybox_calendar_task_delete"),
+                QJsonObject{{"date", day}, {"match", QStringLiteral("不存在")}}, &r));
+        QVERIFY(r.isError);
+        QCOMPARE(r.payload.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("该日期没有匹配的日程"));
+        CalendarSettings::setDataDirOverride(QString());
     }
 
     void mcp_domain_capture_history_rejections()
