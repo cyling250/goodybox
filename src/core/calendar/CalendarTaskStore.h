@@ -29,7 +29,8 @@ struct CalendarTaskItem
                             // 提醒扫描一律跳过（用户不可见、不弹提醒），MCP
                             // todo_list 照常输出（agent 自管口径）
 
-    // 短随机 id（8 位 hex）：进程内唯一性足够；本地单机数据无跨机合并诉求
+    // 短随机 id（16 位 hex = 64 位碰撞域，与移动端 8 字节口径对齐）：旧版
+    // 8 位 id 存量数据照常解析使用（只改生成、不改解析）
     static QString makeId();
 
     // 展示标题：新条目 title/text 同值写入，旧档 title 空时回退 text；

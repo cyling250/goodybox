@@ -452,6 +452,30 @@ private slots:
         CalendarSettings::setDataDirOverride(QString());
     }
 
+    // 批5：待办 id 生成由 8 位 hex 扩到 16 位 hex（64 位碰撞域，对齐移动端
+    // 8 字节口径）。只改生成、不改解析——旧 8 位 id 存量条目照常定位可用
+    void calendar_task_id_width_16hex()
+    {
+        const QString id = CalendarTaskItem::makeId();
+        QCOMPARE(id.size(), 16);
+        for (const QChar c : id)
+            QVERIFY2((c >= QLatin1Char('0') && c <= QLatin1Char('9'))
+                         || (c >= QLatin1Char('a') && c <= QLatin1Char('f')),
+                     qUtf8Printable(QStringLiteral("id 非小写 hex：%1").arg(id)));
+        QVERIFY2(CalendarTaskItem::makeId() != id, "连续两次生成不应相同");
+
+        // 新旧 id 同表共存：locateTodo 按 id 全等匹配、不校验长度
+        QVector<CalendarTaskItem> items(2);
+        items[0].text = QStringLiteral("旧 8 位 id 条目");
+        items[0].id = QStringLiteral("abcd1234");
+        items[1].text = QStringLiteral("新 16 位 id 条目");
+        items[1].id = QStringLiteral("0123456789abcdef");
+        QCOMPARE(locateTodo(items, QStringLiteral("abcd1234"), QString()), 0);
+        QCOMPARE(locateTodo(items, QStringLiteral("0123456789abcdef"), QString()), 1);
+        QCOMPARE(locateTodo(items, QStringLiteral("deadbeefdeadbeef"), QString()), -1);
+        QCOMPARE(locateTodo(items, QString(), QStringLiteral("新 16 位")), 1);
+    }
+
     void calendar_task_store_card_fields_roundtrip()
     {
         // T-095：卡片双字段（Title/Desc）往返 + 展示回退（title 空回退 text）

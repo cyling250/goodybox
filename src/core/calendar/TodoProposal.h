@@ -20,7 +20,7 @@ namespace goodybox {
 
 struct TodoProposal
 {
-    QString id;       // 8 位 hex（CalendarTaskItem::makeId 同源；add 用）
+    QString id;       // 16 位 hex（CalendarTaskItem::makeId 同源；add 用）
     qint64 tsMs = 0;  // 生成时刻（审计字段，直写后仅入 payload）
     QString action;   // add / complete / delete / edit
     QDate date;       // 定位日期（必填，同各工具口径）

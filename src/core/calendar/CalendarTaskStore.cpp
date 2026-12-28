@@ -71,8 +71,11 @@ QVector<CalendarTaskItem> tasksFromArray(const QJsonValue &value)
 
 QString CalendarTaskItem::makeId()
 {
-    // QUuid 截 8 位 hex：生成速率 = 人手一次一条 / agent 一次一条，碰撞概率可忽略
-    return QUuid::createUuid().toString(QUuid::Id128).left(8);
+    // QUuid 截 16 位 hex（64 位碰撞域；移动端同口径 8 字节）：生成速率 = 人手
+    // 一次一条 / agent 一次一条，旧版 8 位 id 与 16 位共存于存量数据（只改
+    // 生成、不改解析——locateTodo 按 id 全等匹配，不校验长度）；同步协议
+    // uuid 列为 VARCHAR(64)，无长度约束
+    return QUuid::createUuid().toString(QUuid::Id128).left(16);
 }
 
 bool isVisibleItem(const CalendarTaskItem &t)
