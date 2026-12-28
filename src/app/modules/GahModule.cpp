@@ -369,7 +369,7 @@ void GahModule::writeUiThemeFile()
         // T-147：中性色族全量注入（T-139 只注 accent 系，网页底/卡/文本一直
         // 是 Fluent 冷灰写死——四方向暖/冷底与网页分裂，用户报「颜色不对」）。
         // 网页启动注入覆盖 --bg/--panel/--line/--divider/--fg/--dim/--dim2/
-        // --hover/--ctrl/--ctrl-border/--subtle/--code-bg，未注入字段回退
+        // --hover/--ctrl/--ctrl-border/--subtle，未注入字段回退
         // CSS 写死值（旧网页向后兼容）
         {QStringLiteral("bg"), QString::fromLatin1(t.bgBase)},
         {QStringLiteral("panel"), QString::fromLatin1(t.bgCard)},
@@ -387,10 +387,12 @@ void GahModule::writeUiThemeFile()
         {QStringLiteral("ok"), QString::fromLatin1(t.successText)},
     };
     QDir().mkpath(Paths::gahHome());
-    QFile f(Paths::gahHome() + QStringLiteral("/ui-theme.json"));
+    // QSaveFile 原子替换（同 migrateProviderFromIni 先例）：侧车网页进程会读
+    // ui-theme.json，裸写存在半截 JSON 的读窗口，撞读即主题坏档
+    QSaveFile f(Paths::gahHome() + QStringLiteral("/ui-theme.json"));
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
-        f.close();
+        f.commit();
     }
 }
 

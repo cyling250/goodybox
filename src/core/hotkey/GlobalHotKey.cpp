@@ -58,22 +58,16 @@ struct PriorityRec {
 };
 QVector<PriorityRec> g_pri;
 
-// 修饰键实时态与注册要求严格相等：要求的必须在场，没要求的必须不在场
-//（Shift+F1 不得命中裸 F1）。GetAsyncKeyState 读异步键表，µs 级，
-// 不向任何进程发消息
+// 修饰键实时态读数（GetAsyncKeyState，µs 级，不向任何进程发消息）后委托
+// 抽纯判定 hotkeyModifiersLiveMatch（严格相等口径见 GlobalHotKey.h）
 bool modifiersMatch(quint32 required)
 {
-    static const struct { quint32 mod; int vk; } kMods[] = {
-        {MOD_SHIFT, VK_SHIFT}, {MOD_CONTROL, VK_CONTROL}, {MOD_ALT, VK_MENU},
-    };
-    for (const auto &m : kMods) {
-        const bool pressed = (GetAsyncKeyState(m.vk) & 0x8000) != 0;
-        if ((required & m.mod) ? !pressed : pressed)
-            return false;
-    }
+    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
     const bool win = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0
                   || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
-    return (required & MOD_WIN) ? win : !win;
+    return hotkeyModifiersLiveMatch(required, shift, ctrl, alt, win);
 }
 
 // vk 命中且修饰键实时态与该条目注册要求相等的首个条目（同 vk 不同组合的
@@ -106,8 +100,10 @@ LRESULT CALLBACK priorityKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                     if (down) {
                         // 重复识别：held 且距上次吞键 <2s 判为按住不放的自动重复
                         //（正常重复间隔毫秒级；2s 宽限兼顾"钩子漏掉 up 后的陈旧
-                        // held"——此时视为新按触发，避免热键从此哑死）
-                        const bool repeat = rec->held && (info->time - rec->lastDown) < 2000;
+                        // held"——此时视为新按触发，避免热键从此哑死）。
+                        // 判定抽纯为 hotkeyPriorityAutoRepeat（无符号回绕语义一致）
+                        const bool repeat = hotkeyPriorityAutoRepeat(
+                            rec->held, quint32(rec->lastDown), quint32(info->time));
                         rec->lastDown = info->time;
                         if (!repeat) {
                             rec->held = true;
@@ -161,6 +157,20 @@ void dropPriorityHookIfIdle()
 } // namespace
 #endif // Q_OS_WIN
 
+// R5-D2 本进程冲突判定（抽纯决策的实现侧，外部链接供测试直测；判定口径
+// 见 GlobalHotKey.h）。类方法 registerKey 以 m_keys 快照委托调用
+bool hotkeyInProcessConflict(const QVector<HotKeyBinding> &bindings,
+                             int requestId, quint32 vk, quint32 modifiers)
+{
+    for (const HotKeyBinding &b : bindings) {
+        if (b.id == requestId || !b.registered)
+            continue;
+        if (b.vk == vk && b.modifiers == modifiers)
+            return true;
+    }
+    return false;
+}
+
 GlobalHotKey::GlobalHotKey(QObject *parent)
     : QObject(parent)
 {
@@ -192,21 +202,23 @@ bool GlobalHotKey::registerKey(quint32 vk, int id, quint32 modifiers)
     // R5-D2：先查本进程内 vk+mod 重复——Windows 对同组合全局去重（含本
     // 进程），ini 把两个模块配成相同组合时第二次注册必败且 GetLastError
     // 报 ERROR_HOTKEY_ALREADY_REGISTERED，原文案"已被其他程序占用"把
-    // 用户排查方向引向外部程序
-    for (auto it = m_keys.cbegin(); it != m_keys.cend(); ++it) {
-        if (it.key() == id || !it->registered)
-            continue;
-        if (it->vk == vk && it->modifiers == modifiers) {
-            m_lastError = QStringLiteral("与 GoodyBox 内其他快捷键冲突");
-            m_keys[id] = {vk, modifiers, false};
-            return false;
-        }
+    // 用户排查方向引向外部程序。冲突判定抽纯为 hotkeyInProcessConflict，
+    // 此处以 m_keys 快照委托调用（过滤口径同原循环：跳过同 id 与未在册占位）
+    QVector<HotKeyBinding> snapshot;
+    snapshot.reserve(m_keys.size());
+    for (auto it = m_keys.cbegin(); it != m_keys.cend(); ++it)
+        snapshot.append({it.key(), it->vk, it->modifiers, it->registered});
+    if (hotkeyInProcessConflict(snapshot, id, vk, modifiers)) {
+        m_lastError = QStringLiteral("与 GoodyBox 内其他快捷键冲突");
+        m_keys[id] = {vk, modifiers, false};
+        return false;
     }
     // T-062 修复: 补 MOD_NOREPEAT——按住不放时原先每秒重发多次 WM_HOTKEY，
     // 最重后果是按住 F3 约 1 秒连续创建十几个贴图窗（PinWindow 每次触发必新建）。
     // 只加在注册入参：Entry 仍存原始 modifiers，本进程冲突检测的相等比较与
-    // hotKeyDisplayName 文案（按 0x1/0x2/0x4/0x8 取位）均不受影响
-    const bool hotkeyOk = RegisterHotKey(nullptr, id, modifiers | MOD_NOREPEAT, vk) != 0;
+    // hotKeyDisplayName 文案（按 0x1/0x2/0x4/0x8 取位）均不受影响。
+    // 归一抽纯为 hotkeyRegisterModifiers（值与 MOD_NOREPEAT 同口径）
+    const bool hotkeyOk = RegisterHotKey(nullptr, id, hotkeyRegisterModifiers(modifiers), vk) != 0;
     QString registerError;
     if (hotkeyOk)
         registerError.clear();

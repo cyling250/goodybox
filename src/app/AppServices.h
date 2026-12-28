@@ -33,6 +33,11 @@ inline QString syncAuthLostMessage()
 //   * 能力槽/共享态（captureActive / captureIntercept / lastCaptureRect）：
 //     提供方模块在 init 中写入，消费方模块读取；
 //   * 数据流：经组合根用 Qt 信号撮合（模块各自暴露信号，组合根连接）。
+//
+// 线程与判空口径（统一注明）：下列能力槽/贡献点 std::function 仅主线程调用
+//   （提供方 init 装配、shutdown 撤销，全程主线程，无锁）；消费方使用前必须
+//   判空——装配间隙/反装配后读空函数即崩（SettingsDialog 各消费点
+//   `if (m_services && …)` 先例，R5-08 槽生命周期口径）。
 // ============================================================
 class AppServices : public QObject
 {

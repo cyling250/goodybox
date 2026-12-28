@@ -230,7 +230,8 @@ RECT frameRectOf(HWND hwnd)
 
 bool containsPt(const RECT &r, LONG x, LONG y)
 {
-    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    // 判定抽纯为 smartRectContains（右/下开区间口径见 SmartRectDetector.h）
+    return smartRectContains(r.left, r.top, r.right, r.bottom, x, y);
 }
 
 LONGLONG areaOf(const RECT &r)
@@ -243,10 +244,11 @@ RECT invalidRect()
     return RECT { 0, 0, -1, -1 };
 }
 
-// 有效矩形：宽高均为正（注意不能用 areaOf>0 判断——invalidRect 的"负×负"面积为正）
+// 有效矩形：宽高均为正（注意不能用 areaOf>0 判断——invalidRect 的"负×负"面积为正）。
+// 判定抽纯为 smartRectValid（口径见 SmartRectDetector.h）
 bool validRect(const RECT &r)
 {
-    return r.right > r.left && r.bottom > r.top;
+    return smartRectValid(r.left, r.top, r.right, r.bottom);
 }
 
 struct TopLevelCtx
@@ -523,6 +525,24 @@ RECT uiaRectAt(IUIAutomation *uia, IUIAutomationTreeWalker *walker,
 
 } // namespace（Win32/UIA 辅助函数）
 
+// 抽纯函数（D3）的实现侧：裁剪到顶层窗口可见范围 + 物理→逻辑换算
+//（口径见 SmartRectDetector.h）；Worker::detect 尾部委托调用
+QRect smartRectLogicalFromPhysical(int left, int top, int right, int bottom,
+                                   int frameLeft, int frameTop,
+                                   int frameRight, int frameBottom, qreal dpr)
+{
+    // 高亮裁剪到顶层窗口可见范围（滚动容器等虚拟布局矩形可能伸出屏幕外）
+    const int cl = std::max(left, frameLeft);
+    const int ct = std::max(top, frameTop);
+    const int cr = std::min(right, frameRight);
+    const int cb = std::min(bottom, frameBottom);
+
+    // 物理 → 逻辑全局（ScreenCapturer 约定：物理 = 逻辑 × 所在屏 dpr）
+    const qreal k = dpr > 0.0 ? dpr : 1.0;
+    return QRect(qRound(qreal(cl) / k), qRound(qreal(ct) / k),
+                 qRound(qreal(cr - cl) / k), qRound(qreal(cb - ct) / k));
+}
+
 QRect SmartRectDetector::Worker::detect(const Query &q)
 {
     const POINT pt { q.physPos.x(), q.physPos.y() };
@@ -629,19 +649,12 @@ QRect SmartRectDetector::Worker::detect(const Query &q)
              best.right, best.bottom, GetTickCount64() - t0, budget);
     }
 
-    // 高亮裁剪到顶层窗口可见范围（滚动容器等虚拟布局矩形可能伸出屏幕外）
-    best.left = std::max(best.left, frame.left);
-    best.top = std::max(best.top, frame.top);
-    best.right = std::min(best.right, frame.right);
-    best.bottom = std::min(best.bottom, frame.bottom);
-
-    // 物理 → 逻辑全局（ScreenCapturer 约定：物理 = 逻辑 × 所在屏 dpr）
-    const qreal dpr = q.dpr > 0.0 ? q.dpr : 1.0;
+    // 高亮裁剪到顶层窗口可见范围 + 物理→逻辑换算：抽纯为
+    // smartRectLogicalFromPhysical（裁剪/兜底/舍入口径见 SmartRectDetector.h）
     SDBG("[detect] best=(%ld,%ld,%ld,%ld) dpr=%g\n", best.left, best.top, best.right, best.bottom,
-         dpr);
-    return QRect(qRound(qreal(best.left) / dpr), qRound(qreal(best.top) / dpr),
-                 qRound(qreal(best.right - best.left) / dpr),
-                 qRound(qreal(best.bottom - best.top) / dpr));
+         q.dpr > 0.0 ? q.dpr : 1.0);
+    return smartRectLogicalFromPhysical(best.left, best.top, best.right, best.bottom,
+                                        frame.left, frame.top, frame.right, frame.bottom, q.dpr);
 }
 
 #else // !Q_OS_WIN

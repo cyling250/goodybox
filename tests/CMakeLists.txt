@@ -5,7 +5,23 @@ set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
 
-add_executable(goodybox_domain_tests domain_tests.cpp)
+add_executable(goodybox_domain_tests
+    main.cpp
+    test_common.h
+    domain_annotation.cpp
+    domain_translation.cpp
+    domain_monitor.cpp
+    domain_calendar.cpp
+    domain_mcp.cpp
+    domain_search_usn.cpp
+    domain_sync.cpp
+    domain_agent_harness.cpp
+    domain_capture_history.cpp
+    domain_box.cpp
+    domain_settings.cpp
+    domain_theme.cpp
+    domain_paths.cpp
+)
 target_link_libraries(goodybox_domain_tests PRIVATE
     goodybox_app_infra  # AppServices/FeatureRegistry（链接库目标，不再手抄源文件）
     goodybox_core

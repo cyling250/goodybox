@@ -3,6 +3,7 @@
 #include "core/search/SearchEngine.h"
 #include "core/search/SearchQuery.h"
 #include "ui/theming/FluentTheme.h"
+#include "ui/theming/Motion.h"
 
 #include <QCursor>
 #include <QDesktopServices>
@@ -98,13 +99,14 @@ SearchWindow::SearchWindow(SearchEngine *engine, QWidget *parent)
     resize(kWindowSize);
 
     const FluentTokens t = fluentTheme(true);
+    // 输入框字号 14px=kFontBody 刻度（原 15px 游离）
     setStyleSheet(fluentInputQss(t) + fluentScrollBarQss(t)
                   + QStringLiteral(
                       "#globalSearchResults { background: transparent; border: none;"
                       " outline: none; }"
                       "#globalSearchResults::item { border: none; }"
                       "#globalSearchResults::item:selected { background: transparent; }"
-                      "#globalSearchInput { padding: 9px 12px; font-size: 15px;"
+                      "#globalSearchInput { padding: 9px 12px; font-size: 14px;"
                       " border-radius: 8px; }"
                       "#globalSearchStatus { color: %1; font-size: 12px; }")
                       .arg(QString::fromLatin1(t.textTertiary)));
@@ -200,6 +202,13 @@ void SearchWindow::togglePopup()
     m_input->setFocus();
     m_input->selectAll();
     refreshStatus();
+}
+
+// T-146 Apple 动效：开窗淡入 360ms 减速（系统减少动态时直入，见 motion::windowIn）
+void SearchWindow::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    motion::windowIn(this);
 }
 
 void SearchWindow::paintEvent(QPaintEvent *event)

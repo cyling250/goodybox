@@ -22,7 +22,6 @@ class ActivityStoreWorker;
 //                                      已移除，旧日 keys.jsonl 仍可查）
 //   baseDir/2026-11-09/timeline.jsonl  前台窗口活动段
 //   baseDir/2026-11-09/ocrtext.jsonl   OCR 增量文字
-//   baseDir/2026-11-09/meta.json       {version, summarized} —— DailyRecordJob 的补账索引
 //
 // 线程纪律（P-T039 红线1：磁盘 IO 禁入主线程）：主线程只做内存缓冲
 //（每 2s 或满 64 行批量移交），QFile 打开/写盘/轮转/清理全部在 worker

@@ -35,9 +35,10 @@
   /* 浅色覆盖块（中性色 = Win11 Fluent light 官方值）：accent 系本体不入此块——
      启动时经 /ui/theme 注入覆盖（--accent/--accent-hover/--accent-soft/--on-accent，
      服务器给的 rgba 串直接落 --accent-soft）；--accent-strong 系在此写死「accent
-     压深一档」的近似值，保浅色下主按钮深底白字仍 AA 可读，注入不覆盖它们 */
+     压深一档」的近似值，保浅色下主按钮深底白字仍 AA 可读，注入不覆盖它们；
+     --dim 例外取 #767676（非官方 #8c8c8c）：保底态对白底 ≥4.5:1，正常路径被方向主题注入覆盖 */
   :root[data-theme="light"] { --bg:#f3f3f3; --panel:#ffffff; --line:#e4e4e4; --divider:#e8e8e8;
-    --fg:#1b1b1b; --dim:#8c8c8c; --dim2:#616161; --hover:#f4f4f4; --ctrl:#ffffff; --ctrl-border:#d6d6d6;
+    --fg:#1b1b1b; --dim:#767676; --dim2:#616161; --hover:#f4f4f4; --ctrl:#ffffff; --ctrl-border:#d6d6d6;
     --subtle:#eeeeee; --code-bg:#f5f5f5;
     --err:#c0392b; --err-strong:#d15446; --err-soft:#fdf0ef; --err-border:rgba(192,57,43,.35);
     --ok:#1e8e3e; --dot-off:#c0c0c0;
@@ -61,6 +62,7 @@
   @media (prefers-reduced-motion: reduce) {
     :root { --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; }
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+    #content { scroll-behavior: auto; } /* 平滑滚动不受 duration 归零覆盖，显式归零（下方 smooth 规则） */
   }
   /* 键盘焦点可见（质量底线）：accent 外圈 + 内衬留白，鼠标点击不出圈 */
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
@@ -344,7 +346,7 @@
     </div>
     <div class="panel sched-card">
       <div class="sched-head">
-        <b>用户自定义</b><span class="info-i" title="完整定义权限：CRON 五段 = 分 时 日 月 周；启停/删除只影响自定义任务">i</span>
+        <b>用户自定义</b><span class="info-i" title="完整定义权限：CRON 五段 = 分 时 日 月 周；启停/删除只影响自定义任务；暂停 = 到点不唤醒 agent（不烧 token）；恢复后等下一个命中分钟，不补跑">i</span>
       </div>
       <div class="row" style="margin-top:0"><input id="ctName" placeholder="名称，如：工作日早报">
         <input id="ctCron" placeholder="CRON，如：0 9 * * 1-5" style="flex:0 0 200px"></div>
@@ -842,7 +844,7 @@ try {
     if (typeof t.accentStrong === "string") s.setProperty("--accent-strong", t.accentStrong);
     if (typeof t.accentStrongHover === "string") s.setProperty("--accent-strong-hover", t.accentStrongHover);
     if (typeof t.onAccent === "string") s.setProperty("--on-accent", t.onAccent);
-    // T-147：中性色族全量注入（底/卡/线/文本三档/控件四态/代码底）——网页
+    // T-147：中性色族全量注入（底/卡/线/文本三档/控件四态）——网页
     // 从此随桌面四方向主题整体着色（paper 暖纸黑/gilt 黛蓝灰/dusk 暮紫灰…），
     // 不再是「accent 暖 + 冷灰底」的分裂配色；旧服务端无这些字段时回退 CSS 写死值
     const neutral = [
@@ -850,6 +852,7 @@ try {
       ["subtle", "--subtle"], ["line", "--line"], ["divider", "--divider"],
       ["fg", "--fg"], ["dim", "--dim"], ["dim2", "--dim2"],
       ["ctrl", "--ctrl"], ["ctrlBorder", "--ctrl-border"],
+      ["err", "--err"], ["ok", "--ok"], // 状态色随主题（T-147 残留：服务端已下发，网页此前未消费）
     ];
     for (const [key, cssVar] of neutral) {
       if (typeof t[key] === "string") s.setProperty(cssVar, t[key]);

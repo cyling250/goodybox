@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QSet>
 #include <QVector>
+#include <functional> // 登录/注册回包共用签名（done 回调，D4 去重抽并）
 
 class QFileSystemWatcher;
 class QObject;
@@ -57,6 +58,14 @@ private:
     void resetReconcileBackoff();             // 对账退避复位（计数归零+停冷却表）
     void kickLongPoll();                      // 挂 /sync/wait（单飞 + 退避重挂）
     void handleAuthLost();                    // 401 → 清 token 引导重登
+    // 登录/注册入参护栏（D4 去重抽并）：返回需直接回传 UI 的错误文案，空串=通过
+    QString authRequestError(const QString &url, const QString &user,
+                             const QString &pass) const;
+    // 登录/注册成功回包共用（D4 去重抽并）：换账号护栏+三 setter+401 弹窗
+    // 护栏复位+对账退避归零，err 原样回传 done
+    void handleAuthSuccess(const QString &user, const QString &err,
+                           const QString &token, qint64 deviceId,
+                           const std::function<void(const QString &)> &done);
     void updateFileBaseline();                // 重取 tasks.json 指纹（自写消触）
     QString statusLine() const;
     QString serverUrl() const;                // 归一（trim + 去尾斜杠）

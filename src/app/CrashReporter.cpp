@@ -19,6 +19,34 @@
 #pragma comment(lib, "dbghelp.lib")
 
 namespace goodybox {
+
+// 抽纯决策（D3）：落点拼接——exePath 截最后一个反斜杠取目录，拼 crash/ 子目录
+// 与时间戳文件名。与原 preparePaths 逐字符等价（含"无反斜杠 → 三路全空"的
+// 开关关闭形态）；系统时刻/文件名探测等副作用仍留在 preparePaths。外部链接
+// 置于匿名命名空间之外，供 tests/domain_paths.cpp 直测
+CrashDumpPaths composeCrashDumpPaths(const wchar_t *exePath, int year, int month,
+                                     int day, int hour, int minute, int second)
+{
+    CrashDumpPaths p;
+    const wchar_t *cut = exePath ? wcsrchr(exePath, L'\\') : nullptr;
+    if (!cut)
+        return p;
+    wchar_t dir[MAX_PATH + 16];
+    const size_t dirLen = size_t(cut - exePath);
+    if (dirLen >= MAX_PATH)
+        return p;
+    wcsncpy_s(dir, exePath, dirLen);
+    dir[dirLen] = L'\0';
+    swprintf_s(p.dir, L"%s\\crash", dir);
+    swprintf_s(p.dump,
+               L"%s\\GoodyBox-%04d%02d%02d-%02d%02d%02d.dmp", p.dir,
+               year, month, day, hour, minute, second);
+    swprintf_s(p.log,
+               L"%s\\GoodyBox-%04d%02d%02d-%02d%02d%02d.log", p.dir,
+               year, month, day, hour, minute, second);
+    return p;
+}
+
 namespace {
 
 constexpr int kMaxFrames = 64;
@@ -56,33 +84,28 @@ void logLine(HANDLE file, const wchar_t *fmt, ...)
 
 void preparePaths()
 {
-    if (g_logPath[0])
+    if (crashPathArmed(g_logPath)) // 开关决策抽纯：crashPathArmed 同口径
         return;
     wchar_t exe[MAX_PATH] = {};
     if (!GetModuleFileNameW(nullptr, exe, MAX_PATH))
         return;
-    wchar_t *cut = wcsrchr(exe, L'\\');
-    if (!cut)
-        return;
-    *cut = L'\0';
-    wchar_t dir[MAX_PATH + 16];
-    swprintf_s(dir, L"%s\\crash", exe);
-    CreateDirectoryW(dir, nullptr);
     SYSTEMTIME st;
     GetLocalTime(&st);
-    swprintf_s(g_dumpPath,
-               L"%s\\GoodyBox-%04d%02d%02d-%02d%02d%02d.dmp", dir,
-               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-    swprintf_s(g_logPath,
-               L"%s\\GoodyBox-%04d%02d%02d-%02d%02d%02d.log", dir,
-               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    const CrashDumpPaths p = composeCrashDumpPaths(exe, st.wYear, st.wMonth,
+                                                   st.wDay, st.wHour,
+                                                   st.wMinute, st.wSecond);
+    if (!crashPathArmed(p.dir))
+        return; // 无反斜杠：与原实现一致，不动全局落点、不建目录
+    CreateDirectoryW(p.dir, nullptr);
+    wcscpy_s(g_dumpPath, p.dump);
+    wcscpy_s(g_logPath, p.log);
 }
 
 // ---------- MiniDump ----------
 
 void writeDump(EXCEPTION_POINTERS *ep)
 {
-    if (!g_dumpPath[0])
+    if (!crashPathArmed(g_dumpPath)) // 开关决策抽纯：crashPathArmed 同口径
         return;
     HANDLE f = CreateFileW(g_dumpPath, GENERIC_WRITE, 0, nullptr,
                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -220,7 +243,7 @@ void report(const wchar_t *headline, EXCEPTION_POINTERS *ep)
         _exit(3);
     g_inHook = true;
     preparePaths();
-    HANDLE f = g_logPath[0]
+    HANDLE f = crashPathArmed(g_logPath) // 开关决策抽纯：crashPathArmed 同口径
                    ? CreateFileW(g_logPath, GENERIC_WRITE, 0, nullptr,
                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
                    : INVALID_HANDLE_VALUE;

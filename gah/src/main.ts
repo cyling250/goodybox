@@ -82,9 +82,11 @@ async function main(): Promise<void> {
   writeFileSync(pidFile, String(process.pid));
 
   const config = await loadConfig(home);
-  // key 三级解析（T-120 起 web 智能体设置页为唯一编辑口）：环境变量
-  //（GoodyBox 注入，蓝图 §4）→ config.json provider.apiKey（本机单用户档）→ 空
-  const apiKey = process.env[config.provider.apiKeyEnv] || config.provider.apiKey || "";
+  // key 三级解析（T-120 起 web 智能体设置页为唯一编辑口，config.json 唯一真源）：
+  // config.json provider.apiKey（本机单用户档）→ 环境变量兜底（GoodyBox 注入，
+  // 蓝图 §4）→ 空。config.json 必须先于环境变量：网页改 key 落盘后侧车重启，
+  // 不得被 GahModule 按 ini 注入的旧环境变量盖回（T-127 批 5f 口径）
+  const apiKey = config.provider.apiKey || process.env[config.provider.apiKeyEnv] || "";
   if (!apiKey) {
     console.error(
       `gah: 未配置 API Key（环境变量 ${config.provider.apiKeyEnv} / config.json ` +

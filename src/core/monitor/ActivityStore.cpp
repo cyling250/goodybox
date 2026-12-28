@@ -4,10 +4,8 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include "core/paths/Paths.h"
 #include <QThread>
 #include <QTimer>
@@ -17,7 +15,6 @@ namespace goodybox {
 namespace {
 constexpr int kFlushThresholdLines = 64;  // 缓冲满 64 行立即移交（正常键入速率下约几秒的量）
 constexpr int kFlushIntervalMs = 2000;    // 定时移交周期：崩溃最多丢 2s 缓冲
-constexpr int kMetaVersion = 1;
 } // namespace
 
 // ============================================================
@@ -34,7 +31,7 @@ public:
     }
 
 public slots:
-    // 追加一批行；跨天自动轮转（关闭旧句柄、建新日目录、写 meta）
+    // 追加一批行；跨天自动轮转（关闭旧句柄、建新日目录）
     void write(const QString &stream, const QStringList &lines)
     {
         if (lines.isEmpty())
@@ -48,7 +45,6 @@ public slots:
         if (!f) {
             const QString dayDir = m_baseDir + QLatin1Char('/') + m_day.toString("yyyy-MM-dd");
             QDir().mkpath(dayDir);
-            ensureMeta(dayDir);
             f = new QFile(dayDir + QLatin1Char('/') + stream + QStringLiteral(".jsonl"));
             // Text 模式：Windows 下 '\n' 落盘为 CRLF；JSONL 读取方（readLine）
             // 双行尾兼容
@@ -107,23 +103,6 @@ private:
             delete f;
         }
         m_files.clear();
-    }
-
-    // 日目录首次创建时写 meta.json（已存在不覆盖——summarized 标志由
-    // DailyRecordJob 维护，覆盖会丢补账进度）
-    void ensureMeta(const QString &dayDir)
-    {
-        const QString path = dayDir + QStringLiteral("/meta.json");
-        if (QFileInfo::exists(path))
-            return;
-        QSaveFile f(path);
-        if (!f.open(QIODevice::WriteOnly))
-            return;
-        QJsonObject meta;
-        meta.insert("version", kMetaVersion);
-        meta.insert("summarized", false);
-        f.write(QJsonDocument(meta).toJson(QJsonDocument::Compact));
-        f.commit();
     }
 
     QString m_baseDir;

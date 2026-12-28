@@ -261,3 +261,45 @@
 - **待用户**：①托盘退出串行重链+拉起（两线 C++ 一并编入，清单见 handover T-128 块）②真机目验清单见 handover T-128 块 ③发版提醒：ISCC 前先跑 scripts/pack_gah_runtime.py（dist 无有效 0.6.1 包）
 - **下次续接**：以 #5 节续接建议为准（Esc bug 修复批优先），叠加本线遗留（gateway .catch 留痕版等）；覆盖率工具授权后补基线
 - **运行后记（2026-12-08 18:3x）**：用户令「推送到远程」——合并提交 `66eaee7` 推上 origin/master（4864464..66eaee7，走代理 17890）；handover 口径已随改。两线全部改动入库：T-124→T-128 七批+T-125~T-127。
+
+## 运行记录 #7（2026-12-14，三应用优化·desktop 批，基线 `e3a41d3`）
+
+> 范围：desktop 全域（测试保护网→代码→功能→UI→文档）；mobile/server 批次见各自仓台账。全部改动未提交，待用户提交。
+
+### 基线（探查实测）
+
+- vitest **238**（30 文件）/ ctest Totals **149**（147 槽，12-08 基线零漂移复证）；行覆盖率不可量化（OpenCppCoverage 未装，禁自装，口径沿用）
+- 续接核对：#5「Esc bug 优先」仍成立；「托盘退出串行重链」已失效（被 T-148 v0.8.0 发版覆盖）；P-122 API key 解析序、ensureMeta 死标记、DSH 死代码、domain_tests 堆叠（5415 行/147 槽）等沿用项逐条复核仍有效
+
+### 批次（D1-D7，全部验收通过，零回滚）
+
+| 批 | 内容 | 结果 |
+|---|---|---|
+| D1 | tests/domain_tests.cpp 5415 行单类拆 13 域 TU＋main.cpp＋test_common.h（目标名/ctest 入口不变） | ✅ 147 槽逐名守恒，验收全量逐字节保真复核；Totals 口径 149→173（13 类×2 自动槽，算术必然） |
+| D2 | 死代码退役：DshDesktopSetupService 699 行（两文件＋CMake＋测试槽＋Paths::dshSetupDir）＋ActivityStore::ensureMeta/meta.json 死标记（三语言零消费实证）；design 文档加退役注记 | ✅ 槽 147→146；grep 五符号零残留 |
+| D3 | 测试保护网：ExternalSyncWatcher/CrashReporter/GlobalHotKey/SmartRectDetector 抽纯＋11 槽；gah authError 降级矩阵＋dream/prompts 关键段锁定 8 用例 | ✅ ctest 172→**183**；vitest 238→**246**；抽纯等价逐文件复核 |
+| D4 | C++ 修复：Esc 激活护栏（focusWindow 判定＋重试＋AttachThreadInput 兜底＋四元组留痕，成功路径零变化）；日历导入 .bak＋确认弹窗（含 ensureStoreLoaded 等 3 项代决，已注释留痕）；设置页服务器地址三态校验；SyncModule 登录/注册去重（handleAuthSuccess）；writeUiThemeFile QSaveFile 原子写；smartRectResultStale 接线；AppServices 线程口径注释 | ✅ 183/183；Esc 真机验证留用户 |
+| D5 | gah 修复：P-122 API key 解析序对调（config.json 优先，env 兜底）；gateway .catch 留痕；MCP initialize version 实化（GOODYBOX_VERSION，根 CMake 补 mcpserver 目标 PRIVATE 定义）；网页 err/ok 语义色接入；--code-bg 注释失真修正；reduced-motion 补滚动归零；--dim #767676；CRON tooltip 补齐 | ✅ tsc 净＋vitest 246＋183/183；验收曾因叠加 hunk 归属误判"不通过"，主审裁定（该 hunk 属 D4 已验收项）后通过 |
+| D6 | 桌面 UI：motion::windowIn 接入 5 浮层（秒搜/指令卡/同步三弹窗，全应用 7 处）；ToggleSwitch isDown 按压档（accentPressed/ctrlPressed）；圆角字号归刻度（10→8/13→12/15→14；"按钮 5px→4"无对象——现值已 4px）；TodoAlertDialog meta 行 token 归位；关于框 fluent chrome（最低限度，未自绘重写） | ✅ clean 重建 0 编译警告＋183/183 |
+| D7 | README 失真修正：设置导航 8→9 项实序、四方向配色名（墨玉/松烟/云白/暖沙→宣纸墨朱/松烟青瓷/黛夜鎏金/暮山紫）、theming 八套口径、GitHub 更新令牌卡、RapidOCR 53MB 实测、待办自动管理死行删除（setDshTodoAutoManage 零调用实证）、快捷键页引用改通用、内置任务"三条→两件套"口径（含 :260 一处返工） | ✅ 返工 1 轮（单行）后复核闭环 |
+
+**总结：7/7 批验收通过，零回滚；返工 1 轮（D7 单行）。** 全部批次"改动前行为清单"零缺失。
+
+### 主审过滤记录 #7（登记不做/待用户）
+
+- [待用户] 更新包哈希校验（需发版链配套：Release body 约定 sha512 或 .sha512 资产）；box_add 目录校验口径；凭据 DPAPI 迁移；agent 死信查看/重投出口；shell/fs/grep 审批卡片；monitor/ocrSnapshot 默认值；日历 warmAccent→方向 accentAmber 语义色统一（避免无请示视觉变更）
+- [缓] main.ts main() 810 行再拆（方案：tools 装配/gateway 接线/schedule-dream 三类子装配函数，handlers 逐名比对作等价基准）——本轮裁定不动，方案留档
+- [缓] ManualCommandCard 输入框 13px/徽标 6px 圆角、SearchWindow 输入框 8px 圆角游离刻度；CaptureWindow 草稿拖动全量 update（红线 4，需真机验证批）；CaptureHistoryJob GUI 线程小写盘口径裁决；domain_monitor 槽名 meta_preserved 名不副实（如做改名批一并处理）；mcpHandleFrame 生产孤儿仅测试消费（保留）
+- [待用户·沿续] #1~#6 沉淀项以各节为准；本轮无新增代决未声明项（D4 三项代决均已注释留痕）
+- [已闭环] Esc bug：护栏＋可观测落地（根治待真机取证）；gateway .catch 留痕版；P-122 解析序；DSH 清场一次性标记（前轮）确认保留
+
+### 覆盖率进度 #7
+
+- 结构化：ctest 槽 147→**157**（D2 -1 dsh、D3 +11：ExternalSyncWatcher 防抖/派发矩阵、CrashReporter 路径组合/开关矩阵、热键注册修饰/冲突/存活匹配/自动重复、SmartRect 校验/包含/代次/换算）；vitest 238→**246**（authError 降级矩阵 4＋dream/prompts 关键段 4）
+- 工具化：OpenCppCoverage 仍未安装（禁自装），行覆盖不可量化——沿用
+- 质量结构：domain_tests 13 域 TU 化（增量编译/失败定位就绪）；gah 测试 32 文件
+
+### 待用户 / 下次续接入口（#7 后）
+
+- **待用户**：①Esc 护栏真机复现验证（探针 temp_scripts/script_20261205_205800_capture_esc_probe.py 就绪；开始菜单高发场景复现 30 秒）②D6 UI 目验：浮层入场动效/开关按压态/关于框深色 ③上节"待用户"清单 ④发版提醒沿用（ISCC 前跑 scripts/pack_gah_runtime.py）
+- **下次续接**：main.ts 拆分批（方案已留档）优先；ManualCommandCard/SearchWindow 游离刻度收口；#5 节遗留与 R5-T08 drain 状态机测试；覆盖率工具授权后补基线

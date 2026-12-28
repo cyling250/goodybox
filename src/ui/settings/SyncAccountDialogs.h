@@ -45,6 +45,9 @@ public:
     QString username() const { return m_userEdit->text().trimmed(); }
     bool switchRequested() const { return m_switchRequested; }
 
+protected:
+    void showEvent(QShowEvent *event) override; // 开窗淡入（motion::windowIn）
+
 private:
     void submit();
 
@@ -68,6 +71,9 @@ public:
     QString username() const { return m_userEdit->text().trimmed(); }
     bool switchRequested() const { return m_switchRequested; }
 
+protected:
+    void showEvent(QShowEvent *event) override; // 开窗淡入（motion::windowIn）
+
 private:
     void submit();
 
@@ -86,6 +92,9 @@ class SyncPasswordDialog : public QDialog
     Q_OBJECT
 public:
     explicit SyncPasswordDialog(AppServices *services, QWidget *parent = nullptr);
+
+protected:
+    void showEvent(QShowEvent *event) override; // 开窗淡入（motion::windowIn）
 
 private:
     void submit();

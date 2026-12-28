@@ -137,71 +137,31 @@ void SyncModule::init(AppServices &services)
     services.syncLogin = [this](const QString &user, const QString &pass,
                                 const std::function<void(const QString &)> &done) {
         const QString url = serverUrl();
-        if (user.isEmpty() || pass.isEmpty()) {
-            done(QStringLiteral("请填写用户名与密码"));
-            return;
-        }
-        if (url.isEmpty()) {
-            done(QStringLiteral("请先填写服务器地址"));
+        const QString guard = authRequestError(url, user, pass);
+        if (!guard.isEmpty()) {
+            done(guard);
             return;
         }
         m_client->login(url, user, pass, deviceName(),
                         [this, user, done](const QString &err, const QString &token,
                                            qint64 deviceId) {
-                            Settings &s = Settings::instance();
-                            if (err.isEmpty()) {
-                                // 换账号护栏：镜像属于上个账号，清掉重对
-                                if (!s.syncUsername().isEmpty()
-                                    && s.syncUsername() != user
-                                    && (!s.syncToken().isEmpty()
-                                        || !m_state.items.isEmpty()))
-                                    m_state.clear();
-                                s.setSyncUsername(user);
-                                s.setSyncToken(token);
-                                s.setSyncDeviceId(deviceId);
-                                m_lastError.clear();
-                                m_authLostPrompted = false; // 重登成功：401 弹窗
-                                                            // 护栏复位（下次失效可再弹）
-                                resetReconcileBackoff(); // 登录成功：对账退避归零
-                            } else {
-                                m_lastError = err;
-                            }
-                            done(err);
+                            handleAuthSuccess(user, err, token, deviceId, done);
                         });
     };
     services.syncRegister = [this](const QString &user, const QString &pass,
                                    const QString &invite,
                                    const std::function<void(const QString &)> &done) {
         const QString url = serverUrl();
-        if (user.isEmpty() || pass.isEmpty()) {
-            done(QStringLiteral("请填写用户名与密码"));
-            return;
-        }
-        if (url.isEmpty()) {
-            done(QStringLiteral("请先填写服务器地址"));
+        const QString guard = authRequestError(url, user, pass);
+        if (!guard.isEmpty()) {
+            done(guard);
             return;
         }
         m_client->registerUser(url, user, pass, invite, deviceName(),
                                [this, user, done](const QString &err,
                                                   const QString &token,
                                                   qint64 deviceId) {
-                                   Settings &s = Settings::instance();
-                                   if (err.isEmpty()) {
-                                       if (!s.syncUsername().isEmpty()
-                                           && s.syncUsername() != user
-                                           && (!s.syncToken().isEmpty()
-                                               || !m_state.items.isEmpty()))
-                                           m_state.clear();
-                                       s.setSyncUsername(user);
-                                       s.setSyncToken(token);
-                                       s.setSyncDeviceId(deviceId);
-                                       m_lastError.clear();
-                                       m_authLostPrompted = false; // 同登录：护栏复位
-                                       resetReconcileBackoff(); // 注册即登录：退避归零
-                                   } else {
-                                       m_lastError = err;
-                                   }
-                                   done(err);
+                                   handleAuthSuccess(user, err, token, deviceId, done);
                                });
     };
     // 改密（T-132）：成功即换发新 token（当前设备轮换，其他会话被吊销）
@@ -322,6 +282,44 @@ QString SyncModule::deviceName() const
     return saved.isEmpty()
                ? QSysInfo::machineHostName() + QStringLiteral("（GoodyBox 桌面）")
                : saved;
+}
+
+// 入参护栏（登录/注册共用，D4 去重抽并）：判定顺序与文案与抽并前逐字一致，
+// 返回需直接回传 UI 的错误文案，空串 = 通过
+QString SyncModule::authRequestError(const QString &url, const QString &user,
+                                     const QString &pass) const
+{
+    if (user.isEmpty() || pass.isEmpty())
+        return QStringLiteral("请填写用户名与密码");
+    if (url.isEmpty())
+        return QStringLiteral("请先填写服务器地址");
+    return QString();
+}
+
+// 登录/注册回包共用（D4 去重抽并，两槽原先逐字重复约 35 行）：换账号护栏
+//（镜像属于上个账号，清掉重对）+ 三 setter 落 ini + 401 弹窗护栏复位 +
+// 对账退避归零，最后服务端 err 原样回传 UI（空串=成功）；行为与抽并前零变化
+void SyncModule::handleAuthSuccess(const QString &user, const QString &err,
+                                   const QString &token, qint64 deviceId,
+                                   const std::function<void(const QString &)> &done)
+{
+    Settings &s = Settings::instance();
+    if (err.isEmpty()) {
+        if (!s.syncUsername().isEmpty()
+            && s.syncUsername() != user
+            && (!s.syncToken().isEmpty()
+                || !m_state.items.isEmpty()))
+            m_state.clear();
+        s.setSyncUsername(user);
+        s.setSyncToken(token);
+        s.setSyncDeviceId(deviceId);
+        m_lastError.clear();
+        m_authLostPrompted = false; // 重登/注册成功：401 弹窗护栏复位（下次失效可再弹）
+        resetReconcileBackoff();    // 登录/注册成功：对账退避归零
+    } else {
+        m_lastError = err;
+    }
+    done(err);
 }
 
 void SyncModule::scheduleReconcile()

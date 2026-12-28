@@ -1,5 +1,7 @@
 #include "CaptureWindow.h"
 
+#include <windows.h> // 激活护栏兜底：GetForegroundWindow/AttachThreadInput（前台授权限制绕行）
+
 #include <QPainter>
 #include <QPainterPath>
 #include <QMouseEvent>
@@ -260,6 +262,85 @@ namespace goodybox
         setFocus();
         if (auto *p = MainThreadProbe::instance())
             p->mark("cap_shown");
+        ensureCaptureActivated(); // Esc 激活护栏（见函数注释）：成功路径仅多一次延迟只读校验
+    }
+
+    // Esc 激活护栏（D4，可观测性补丁、不宣称根治）：activateWindow 在调用进程
+    // 无前台授权时静默失败——窗口抬了但键盘焦点没进来，Esc 无处可去（用户报
+    // "F1 后未拖选且预选框未现时 Esc 无响应"；静态证据链指向 LL 钩子吞键 +
+    // 双重延迟与本缺陷叠加）。成功路径零变化：校验延后一拍且只读；失败先原样
+    // 重试一次，仍失败走 Win32 SetForegroundWindow 兜底并留痕取证
+    void CaptureWindow::ensureCaptureActivated()
+    {
+        // 会话可能在校验的泵消息间隙被结束（毫秒级竞态兜底）：会话已死就
+        // 不再碰任何窗口操作
+        const auto sessionAlive = [this] {
+            return m_state == State::Selecting && isVisible();
+        };
+        // 判定口径选 focusWindow（键盘焦点窗口）：Esc 无响应的直接根因是焦点
+        // 没进来，isActiveWindow 只反映"活动窗口"态。校验必须等事件循环泵到
+        // WM_ACTIVATE 再做——requestActivate 内部的 SetForegroundWindow 是
+        // 异步通知，同栈立即复判会把"正常但未泵到"误判成失败（假阴触发无谓
+        // 重试/兜底）
+        const auto focused = [this] {
+            return QGuiApplication::focusWindow() == windowHandle();
+        };
+        QTimer::singleShot(0, this, [this, sessionAlive, focused] {
+            if (!sessionAlive() || focused())
+                return;
+            // 首检失败：原样重试一次 activateWindow/raise/setFocus，再等一拍复判
+            activateWindow();
+            raise();
+            setFocus();
+            QTimer::singleShot(0, this, [this, sessionAlive, focused] {
+                if (!sessionAlive() || focused())
+                    return;
+                // 重试仍失败：Win32 兜底。Qt requestActivate 内部就是
+                // SetForegroundWindow，两连败基本是前台授权限制（前台进程无
+                // SetForegroundWindow 权限，如全屏游戏/提权进程）——通行处理
+                // 惯例 AttachThreadInput 把自己挂进当前前台线程借其允许集
+                const HWND hwnd = reinterpret_cast<HWND>(winId());
+                HWND fg = GetForegroundWindow();
+                const DWORD curTid = GetCurrentThreadId();
+                const DWORD fgTid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+                const bool attached = fgTid && fgTid != curTid
+                                          && AttachThreadInput(curTid, fgTid, TRUE);
+                SetForegroundWindow(hwnd);
+                SetFocus(hwnd); // 键盘焦点一并补挂（仅挂靠期间生效）
+                if (attached)
+                    AttachThreadInput(curTid, fgTid, FALSE);
+                if (focused() || GetForegroundWindow() == hwnd)
+                    return; // OS 层已收编（Qt 态可能滞后一拍），按成功处理不告警
+                // 留痕取证：记下当时前台窗口（标题/类名/pid/进程映像），
+                // 供"Esc 无响应"类用户报告回放现场
+                fg = GetForegroundWindow();
+                if (!fg) {
+                    qWarning("CaptureWindow: 截图窗激活失败（重试+SetForegroundWindow "
+                             "兜底后无前台窗口），Esc 退出可能无响应");
+                    return;
+                }
+                wchar_t buf[256] = {};
+                GetWindowTextW(fg, buf, 256);
+                const QString title = QString::fromWCharArray(buf);
+                GetClassNameW(fg, buf, 256);
+                const QString cls = QString::fromWCharArray(buf);
+                DWORD pid = 0;
+                GetWindowThreadProcessId(fg, &pid);
+                QString exe;
+                if (const HANDLE proc =
+                        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+                    wchar_t path[MAX_PATH] = {};
+                    DWORD len = MAX_PATH;
+                    if (QueryFullProcessImageNameW(proc, 0, path, &len))
+                        exe = QString::fromWCharArray(path);
+                    CloseHandle(proc);
+                }
+                qWarning("CaptureWindow: 截图窗激活失败（重试+SetForegroundWindow 兜底"
+                         "仍未收编），前台 pid=%lu exe=\"%s\" title=\"%s\" class=\"%s\""
+                         "——Esc 退出可能无响应",
+                         pid, qPrintable(exe), qPrintable(title), qPrintable(cls));
+            });
+        });
     }
 
     void CaptureWindow::exitCapture()
@@ -878,7 +959,9 @@ namespace goodybox
     // 检测结果回包：代次过期或鼠标已移走的结果丢弃，其余生效为预选高亮
     void CaptureWindow::onSmartFound(quint64 gen, const QRect &rect)
     {
-        if (gen != quint64(m_smartGen))
+        // 代次过期判定走 SmartRectDetector 抽纯谓词（D4 接线，兑现 D3 注释口径）：
+        // 相等比较单点维护，直测与生产同源
+        if (smartRectResultStale(gen, quint64(m_smartGen)))
             return;
         // 回包时已不在选择态或左键按住（提交与按下之间的竞态）：丢弃，
         // 防止手动框选拖动中橙色预选框回闪、与蓝色选框并存

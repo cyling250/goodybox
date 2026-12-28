@@ -151,6 +151,7 @@ private:
     void positionToolbar();    // 工具栏贴画布下方靠右
     void exitCapture();        // 离开截图模式（隐藏窗口 + 工具栏）
     void resetSelectionSession(); // 选区会话状态复位（startCapture / exitCapture 共用的公共子集）
+    void ensureCaptureActivated(); // 激活护栏（D4）：Esc 可达性校验 + 重试 + Win32 兜底
     void confirm();            // 确认截图（Enter / 双击）
     void cancel();             // 取消截图（Esc）
     void armExitConfirm();    // ESC 退出确认：进入武装态（显示轻提示 + 启动超时）

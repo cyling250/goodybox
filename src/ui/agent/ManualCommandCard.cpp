@@ -1,6 +1,7 @@
 #include "ManualCommandCard.h"
 
 #include "ui/theming/FluentTheme.h"
+#include "ui/theming/Motion.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -36,10 +37,11 @@ ManualCommandCard::ManualCommandCard()
     lay->addWidget(m_edit, 1);
 
     // 卡底=窗口基底 token、输入框=次级表面（focus 态底同款）；描边分走
-    // 卡片描边/控件描边两档，文字走主文本档（失焦即收，避免常驻）
+    // 卡片描边/控件描边两档，文字走主文本档（失焦即收，避免常驻）；
+    // 卡片圆角归 kRadiusOverlay=8 刻度（原 10px 游离）
     setStyleSheet(QStringLiteral(
         "#manualCommandCard { background:%1; border:1px solid %2;"
-        " border-radius:10px; }"
+        " border-radius:8px; }"
         "QLineEdit { background:%3; color:%4; border:1px solid %5;"
         " border-radius:8px; padding:6px 10px; font-size:13px; }")
         .arg(t.bgBase, t.cardStroke, t.bgSubtle, t.textPrimary, t.ctrlBorder));
@@ -48,6 +50,8 @@ ManualCommandCard::ManualCommandCard()
 void ManualCommandCard::popup()
 {
     show();
+    // 开窗淡入 360ms 减速，与对话框同口径（系统减少动态时直入，见 motion::windowIn）
+    motion::windowIn(this);
     raise();
     activateWindow();
     m_edit->setFocus();

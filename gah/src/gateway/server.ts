@@ -990,7 +990,7 @@ export async function startGateway(opts: {
         }
         json(res, 400, { error: String(err) });
       }
-    })().catch(() => {}); // 兜底：catch 内自身异常（如收口失败）不再外逸成 unhandled rejection
+    })().catch((e) => console.error("gah gateway: 分发收口异常", String(e))); // 兜底：catch 内自身异常（如收口失败）留痕，不再外逸成 unhandled rejection
   });
 
   await new Promise<void>((resolve, reject) => {
